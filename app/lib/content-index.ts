@@ -28,6 +28,7 @@ export type ContentItem = {
   createdAt: string;
   tags: string[];
   summary: string;
+  hidden?: boolean;
   // File fields (for movies, music, PDFs, documents)
   filename?: string;
   fileUrl?: string;
@@ -547,7 +548,7 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Extract
   const firstPara = blocks.find((b): b is Extract<ArticleBlock, { type: "paragraph" }> => b.type === "paragraph");
   const excerpt = description || firstPara?.text.slice(0, 220) || "";
 
-  return {
+  return recomputeArticleMetrics({
     url: sourceUrl,
     title,
     byline,
@@ -559,6 +560,81 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Extract
     blocks,
     wordCount,
     readingMinutes: Math.max(1, Math.round(wordCount / 225)),
+  });
+}
+
+/** Recompute wordCount, readingMinutes, images, and fallback excerpt after editing an article. */
+export function recomputeArticleMetrics(article: ExtractedArticle): ExtractedArticle {
+  const cleanBlocks: ArticleBlock[] = [];
+  for (const block of article.blocks) {
+    if (block.type === "image") {
+      const src = block.src.trim();
+      if (!src) continue;
+      cleanBlocks.push({ type: "image", src, alt: block.alt.trim() });
+    } else {
+      const text = block.text.trim();
+      if (!text) continue;
+      if (block.type === "heading") {
+        cleanBlocks.push({ type: "heading", level: block.level >= 3 ? 3 : 2, text });
+      } else {
+        cleanBlocks.push({ type: block.type, text });
+      }
+    }
+  }
+
+  const wordCount = cleanBlocks.reduce((sum, block) => {
+    if (block.type === "image") return sum;
+    return sum + block.text.split(/\s+/).filter(Boolean).length;
+  }, 0);
+
+  const leadImage = article.leadImage?.trim() || null;
+  const images: Array<{ src: string; alt: string }> = [];
+  const seen = new Set<string>();
+  if (leadImage) {
+    seen.add(leadImage);
+    const existingLeadAlt = article.images.find((img) => img.src === leadImage)?.alt;
+    images.push({ src: leadImage, alt: existingLeadAlt || article.title });
+  }
+  for (const block of cleanBlocks) {
+    if (block.type === "image" && !seen.has(block.src)) {
+      seen.add(block.src);
+      images.push({ src: block.src, alt: block.alt });
+    }
+  }
+
+  const firstPara = cleanBlocks.find(
+    (b): b is Extract<ArticleBlock, { type: "paragraph" }> => b.type === "paragraph",
+  );
+  const excerpt = article.excerpt.trim() || firstPara?.text.slice(0, 220) || "";
+
+  return {
+    ...article,
+    title: article.title.trim() || "Untitled",
+    byline: article.byline?.trim() || null,
+    siteName: article.siteName.trim() || "barron47",
+    publishedAt: article.publishedAt?.trim() || null,
+    excerpt,
+    leadImage,
+    images,
+    blocks: cleanBlocks,
+    wordCount,
+    readingMinutes: Math.max(1, Math.round(wordCount / 225)),
+  };
+}
+
+export function createBlankArticle(): ExtractedArticle {
+  return {
+    url: "",
+    title: "Untitled Article",
+    byline: null,
+    siteName: "barron47",
+    publishedAt: new Date().toISOString().slice(0, 10),
+    excerpt: "",
+    leadImage: null,
+    images: [],
+    blocks: [{ type: "paragraph", text: "" }],
+    wordCount: 0,
+    readingMinutes: 1,
   };
 }
 
@@ -593,6 +669,26 @@ export function sanitizeContentIndex(raw: unknown): ContentItem[] {
     items.push(rec as unknown as ContentItem);
   }
   return items;
+}
+
+/** Merge server, localStorage, and starter Reader items, honoring edited overrides and hidden tombstones. */
+export function mergeReaderItems(
+  serverItems: readonly ContentItem[],
+  localItems: readonly ContentItem[],
+  starters: readonly ContentItem[] = STARTER_READER_ITEMS,
+): ContentItem[] {
+  const merged: ContentItem[] = [];
+  const seen = new Set<string>();
+  for (const source of [serverItems, localItems, starters]) {
+    for (const item of source) {
+      if (seen.has(item.id)) continue;
+      seen.add(item.id);
+      if (!item.hidden) {
+        merged.push(item);
+      }
+    }
+  }
+  return merged;
 }
 
 export function loadLocalContentIndex(): ContentItem[] {

@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   loadLocalContentIndex,
+  mergeReaderItems,
   sanitizeContentIndex,
   saveLocalContentIndex,
   STARTER_READER_ITEMS,
@@ -82,16 +83,7 @@ export default function ReaderApp({
       // Fallback to localStorage + starter items
     }
 
-    const merged: ContentItem[] = [];
-    const seen = new Set<string>();
-    for (const source of [serverItems, localItems, [...STARTER_READER_ITEMS]]) {
-      for (const item of source) {
-        if (seen.has(item.id)) continue;
-        seen.add(item.id);
-        merged.push(item);
-      }
-    }
-    setItems(merged);
+    setItems(mergeReaderItems(serverItems, localItems));
     setLoading(false);
   }, []);
 

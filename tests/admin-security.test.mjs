@@ -19,6 +19,7 @@ import {
   processAdminLogin,
   processAdminLogout,
 } from "../app/lib/admin-http.ts";
+import { createBlankArticle, recomputeArticleMetrics } from "../app/lib/content-index.ts";
 
 test("scrypt password hashing and verification work and fail closed in production without config", () => {
   const prevHash = process.env.ADMIN_PASSWORD_HASH;
@@ -212,4 +213,35 @@ test("devBypassAllowed is strictly disabled on non-localhost hosts and when cred
     if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
     else delete process.env.NODE_ENV;
   }
+});
+
+test("recomputeArticleMetrics trims empty blocks, updates wordCount, and deduplicates images", () => {
+  const blank = createBlankArticle();
+  assert.equal(blank.title, "Untitled Article");
+  assert.equal(blank.blocks.length, 1);
+
+  const edited = recomputeArticleMetrics({
+    ...blank,
+    title: "  Edited Dispatch  ",
+    leadImage: "/api/admin/uploads/hero.png",
+    blocks: [
+      { type: "heading", level: 2, text: "Section One" },
+      { type: "paragraph", text: "   " },
+      { type: "paragraph", text: "First body paragraph with six words." },
+      { type: "image", src: "", alt: "ignored" },
+      { type: "image", src: "/api/admin/uploads/hero.png", alt: "Lead dup" },
+      { type: "image", src: "/api/admin/uploads/chart.webp", alt: "Chart" },
+      { type: "quote", text: "Short quote" },
+    ],
+  });
+
+  assert.equal(edited.title, "Edited Dispatch");
+  assert.equal(edited.blocks.length, 5);
+  assert.equal(edited.wordCount, 10);
+  assert.equal(edited.readingMinutes, 1);
+  assert.equal(edited.excerpt, "First body paragraph with six words.");
+  assert.deepEqual(edited.images, [
+    { src: "/api/admin/uploads/hero.png", alt: "  Edited Dispatch  " },
+    { src: "/api/admin/uploads/chart.webp", alt: "Chart" },
+  ]);
 });

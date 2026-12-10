@@ -6,19 +6,42 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   APP_REGISTRY,
+  STARTER_READER_ITEMS,
+  createBlankArticle,
   inferDefaultTargetApp,
   inferKindFromFilename,
   loadLocalContentIndex,
+  recomputeArticleMetrics,
   sanitizeContentIndex,
   saveLocalContentIndex,
   type ContentItem,
   type ContentKind,
   type ExtractedArticle,
 } from "@/app/lib/content-index";
-import { formatFileSize } from "@/app/shelf/catalog";
+import {
+  SHELF_CATALOG,
+  formatFileSize,
+  shelfCatalogToContentItems,
+} from "@/app/shelf/catalog";
+import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import "./admin.css";
 
 type AdminTab = "upload" | "article" | "index";
+type IndexStatusFilter = "active" | "hidden" | "all";
+type IndexSortKey = "newest" | "title" | "type";
+
+interface ManagedEntry {
+  item: ContentItem;
+  isBuiltin: boolean;
+  isModified: boolean;
+  isHidden: boolean;
+}
+
+const getDeepLinkHref = (item: ContentItem): string => {
+  if (item.targetApp === "shelf") return `/?app=shelf&movie=${encodeURIComponent(item.id)}`;
+  if (item.targetApp === "reader") return `/?app=reader&item=${encodeURIComponent(item.id)}`;
+  return `/?app=${encodeURIComponent(item.targetApp)}`;
+};
 
 const supportsThumbnail = (kind: ContentKind) => kind === "movie" || kind === "music";
 
@@ -95,21 +118,24 @@ export default function AdminPage() {
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState("");
 
-  // Web article extractor state (smry.ai style)
+  // Web article extractor & block editor state
   const [articleUrl, setArticleUrl] = useState(
     "https://www.brookings.edu/articles/what-does-kims-state-visit-to-beijing-mean-for-the-korean-peninsula-and-beyond/",
   );
   const [extracting, setExtracting] = useState(false);
   const [extractError, setExtractError] = useState("");
-  const [extracted, setExtracted] = useState<ExtractedArticle | null>(null);
-  const [articleTitle, setArticleTitle] = useState("");
-  const [articleTargetApp, setArticleTargetApp] = useState("reader");
-  const [articleCustomApp, setArticleCustomApp] = useState("");
-  const [articleTags, setArticleTags] = useState("article, research");
+  const [articleDraft, setArticleDraft] = useState<ArticleDraft | null>(null);
   const [publishingArticle, setPublishingArticle] = useState(false);
 
-  // Content index filter
+  // Content index filter & management
+  const [indexQuery, setIndexQuery] = useState("");
   const [indexFilterApp, setIndexFilterApp] = useState<string>("all");
+  const [indexFilterKind, setIndexFilterKind] = useState<string>("all");
+  const [indexFilterStatus, setIndexFilterStatus] = useState<IndexStatusFilter>("active");
+  const [indexSort, setIndexSort] = useState<IndexSortKey>("newest");
+  const [selectedIndexIds, setSelectedIndexIds] = useState<string[]>([]);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
 
   // Right-hand Published Content editor state
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -120,6 +146,7 @@ export default function AdminPage() {
   const [editYear, setEditYear] = useState("");
   const [editDirector, setEditDirector] = useState("");
   const [editGenre, setEditGenre] = useState("Documentary");
+  const [editResolution, setEditResolution] = useState("");
   const [editThumbUrl, setEditThumbUrl] = useState<string | undefined>(undefined);
   const [editThumbFile, setEditThumbFile] = useState<File | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
@@ -214,8 +241,54 @@ export default function AdminPage() {
     setAuthError(message);
   }, []);
 
-  const persistItem = useCallback(
-    async (item: ContentItem) => {
+  const builtinItems = useMemo(
+    () => [...STARTER_READER_ITEMS, ...shelfCatalogToContentItems(SHELF_CATALOG)],
+    [],
+  );
+
+  const builtinIds = useMemo(
+    () => new Set(builtinItems.map((entry) => entry.id)),
+    [builtinItems],
+  );
+
+  const managedEntries = useMemo<ManagedEntry[]>(() => {
+    const byId = new Map<string, ContentItem>();
+    for (const entry of items) {
+      byId.set(entry.id, entry);
+    }
+    const merged: ManagedEntry[] = [];
+    for (const base of builtinItems) {
+      const override = byId.get(base.id);
+      if (override) {
+        merged.push({
+          item: override,
+          isBuiltin: true,
+          isModified: !override.hidden,
+          isHidden: Boolean(override.hidden),
+        });
+      } else {
+        merged.push({
+          item: base,
+          isBuiltin: true,
+          isModified: false,
+          isHidden: false,
+        });
+      }
+    }
+    for (const custom of items) {
+      if (builtinIds.has(custom.id)) continue;
+      merged.push({
+        item: custom,
+        isBuiltin: false,
+        isModified: false,
+        isHidden: Boolean(custom.hidden),
+      });
+    }
+    return merged;
+  }, [builtinItems, builtinIds, items]);
+
+  const saveServerRecord = useCallback(
+    async (item: ContentItem): Promise<ContentItem[]> => {
       const res = await fetch("/api/admin/index", {
         method: "POST",
         credentials: "same-origin",
@@ -231,47 +304,96 @@ export default function AdminPage() {
       if (!res.ok) {
         throw new Error(data.error || `Failed to save index (HTTP ${res.status}).`);
       }
-
-      const synced = sanitizeContentIndex(data.items);
-      const next = synced.length ? synced : [item, ...items.filter((entry) => entry.id !== item.id)];
-      setItems(next);
-      saveLocalContentIndex(next);
-      setStorageMode("disk");
+      return Array.isArray(data.items)
+        ? sanitizeContentIndex(data.items)
+        : [item, ...items.filter((entry) => entry.id !== item.id)];
     },
     [items, handleAuthExpired],
   );
 
-  const deleteItem = useCallback(
-    async (id: string) => {
+  const deleteServerRecord = useCallback(
+    async (id: string): Promise<ContentItem[]> => {
+      const res = await fetch(`/api/admin/index/${encodeURIComponent(id)}`, {
+        method: "DELETE",
+        credentials: "same-origin",
+      });
+      const data = (await res.json().catch(() => ({}))) as { items?: unknown; error?: string };
+      if (res.status === 401 || res.status === 403) {
+        const msg = data.error || "Admin session expired. Sign in again.";
+        handleAuthExpired(msg);
+        throw new AdminAuthError(msg);
+      }
+      if (!res.ok) {
+        throw new Error(data.error || `Delete failed (HTTP ${res.status}).`);
+      }
+      return Array.isArray(data.items)
+        ? sanitizeContentIndex(data.items)
+        : items.filter((entry) => entry.id !== id);
+    },
+    [items, handleAuthExpired],
+  );
+
+  const syncNextItems = useCallback((next: ContentItem[]) => {
+    setItems(next);
+    saveLocalContentIndex(next);
+    setStorageMode("disk");
+  }, []);
+
+  const persistItem = useCallback(
+    async (item: ContentItem) => {
+      const next = await saveServerRecord(item);
+      syncNextItems(next);
+    },
+    [saveServerRecord, syncNextItems],
+  );
+
+  const removeManagedEntry = useCallback(
+    async (entry: ManagedEntry) => {
       try {
-        const res = await fetch(`/api/admin/index/${encodeURIComponent(id)}`, {
-          method: "DELETE",
-          credentials: "same-origin",
-        });
-        const data = (await res.json().catch(() => ({}))) as { items?: unknown; error?: string };
-        if (res.status === 401 || res.status === 403) {
-          handleAuthExpired(data.error || "Admin session expired. Sign in again.");
-          return;
+        const next = entry.isBuiltin
+          ? await saveServerRecord({ ...entry.item, hidden: true })
+          : await deleteServerRecord(entry.item.id);
+        syncNextItems(next);
+        setConfirmDeleteId(null);
+        setSelectedIndexIds((prev) => prev.filter((id) => id !== entry.item.id));
+        if (editingId === entry.item.id) setEditingId(null);
+        setStatusMessage(
+          entry.isBuiltin
+            ? `Hidden "${entry.item.title}".`
+            : `Deleted "${entry.item.title}".`,
+        );
+      } catch (err) {
+        if (!(err instanceof AdminAuthError)) {
+          setStatusMessage(err instanceof Error ? err.message : "Could not remove listing.");
         }
-        if (!res.ok) {
-          setStatusMessage(data.error || `Delete failed (HTTP ${res.status}).`);
-          return;
-        }
-        const synced = sanitizeContentIndex(data.items);
-        const next = synced.length ? synced : items.filter((entry) => entry.id !== id);
-        setItems(next);
-        saveLocalContentIndex(next);
-        if (editingId === id) setEditingId(null);
-        setStatusMessage("Removed item from index.");
-      } catch {
-        setStatusMessage("Could not delete item from server.");
       }
     },
-    [items, editingId, handleAuthExpired],
+    [saveServerRecord, deleteServerRecord, syncNextItems, editingId],
+  );
+
+  const restoreManagedEntry = useCallback(
+    async (entry: ManagedEntry) => {
+      try {
+        const next = entry.isBuiltin
+          ? await deleteServerRecord(entry.item.id)
+          : await saveServerRecord({ ...entry.item, hidden: false });
+        syncNextItems(next);
+        setConfirmDeleteId(null);
+        setStatusMessage(
+          entry.isHidden ? `Restored "${entry.item.title}".` : `Reset "${entry.item.title}" to default.`,
+        );
+      } catch (err) {
+        if (!(err instanceof AdminAuthError)) {
+          setStatusMessage(err instanceof Error ? err.message : "Could not restore listing.");
+        }
+      }
+    },
+    [deleteServerRecord, saveServerRecord, syncNextItems],
   );
 
   const startEditingItem = useCallback((item: ContentItem) => {
     setEditingId(item.id);
+    setConfirmDeleteId(null);
     setEditTitle(item.title);
     setEditTargetApp(item.targetApp);
     setEditTags(item.tags.join(", "));
@@ -279,13 +401,14 @@ export default function AdminPage() {
     setEditYear(item.year ? String(item.year) : "");
     setEditDirector(item.director ?? "");
     setEditGenre(item.genre ?? "Documentary");
+    setEditResolution(item.resolution ?? "");
     setEditThumbUrl(item.thumbnailUrl);
     setEditThumbFile(null);
   }, []);
 
   const handleSaveEdit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const existing = items.find((entry) => entry.id === editingId);
+    const existing = managedEntries.find((entry) => entry.item.id === editingId)?.item;
     if (!existing) return;
 
     setSavingEdit(true);
@@ -313,6 +436,7 @@ export default function AdminPage() {
               year: Number.parseInt(editYear, 10) || existing.year,
               director: editDirector.trim() || existing.director,
               genre: editGenre,
+              resolution: editResolution.trim() || existing.resolution,
             }
           : {}),
         ...(existing.article
@@ -459,12 +583,66 @@ export default function AdminPage() {
     }
   };
 
+  const openArticleInEditor = useCallback((item: ContentItem) => {
+    const isKnownApp = APP_REGISTRY.some((app) => app.id === item.targetApp);
+    const baseArticle: ExtractedArticle = item.article ?? {
+      url: item.sourceUrl ?? "",
+      title: item.title,
+      byline: null,
+      siteName: "barron47",
+      publishedAt: item.createdAt.slice(0, 10),
+      excerpt: item.summary,
+      leadImage: null,
+      images: [],
+      blocks: item.summary ? [{ type: "paragraph", text: item.summary }] : [],
+      wordCount: 0,
+      readingMinutes: 1,
+    };
+    setArticleDraft({
+      editingItemId: item.id,
+      title: item.title,
+      targetApp: isKnownApp ? item.targetApp : "__custom__",
+      customApp: isKnownApp ? "" : item.targetApp,
+      tags: item.tags.join(", "),
+      article: baseArticle,
+    });
+    setExtractError("");
+    setEditingId(null);
+    setTab("article");
+  }, []);
+
+  const openBlankArticle = useCallback(() => {
+    setExtractError("");
+    setArticleDraft({
+      editingItemId: null,
+      title: "Untitled Article",
+      targetApp: "reader",
+      customApp: "",
+      tags: "article",
+      article: createBlankArticle(),
+    });
+  }, []);
+
+  const uploadEditorImage = useCallback(
+    async (file: File): Promise<string> => {
+      try {
+        const uploaded = await uploadBinaryFile(file);
+        return uploaded.fileUrl;
+      } catch (err) {
+        if (err instanceof AdminAuthError) {
+          handleAuthExpired(err.message);
+        }
+        throw err;
+      }
+    },
+    [handleAuthExpired],
+  );
+
   const handleExtractArticle = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!articleUrl.trim()) return;
     setExtracting(true);
     setExtractError("");
-    setExtracted(null);
     setStatusMessage(null);
 
     try {
@@ -482,8 +660,14 @@ export default function AdminPage() {
       if (!response.ok || !data.article) {
         throw new Error(data.error || `HTTP ${response.status}`);
       }
-      setExtracted(data.article);
-      setArticleTitle(data.article.title);
+      setArticleDraft({
+        editingItemId: null,
+        title: data.article.title,
+        targetApp: "reader",
+        customApp: "",
+        tags: "article, research",
+        article: data.article,
+      });
     } catch (err) {
       setExtractError(err instanceof Error ? err.message : "Could not extract article.");
     } finally {
@@ -492,40 +676,51 @@ export default function AdminPage() {
   };
 
   const handlePublishArticle = async () => {
-    if (!extracted) return;
+    if (!articleDraft) return;
     const resolvedApp =
-      articleTargetApp === "__custom__"
-        ? articleCustomApp.trim().toLowerCase().replace(/[^a-z0-9-]/g, "")
-        : articleTargetApp;
+      articleDraft.targetApp === "__custom__"
+        ? articleDraft.customApp.trim().toLowerCase().replace(/[^a-z0-9-]/g, "")
+        : articleDraft.targetApp;
     if (!resolvedApp) {
       setExtractError("Enter a target app slug.");
       return;
     }
 
     setPublishingArticle(true);
+    setExtractError("");
+    const nextArticle = recomputeArticleMetrics({
+      ...articleDraft.article,
+      title: articleDraft.title.trim() || articleDraft.article.title,
+    });
+    const existing = articleDraft.editingItemId
+      ? managedEntries.find((entry) => entry.item.id === articleDraft.editingItemId)?.item
+      : undefined;
+
     const item: ContentItem = {
-      id: `article-${Date.now()}`,
-      title: articleTitle.trim() || extracted.title,
+      ...(existing ?? {}),
+      id: existing?.id ?? `article-${Date.now()}`,
+      title: nextArticle.title,
       kind: "article",
       targetApp: resolvedApp,
-      createdAt: new Date().toISOString(),
-      tags: articleTags
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+      tags: articleDraft.tags
         .split(",")
         .map((t) => t.trim())
         .filter(Boolean),
-      summary: extracted.excerpt,
-      sourceUrl: extracted.url,
-      article: {
-        ...extracted,
-        title: articleTitle.trim() || extracted.title,
-      },
+      summary: nextArticle.excerpt,
+      sourceUrl: nextArticle.url || undefined,
+      article: nextArticle,
     };
+
     try {
       await persistItem(item);
-      setStatusMessage(`Published "${item.title}" → ${resolvedApp}`);
+      setArticleDraft(null);
+      setStatusMessage(
+        existing ? `Saved "${item.title}".` : `Published "${item.title}" → ${resolvedApp}`,
+      );
     } catch (err) {
       if (!(err instanceof AdminAuthError)) {
-        setExtractError(err instanceof Error ? err.message : "Failed to publish article.");
+        setExtractError(err instanceof Error ? err.message : "Failed to save article.");
       }
     } finally {
       setPublishingArticle(false);
@@ -534,32 +729,173 @@ export default function AdminPage() {
 
   const knownAppIds = useMemo(() => {
     const ids = new Set(APP_REGISTRY.map((a) => a.id));
-    for (const item of items) ids.add(item.targetApp);
+    for (const entry of managedEntries) ids.add(entry.item.targetApp);
     return Array.from(ids);
-  }, [items]);
+  }, [managedEntries]);
+
+  const activeManagedEntries = useMemo(
+    () => managedEntries.filter((entry) => !entry.isHidden),
+    [managedEntries],
+  );
 
   const groupedByApp = useMemo(() => {
     const appLabel = (id: string) =>
       APP_REGISTRY.find((entry) => entry.id === id)?.name ?? id.toUpperCase();
-    const groups: Array<{ appId: string; label: string; items: ContentItem[] }> = [];
+    const groups: Array<{ appId: string; label: string; entries: ManagedEntry[] }> = [];
     for (const appId of knownAppIds) {
-      const groupItems = items.filter((item) => item.targetApp === appId);
-      if (groupItems.length > 0) {
-        groups.push({ appId, label: appLabel(appId), items: groupItems });
+      const groupEntries = activeManagedEntries.filter((entry) => entry.item.targetApp === appId);
+      if (groupEntries.length > 0) {
+        groups.push({ appId, label: appLabel(appId), entries: groupEntries });
       }
     }
     return groups;
-  }, [items, knownAppIds]);
+  }, [activeManagedEntries, knownAppIds]);
 
-  const filteredIndex = useMemo(() => {
-    if (indexFilterApp === "all") return items;
-    return items.filter((item) => item.targetApp === indexFilterApp);
-  }, [items, indexFilterApp]);
+  const filteredEntries = useMemo(() => {
+    const query = indexQuery.trim().toLowerCase();
+    const filtered = managedEntries.filter((entry) => {
+      if (indexFilterStatus === "active" && entry.isHidden) return false;
+      if (indexFilterStatus === "hidden" && !entry.isHidden) return false;
+      if (indexFilterApp !== "all" && entry.item.targetApp !== indexFilterApp) return false;
+      if (indexFilterKind !== "all" && entry.item.kind !== indexFilterKind) return false;
+      if (!query) return true;
+      const haystack = [
+        entry.item.id,
+        entry.item.title,
+        entry.item.summary,
+        entry.item.targetApp,
+        entry.item.kind,
+        entry.item.filename ?? "",
+        entry.item.director ?? "",
+        entry.item.tags.join(" "),
+      ]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(query);
+    });
 
-  const editingItem = useMemo(
-    () => (editingId ? items.find((entry) => entry.id === editingId) ?? null : null),
-    [items, editingId],
+    return [...filtered].sort((a, b) => {
+      if (indexSort === "title") {
+        return a.item.title.localeCompare(b.item.title);
+      }
+      if (indexSort === "type") {
+        return (
+          a.item.targetApp.localeCompare(b.item.targetApp) ||
+          a.item.kind.localeCompare(b.item.kind) ||
+          a.item.title.localeCompare(b.item.title)
+        );
+      }
+      return b.item.createdAt.localeCompare(a.item.createdAt);
+    });
+  }, [managedEntries, indexFilterStatus, indexFilterApp, indexFilterKind, indexQuery, indexSort]);
+
+  const editingEntry = useMemo(
+    () => (editingId ? managedEntries.find((entry) => entry.item.id === editingId) ?? null : null),
+    [managedEntries, editingId],
   );
+  const editingItem = editingEntry?.item ?? null;
+
+  const toggleSelectIndexId = (id: string) => {
+    setSelectedIndexIds((prev) =>
+      prev.includes(id) ? prev.filter((entryId) => entryId !== id) : [...prev, id],
+    );
+  };
+
+  const filteredSelectedCount = useMemo(
+    () => filteredEntries.filter((entry) => selectedIndexIds.includes(entry.item.id)).length,
+    [filteredEntries, selectedIndexIds],
+  );
+
+  const toggleSelectAllFiltered = () => {
+    if (filteredEntries.length === 0) return;
+    const filteredIds = filteredEntries.map((entry) => entry.item.id);
+    if (filteredSelectedCount === filteredEntries.length) {
+      setSelectedIndexIds((prev) => prev.filter((id) => !filteredIds.includes(id)));
+    } else {
+      setSelectedIndexIds((prev) => Array.from(new Set([...prev, ...filteredIds])));
+    }
+  };
+
+  const bulkRemoveSelected = async () => {
+    if (selectedIndexIds.length === 0 || bulkBusy) return;
+    const targets = managedEntries.filter((entry) => selectedIndexIds.includes(entry.item.id));
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    try {
+      let latest = items;
+      for (const entry of targets) {
+        latest = entry.isBuiltin
+          ? await saveServerRecord({ ...entry.item, hidden: true })
+          : await deleteServerRecord(entry.item.id);
+      }
+      syncNextItems(latest);
+      if (editingId && selectedIndexIds.includes(editingId)) setEditingId(null);
+      setSelectedIndexIds([]);
+      setConfirmDeleteId(null);
+      setStatusMessage(`Removed ${targets.length} listing(s).`);
+    } catch (err) {
+      if (!(err instanceof AdminAuthError)) {
+        setStatusMessage(err instanceof Error ? err.message : "Bulk remove failed.");
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const bulkRestoreSelected = async () => {
+    if (selectedIndexIds.length === 0 || bulkBusy) return;
+    const targets = managedEntries.filter(
+      (entry) => selectedIndexIds.includes(entry.item.id) && (entry.isHidden || entry.isModified),
+    );
+    if (targets.length === 0) return;
+    setBulkBusy(true);
+    try {
+      let latest = items;
+      for (const entry of targets) {
+        latest = entry.isBuiltin
+          ? await deleteServerRecord(entry.item.id)
+          : await saveServerRecord({ ...entry.item, hidden: false });
+      }
+      syncNextItems(latest);
+      setSelectedIndexIds([]);
+      setConfirmDeleteId(null);
+      setStatusMessage(`Restored ${targets.length} listing(s).`);
+    } catch (err) {
+      if (!(err instanceof AdminAuthError)) {
+        setStatusMessage(err instanceof Error ? err.message : "Bulk restore failed.");
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
+
+  const handleImportJson = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as unknown;
+      const imported = sanitizeContentIndex(parsed);
+      if (imported.length === 0) {
+        setStatusMessage("No valid items in JSON.");
+        return;
+      }
+      setBulkBusy(true);
+      let latest = items;
+      for (const entry of imported) {
+        latest = await saveServerRecord(entry);
+      }
+      syncNextItems(latest);
+      setStatusMessage(`Imported ${imported.length} item(s).`);
+    } catch (err) {
+      if (!(err instanceof AdminAuthError)) {
+        setStatusMessage(err instanceof Error ? err.message : "Could not import JSON.");
+      }
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const handleExportJson = () => {
     const blob = new Blob([JSON.stringify(items, null, 2)], { type: "application/json" });
@@ -674,7 +1010,7 @@ export default function AdminPage() {
             className={tab === "index" ? "admin-tab active" : "admin-tab"}
             onClick={() => setTab("index")}
           >
-            Index ({items.length})
+            Index ({activeManagedEntries.length})
           </button>
         </nav>
 
@@ -873,7 +1209,7 @@ export default function AdminPage() {
                         <input
                           id="admin-thumb-input"
                           type="file"
-                          accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                          accept="image/png,image/jpeg,image/webp,image/gif"
                           onChange={(event) => {
                             const picked = event.target.files?.[0] ?? null;
                             setThumbnailFile(picked);
@@ -967,7 +1303,10 @@ export default function AdminPage() {
           {tab === "article" && (
             <div className="admin-panel">
               <div className="admin-panel-head">
-                <h2>Web Article</h2>
+                <h2>{articleDraft?.editingItemId ? "Edit Article" : "Web Article"}</h2>
+                <button type="button" className="admin-btn-ghost" onClick={openBlankArticle}>
+                  New Blank
+                </button>
               </div>
 
               <form className="admin-url-row" onSubmit={handleExtractArticle}>
@@ -983,110 +1322,25 @@ export default function AdminPage() {
                 </button>
               </form>
 
-              {extractError && (
+              {extractError && !articleDraft && (
                 <p className="admin-error" role="alert">
                   {extractError}
                 </p>
               )}
 
-              {extracted && (
-                <div className="admin-extract-preview">
-                  <div className="admin-form-grid">
-                    <label className="span-2">
-                      <span>Extracted Title</span>
-                      <input
-                        type="text"
-                        value={articleTitle}
-                        onChange={(event) => setArticleTitle(event.target.value)}
-                      />
-                    </label>
-
-                    <label>
-                      <span>Target App</span>
-                      <select
-                        value={articleTargetApp}
-                        onChange={(event) => setArticleTargetApp(event.target.value)}
-                      >
-                        {APP_REGISTRY.map((app) => (
-                          <option key={app.id} value={app.id}>
-                            {app.name} ({app.status})
-                          </option>
-                        ))}
-                        <option value="__custom__">+ New / Future App Slug…</option>
-                      </select>
-                    </label>
-
-                    {articleTargetApp === "__custom__" ? (
-                      <label>
-                        <span>Custom App Slug</span>
-                        <input
-                          type="text"
-                          value={articleCustomApp}
-                          onChange={(event) => setArticleCustomApp(event.target.value)}
-                          placeholder="e.g. policy-briefs"
-                        />
-                      </label>
-                    ) : (
-                      <label>
-                        <span>Tags</span>
-                        <input
-                          type="text"
-                          value={articleTags}
-                          onChange={(event) => setArticleTags(event.target.value)}
-                        />
-                      </label>
-                    )}
-                  </div>
-
-                  <div className="admin-article-meta">
-                    <span>{extracted.siteName}</span>
-                    {extracted.byline && <span>By {extracted.byline}</span>}
-                    <span>{extracted.wordCount.toLocaleString()} words</span>
-                    <span>{extracted.readingMinutes} min read</span>
-                    <span>{extracted.images.length} images</span>
-                  </div>
-
-                  {extracted.leadImage && (
-                    <img
-                      className="admin-lead-img"
-                      src={extracted.leadImage}
-                      alt={extracted.title}
-                    />
-                  )}
-
-                  <div className="admin-blocks-preview">
-                    {extracted.blocks.slice(0, 12).map((block, idx) => {
-                      if (block.type === "heading") {
-                        return <h4 key={idx}>{block.text}</h4>;
-                      }
-                      if (block.type === "quote") {
-                        return <blockquote key={idx}>{block.text}</blockquote>;
-                      }
-                      if (block.type === "image") {
-                        return (
-                          <img key={idx} src={block.src} alt={block.alt} className="admin-inline-img" />
-                        );
-                      }
-                      return <p key={idx}>{block.text}</p>;
-                    })}
-                    {extracted.blocks.length > 12 && (
-                      <p className="admin-muted">
-                        + {extracted.blocks.length - 12} more blocks extracted…
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="admin-form-actions">
-                    <button
-                      type="button"
-                      className="admin-btn-primary"
-                      onClick={() => void handlePublishArticle()}
-                      disabled={publishingArticle}
-                    >
-                      {publishingArticle ? "Publishing…" : "Publish"}
-                    </button>
-                  </div>
-                </div>
+              {articleDraft && (
+                <ArticleEditor
+                  draft={articleDraft}
+                  onChange={setArticleDraft}
+                  onUploadImage={uploadEditorImage}
+                  onSave={() => void handlePublishArticle()}
+                  onCancel={() => {
+                    setArticleDraft(null);
+                    setExtractError("");
+                  }}
+                  saving={publishingArticle}
+                  error={extractError}
+                />
               )}
             </div>
           )}
@@ -1094,68 +1348,236 @@ export default function AdminPage() {
           {tab === "index" && (
             <div className="admin-panel">
               <div className="admin-panel-head">
-                <h2>Index ({filteredIndex.length})</h2>
+                <h2>Index ({filteredEntries.length})</h2>
                 <div className="admin-index-controls">
-                  <select
-                    value={indexFilterApp}
-                    onChange={(event) => setIndexFilterApp(event.target.value)}
-                    aria-label="Filter by target app"
-                  >
-                    <option value="all">All apps</option>
-                    {knownAppIds.map((id) => (
-                      <option key={id} value={id}>
-                        {id}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="admin-btn-ghost admin-file-btn">
+                    Import JSON
+                    <input
+                      type="file"
+                      accept="application/json,.json"
+                      disabled={bulkBusy}
+                      onChange={(event) => void handleImportJson(event)}
+                    />
+                  </label>
                   <button type="button" className="admin-btn-ghost" onClick={handleExportJson}>
                     Export JSON
                   </button>
                 </div>
               </div>
 
-              {filteredIndex.length === 0 ? (
+              <div className="admin-index-filters">
+                <input
+                  type="search"
+                  className="admin-index-search"
+                  value={indexQuery}
+                  onChange={(event) => setIndexQuery(event.target.value)}
+                  placeholder="Search title, filename, tags, id…"
+                  aria-label="Search listings"
+                />
+                <select
+                  value={indexFilterApp}
+                  onChange={(event) => setIndexFilterApp(event.target.value)}
+                  aria-label="Filter by target app"
+                >
+                  <option value="all">All apps</option>
+                  {knownAppIds.map((id) => (
+                    <option key={id} value={id}>
+                      {id}
+                    </option>
+                  ))}
+                </select>
+                <select
+                  value={indexFilterKind}
+                  onChange={(event) => setIndexFilterKind(event.target.value)}
+                  aria-label="Filter by kind"
+                >
+                  <option value="all">All types</option>
+                  <option value="movie">movie</option>
+                  <option value="article">article</option>
+                  <option value="pdf">pdf</option>
+                  <option value="music">music</option>
+                  <option value="image">image</option>
+                  <option value="file">file</option>
+                </select>
+                <select
+                  value={indexFilterStatus}
+                  onChange={(event) => setIndexFilterStatus(event.target.value as IndexStatusFilter)}
+                  aria-label="Filter by status"
+                >
+                  <option value="active">Active</option>
+                  <option value="hidden">Hidden</option>
+                  <option value="all">All status</option>
+                </select>
+                <select
+                  value={indexSort}
+                  onChange={(event) => setIndexSort(event.target.value as IndexSortKey)}
+                  aria-label="Sort listings"
+                >
+                  <option value="newest">Newest</option>
+                  <option value="title">Title</option>
+                  <option value="type">App / Type</option>
+                </select>
+              </div>
+
+              {filteredEntries.length > 0 && (
+                <div className="admin-index-bulkbar">
+                  <label className="admin-select-all">
+                    <input
+                      type="checkbox"
+                      checked={
+                        filteredEntries.length > 0 && filteredSelectedCount === filteredEntries.length
+                      }
+                      onChange={toggleSelectAllFiltered}
+                    />
+                    <span>Select all ({filteredEntries.length})</span>
+                  </label>
+                  {selectedIndexIds.length > 0 && (
+                    <div className="admin-bulk-actions">
+                      <span className="admin-bulk-count">{selectedIndexIds.length} selected</span>
+                      <button
+                        type="button"
+                        className="admin-btn-danger"
+                        disabled={bulkBusy}
+                        onClick={() => void bulkRemoveSelected()}
+                      >
+                        Remove Selected
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn-ghost"
+                        disabled={bulkBusy}
+                        onClick={() => void bulkRestoreSelected()}
+                      >
+                        Restore Selected
+                      </button>
+                      <button
+                        type="button"
+                        className="admin-btn-ghost"
+                        disabled={bulkBusy}
+                        onClick={() => setSelectedIndexIds([])}
+                      >
+                        Clear
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {filteredEntries.length === 0 ? (
                 <div className="admin-empty">
                   <p>No items.</p>
                 </div>
               ) : (
                 <div className="admin-index-table">
-                  {filteredIndex.map((item) => (
-                    <article key={item.id} className="admin-index-row">
-                      <div className="admin-index-main">
-                        <div className="admin-index-badges">
-                          <span className="admin-app-pill">{item.targetApp}</span>
-                          <span className="admin-kind-pill">{item.kind.toUpperCase()}</span>
-                          {item.sizeBytes ? <span>{formatFileSize(item.sizeBytes)}</span> : null}
-                          {item.article ? <span>{item.article.wordCount} words</span> : null}
+                  {filteredEntries.map((entry) => {
+                    const { item } = entry;
+                    const selected = selectedIndexIds.includes(item.id);
+                    const confirming = confirmDeleteId === item.id;
+                    return (
+                      <article
+                        key={item.id}
+                        className={entry.isHidden ? "admin-index-row is-hidden" : "admin-index-row"}
+                      >
+                        <label className="admin-row-check">
+                          <input
+                            type="checkbox"
+                            checked={selected}
+                            onChange={() => toggleSelectIndexId(item.id)}
+                            aria-label={`Select ${item.title}`}
+                          />
+                        </label>
+                        <div className="admin-index-main">
+                          <div className="admin-index-badges">
+                            <span className="admin-app-pill">{item.targetApp}</span>
+                            <span className="admin-kind-pill">{item.kind.toUpperCase()}</span>
+                            {entry.isBuiltin && (
+                              <span className="admin-status-pill builtin">BUILT-IN</span>
+                            )}
+                            {entry.isModified && (
+                              <span className="admin-status-pill modified">MODIFIED</span>
+                            )}
+                            {entry.isHidden && (
+                              <span className="admin-status-pill hidden">HIDDEN</span>
+                            )}
+                            {item.year ? <span>{item.year}</span> : null}
+                            {item.resolution ? <span>{item.resolution}</span> : null}
+                            {item.sizeBytes ? <span>{formatFileSize(item.sizeBytes)}</span> : null}
+                            {item.article ? <span>{item.article.wordCount} words</span> : null}
+                          </div>
+                          <strong>{item.title}</strong>
+                          <p>{item.summary}</p>
+                          {item.filename && <code>{item.filename}</code>}
+                          {item.sourceUrl && (
+                            <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">
+                              {item.sourceUrl}
+                            </a>
+                          )}
                         </div>
-                        <strong>{item.title}</strong>
-                        <p>{item.summary}</p>
-                        {item.filename && <code>{item.filename}</code>}
-                        {item.sourceUrl && (
-                          <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer">
-                            {item.sourceUrl}
+                        <div className="admin-index-actions">
+                          <a
+                            href={getDeepLinkHref(item)}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="admin-btn-ghost"
+                          >
+                            Open ↗
                           </a>
-                        )}
-                      </div>
-                      <div className="admin-index-actions">
-                        <button
-                          type="button"
-                          className="admin-btn-ghost"
-                          onClick={() => startEditingItem(item)}
-                        >
-                          Edit
-                        </button>
-                        <button
-                          type="button"
-                          className="admin-btn-danger"
-                          onClick={() => void deleteItem(item.id)}
-                        >
-                          Delete
-                        </button>
-                      </div>
-                    </article>
-                  ))}
+                          {item.kind === "article" && (
+                            <button
+                              type="button"
+                              className="admin-btn-ghost"
+                              onClick={() => openArticleInEditor(item)}
+                            >
+                              Edit Body
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className="admin-btn-ghost"
+                            onClick={() => startEditingItem(item)}
+                          >
+                            Edit
+                          </button>
+                          {(entry.isModified || entry.isHidden) && (
+                            <button
+                              type="button"
+                              className="admin-btn-ghost"
+                              onClick={() => void restoreManagedEntry(entry)}
+                            >
+                              {entry.isHidden ? "Restore" : "Reset"}
+                            </button>
+                          )}
+                          {!entry.isHidden &&
+                            (confirming ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="admin-btn-danger"
+                                  onClick={() => void removeManagedEntry(entry)}
+                                >
+                                  Confirm?
+                                </button>
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  onClick={() => setConfirmDeleteId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="admin-btn-danger"
+                                onClick={() => setConfirmDeleteId(item.id)}
+                              >
+                                {entry.isBuiltin ? "Hide" : "Delete"}
+                              </button>
+                            ))}
+                        </div>
+                      </article>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -1166,17 +1588,31 @@ export default function AdminPage() {
         <aside className="admin-published-bar" aria-label="Published content by app">
           <div className="admin-published-head">
             <h2>Published</h2>
-            <span>{items.length}</span>
+            <span>{activeManagedEntries.length}</span>
           </div>
 
-          {editingItem ? (
+          {editingItem && editingEntry ? (
             <form className="admin-edit-card" onSubmit={handleSaveEdit}>
               <div className="admin-edit-head">
-                <strong>Edit</strong>
+                <div className="admin-edit-title-row">
+                  <strong>Edit</strong>
+                  {editingEntry.isBuiltin && (
+                    <span className="admin-status-pill builtin">BUILT-IN</span>
+                  )}
+                  {editingEntry.isModified && (
+                    <span className="admin-status-pill modified">MODIFIED</span>
+                  )}
+                  {editingEntry.isHidden && (
+                    <span className="admin-status-pill hidden">HIDDEN</span>
+                  )}
+                </div>
                 <button
                   type="button"
                   className="admin-btn-ghost"
-                  onClick={() => setEditingId(null)}
+                  onClick={() => {
+                    setEditingId(null);
+                    setConfirmDeleteId(null);
+                  }}
                 >
                   Cancel
                 </button>
@@ -1220,7 +1656,7 @@ export default function AdminPage() {
                   )}
                   <input
                     type="file"
-                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
                     onChange={(event) => setEditThumbFile(event.target.files?.[0] ?? null)}
                   />
                 </div>
@@ -1249,12 +1685,21 @@ export default function AdminPage() {
                       <option value="Drama">Drama</option>
                     </select>
                   </label>
-                  <label className="span-2">
+                  <label>
                     <span>Director</span>
                     <input
                       type="text"
                       value={editDirector}
                       onChange={(event) => setEditDirector(event.target.value)}
+                    />
+                  </label>
+                  <label>
+                    <span>Resolution</span>
+                    <input
+                      type="text"
+                      value={editResolution}
+                      onChange={(event) => setEditResolution(event.target.value)}
+                      placeholder="1080p"
                     />
                   </label>
                 </div>
@@ -1278,14 +1723,55 @@ export default function AdminPage() {
                 />
               </label>
 
-              <div className="admin-edit-actions">
+              {editingItem.kind === "article" && (
                 <button
                   type="button"
-                  className="admin-btn-danger"
-                  onClick={() => void deleteItem(editingItem.id)}
+                  className="admin-btn-ghost"
+                  onClick={() => openArticleInEditor(editingItem)}
                 >
-                  Delete
+                  Edit Body &amp; Images
                 </button>
+              )}
+
+              <div className="admin-edit-actions">
+                <div className="admin-edit-danger-group">
+                  {!editingEntry.isHidden &&
+                    (confirmDeleteId === editingItem.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="admin-btn-danger"
+                          onClick={() => void removeManagedEntry(editingEntry)}
+                        >
+                          Confirm?
+                        </button>
+                        <button
+                          type="button"
+                          className="admin-btn-ghost"
+                          onClick={() => setConfirmDeleteId(null)}
+                        >
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        className="admin-btn-danger"
+                        onClick={() => setConfirmDeleteId(editingItem.id)}
+                      >
+                        {editingEntry.isBuiltin ? "Hide" : "Delete"}
+                      </button>
+                    ))}
+                  {(editingEntry.isModified || editingEntry.isHidden) && (
+                    <button
+                      type="button"
+                      className="admin-btn-ghost"
+                      onClick={() => void restoreManagedEntry(editingEntry)}
+                    >
+                      {editingEntry.isHidden ? "Restore" : "Reset"}
+                    </button>
+                  )}
+                </div>
                 <button type="submit" className="admin-btn-primary" disabled={savingEdit}>
                   {savingEdit ? "Saving…" : "Save"}
                 </button>
@@ -1299,33 +1785,37 @@ export default function AdminPage() {
                 <div key={group.appId} className="admin-app-group">
                   <div className="admin-app-group-head">
                     <strong>{group.label}</strong>
-                    <span>{group.items.length}</span>
+                    <span>{group.entries.length}</span>
                   </div>
                   <div className="admin-app-group-list">
-                    {group.items.map((item) => (
-                      <button
-                        key={item.id}
-                        type="button"
-                        className="admin-published-item"
-                        onClick={() => startEditingItem(item)}
-                      >
-                        {supportsThumbnail(item.kind) && item.thumbnailUrl && (
-                          <img
-                            src={item.thumbnailUrl}
-                            alt=""
-                            className="admin-published-thumb"
-                          />
-                        )}
-                        <div className="admin-published-text">
-                          <strong>{item.title}</strong>
-                          <small>
-                            {item.kind.toUpperCase()}
-                            {item.filename ? ` · ${item.filename}` : ""}
-                          </small>
-                        </div>
-                        <span className="admin-edit-cue">Edit</span>
-                      </button>
-                    ))}
+                    {group.entries.map((entry) => {
+                      const { item } = entry;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="admin-published-item"
+                          onClick={() => startEditingItem(item)}
+                        >
+                          {supportsThumbnail(item.kind) && item.thumbnailUrl && (
+                            <img
+                              src={item.thumbnailUrl}
+                              alt=""
+                              className="admin-published-thumb"
+                            />
+                          )}
+                          <div className="admin-published-text">
+                            <strong>{item.title}</strong>
+                            <small>
+                              {item.kind.toUpperCase()}
+                              {entry.isModified ? " · EDITED" : ""}
+                              {item.filename ? ` · ${item.filename}` : ""}
+                            </small>
+                          </div>
+                          <span className="admin-edit-cue">Edit</span>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
               ))}

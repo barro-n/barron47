@@ -8,6 +8,7 @@ import {
   formatRuntime,
   formatTimestamp,
   mediaStreamUrl,
+  mergeShelfCatalog,
   progressPercent,
   SHELF_CATALOG,
   SHELF_GENRES,
@@ -19,6 +20,7 @@ import {
 import {
   loadLocalContentIndex,
   sanitizeContentIndex,
+  saveLocalContentIndex,
   type ContentItem,
 } from "@/app/lib/content-index";
 import { buildDeepLinkUrl } from "@/app/deep-link";
@@ -168,11 +170,17 @@ export default function ShelfApp({
       });
 
     fetch("/api/admin/index")
-      .then((res) => (res.ok ? (res.json() as Promise<{ items?: unknown }>) : null))
+      .then((res) => (res.ok ? (res.json() as Promise<{ items?: unknown; storage?: string }>) : null))
       .then((data) => {
         if (!active || !data?.items) return;
-        const fromServer = sanitizeContentIndex(data.items).filter((i) => i.targetApp === "shelf");
-        if (fromServer.length) setIndexedMovies(fromServer);
+        const all = sanitizeContentIndex(data.items);
+        if (data.storage === "disk") {
+          saveLocalContentIndex(all);
+          setIndexedMovies(all.filter((i) => i.targetApp === "shelf"));
+        } else {
+          const fromServer = all.filter((i) => i.targetApp === "shelf");
+          if (fromServer.length) setIndexedMovies(fromServer);
+        }
       })
       .catch(() => {
         // Keep localStorage fallback
@@ -183,70 +191,11 @@ export default function ShelfApp({
     };
   }, []);
 
-  // Merge catalog with admin-indexed movies and any extra local video files dropped into root or /media.
-  const catalog = useMemo(() => {
-    const knownFilenames = new Set(SHELF_CATALOG.map((m) => m.filename));
-    const adminExtras: ShelfMovie[] = indexedMovies
-      .filter((item) => item.filename && !knownFilenames.has(item.filename))
-      .map((item) => {
-        const filename = item.filename!;
-        knownFilenames.add(filename);
-        const live = serverFiles[filename];
-        const validGenre = SHELF_GENRES.includes(item.genre as ShelfGenre)
-          ? (item.genre as ShelfGenre)
-          : "Documentary";
-        return {
-          id: item.id,
-          title: item.title,
-          year: item.year ?? new Date().getFullYear(),
-          runtimeSec: 0,
-          genre: validGenre,
-          director: item.director ?? "Uploaded",
-          rating: "NR",
-          synopsis: item.summary,
-          poster: item.thumbnailUrl || "/posters/surveillance-camera-man.svg",
-          accent: "#e50914",
-          filename,
-          resolution: item.resolution ?? "HD",
-          container: filename.toLowerCase().endsWith(".mkv") ? "MKV" : "MP4",
-          sizeBytes: live?.sizeBytes ?? item.sizeBytes ?? 0,
-        };
-      });
-
-    const extras: ShelfMovie[] = Object.values(serverFiles)
-      .filter((file) => !knownFilenames.has(file.filename))
-      .map((file) => {
-        const cleanTitle = file.filename
-          .replace(/\.[^.]+$/, "")
-          .replace(/[._-]+/g, " ")
-          .replace(/\b\w/g, (c) => c.toUpperCase());
-        return {
-          id: `local-${file.filename}`,
-          title: cleanTitle,
-          year: new Date().getFullYear(),
-          runtimeSec: 0,
-          genre: "Documentary" as const,
-          director: "Local Server",
-          rating: "NR",
-          synopsis: `Direct video file located on server (${file.filename}).`,
-          poster: "/posters/surveillance-camera-man.svg",
-          accent: "#e50914",
-          filename: file.filename,
-          resolution: "HD",
-          container: file.filename.toLowerCase().endsWith(".mkv") ? "MKV" : "MP4",
-          sizeBytes: file.sizeBytes,
-        };
-      });
-
-    return [
-      ...adminExtras,
-      ...SHELF_CATALOG.map((movie) => {
-        const live = serverFiles[movie.filename];
-        return live ? { ...movie, sizeBytes: live.sizeBytes } : movie;
-      }),
-      ...extras,
-    ];
-  }, [serverFiles, indexedMovies]);
+  // Merge catalog with admin-indexed overrides/extras and extra local video files.
+  const catalog = useMemo(
+    () => mergeShelfCatalog(SHELF_CATALOG, indexedMovies, serverFiles),
+    [serverFiles, indexedMovies],
+  );
 
   const isOnServer = useCallback(
     (movie: ShelfMovie) => Boolean(serverFiles[movie.filename]),

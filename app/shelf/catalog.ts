@@ -1,3 +1,5 @@
+import type { ContentItem } from "../lib/content-index.ts";
+
 export type ShelfGenre = "Documentary" | "Crime" | "Thriller" | "Sci-Fi" | "Drama";
 
 export type ShelfMovie = {
@@ -248,4 +250,137 @@ export function mediaStreamUrl(filename: string, download = false): string {
 export function progressPercent(progress: WatchProgress | undefined): number {
   if (!progress || !progress.duration || progress.duration <= 0) return 0;
   return Math.max(0, Math.min(100, Math.round((progress.currentTime / progress.duration) * 100)));
+}
+
+/** Convert built-in Shelf movies into ContentItems so /admin can edit or hide them uniformly. */
+export function shelfCatalogToContentItems(catalog: readonly ShelfMovie[] = SHELF_CATALOG): ContentItem[] {
+  return catalog.map((movie) => ({
+    id: movie.id,
+    title: movie.title,
+    kind: "movie",
+    targetApp: "shelf",
+    createdAt: `${movie.year}-01-01T00:00:00.000Z`,
+    tags: [movie.genre.toLowerCase()],
+    summary: movie.synopsis,
+    filename: movie.filename,
+    fileUrl: mediaStreamUrl(movie.filename),
+    mimeType: movie.container === "MKV" ? "video/x-matroska" : "video/mp4",
+    sizeBytes: movie.sizeBytes,
+    thumbnailUrl: movie.poster,
+    year: movie.year,
+    director: movie.director,
+    genre: movie.genre,
+    resolution: movie.resolution,
+  }));
+}
+
+/** Merge SHELF_CATALOG, admin-indexed overrides/extras, and raw server video files. */
+export function mergeShelfCatalog(
+  catalog: readonly ShelfMovie[],
+  indexedMovies: readonly ContentItem[],
+  serverFiles: Record<string, ServerFileRecord>,
+): ShelfMovie[] {
+  const overrideById = new Map<string, ContentItem>();
+  const overrideByFilename = new Map<string, ContentItem>();
+  for (const item of indexedMovies) {
+    overrideById.set(item.id, item);
+    if (item.filename) overrideByFilename.set(item.filename, item);
+  }
+
+  const knownIds = new Set<string>();
+  const knownFilenames = new Set<string>();
+
+  const baseMovies: ShelfMovie[] = [];
+  for (const movie of catalog) {
+    knownIds.add(movie.id);
+    knownFilenames.add(movie.filename);
+
+    const override = overrideById.get(movie.id) ?? overrideByFilename.get(movie.filename);
+    if (override?.hidden) continue;
+
+    const filename = override?.filename || movie.filename;
+    knownFilenames.add(filename);
+    const live = serverFiles[filename];
+    const validGenre =
+      override?.genre && SHELF_GENRES.includes(override.genre as ShelfGenre)
+        ? (override.genre as ShelfGenre)
+        : movie.genre;
+
+    baseMovies.push({
+      ...movie,
+      title: override?.title || movie.title,
+      year: override?.year ?? movie.year,
+      director: override?.director || movie.director,
+      genre: validGenre,
+      synopsis: override?.summary || movie.synopsis,
+      poster: override?.thumbnailUrl || movie.poster,
+      filename,
+      resolution: override?.resolution || movie.resolution,
+      container: filename.toLowerCase().endsWith(".mkv") ? "MKV" : movie.container,
+      sizeBytes: live?.sizeBytes ?? override?.sizeBytes ?? movie.sizeBytes,
+    });
+  }
+
+  const adminExtras: ShelfMovie[] = [];
+  for (const item of indexedMovies) {
+    if (knownIds.has(item.id)) continue;
+    if (item.filename && knownFilenames.has(item.filename)) continue;
+    if (item.hidden) {
+      if (item.filename) knownFilenames.add(item.filename);
+      continue;
+    }
+    if (!item.filename) continue;
+    const filename = item.filename;
+    knownIds.add(item.id);
+    knownFilenames.add(filename);
+    const live = serverFiles[filename];
+    const validGenre = SHELF_GENRES.includes(item.genre as ShelfGenre)
+      ? (item.genre as ShelfGenre)
+      : "Documentary";
+    adminExtras.push({
+      id: item.id,
+      title: item.title,
+      year: item.year ?? new Date().getFullYear(),
+      runtimeSec: 0,
+      genre: validGenre,
+      director: item.director ?? "Uploaded",
+      rating: "NR",
+      synopsis: item.summary,
+      poster: item.thumbnailUrl || "/posters/surveillance-camera-man.svg",
+      accent: "#e50914",
+      filename,
+      resolution: item.resolution ?? "HD",
+      container: filename.toLowerCase().endsWith(".mkv") ? "MKV" : "MP4",
+      sizeBytes: live?.sizeBytes ?? item.sizeBytes ?? 0,
+    });
+  }
+
+  const extras: ShelfMovie[] = [];
+  for (const file of Object.values(serverFiles)) {
+    if (knownFilenames.has(file.filename)) continue;
+    const localId = `local-${file.filename}`;
+    if (overrideById.get(localId)?.hidden) continue;
+    const cleanTitle = file.filename
+      .replace(/\.[^.]+$/, "")
+      .replace(/[._-]+/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+    extras.push({
+      id: localId,
+      title: cleanTitle,
+      year: new Date().getFullYear(),
+      runtimeSec: 0,
+      genre: "Documentary",
+      director: "Local Server",
+      rating: "NR",
+      synopsis: `Direct video file located on server (${file.filename}).`,
+      poster: "/posters/surveillance-camera-man.svg",
+      accent: "#e50914",
+      filename: file.filename,
+      resolution: "HD",
+      container: file.filename.toLowerCase().endsWith(".mkv") ? "MKV" : "MP4",
+      sizeBytes: file.sizeBytes,
+    });
+  }
+
+  return [...adminExtras, ...baseMovies, ...extras];
 }
