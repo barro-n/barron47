@@ -193,7 +193,6 @@ export default function TetrisApp() {
     hold: null as PieceType | null,
     holdUsed: false,
     next: initialState.queue.slice(0, NEXT_PREVIEW_COUNT),
-    callout: "",
     gameOver: false,
   }));
   const [highScore, setHighScore] = useState(0);
@@ -289,7 +288,6 @@ export default function TetrisApp() {
         hold: next.hold,
         holdUsed: next.holdUsed,
         next: next.queue.slice(0, NEXT_PREVIEW_COUNT),
-        callout: next.callout,
         gameOver: next.gameOver,
       });
       setHighScore((prev) => {
@@ -757,11 +755,6 @@ export default function TetrisApp() {
             height={VISIBLE_ROWS * CELL_SIZE}
             onClick={() => rootRef.current?.focus()}
           />
-          {hud.callout && !paused && !hud.gameOver && (
-            <div className="tetris-callout" aria-live="polite">
-              {hud.callout}
-            </div>
-          )}
           {(paused || hud.gameOver) && (
             <div className="tetris-overlay" role="status">
               <strong>{hud.gameOver ? "GAME OVER" : "PAUSED"}</strong>

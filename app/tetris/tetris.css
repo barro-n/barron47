@@ -118,24 +118,6 @@
   width: 240px;
 }
 
-.tetris-callout {
-  background: rgba(5, 5, 5, 0.88);
-  border: 1px solid var(--edge-bright);
-  bottom: 8px;
-  color: var(--white);
-  font-family: var(--font-mono-ui);
-  font-size: 11px;
-  font-weight: 700;
-  left: 50%;
-  letter-spacing: 0.04em;
-  line-height: 1.2;
-  padding: 4px 8px;
-  pointer-events: none;
-  position: absolute;
-  transform: translateX(-50%);
-  white-space: nowrap;
-}
-
 .tetris-overlay {
   align-content: center;
   background: rgba(5, 5, 5, 0.86);
