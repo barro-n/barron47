@@ -139,9 +139,11 @@ export default function AdminPage() {
       .then((data) => {
         if (!active) return;
         if (data) {
+          const host = window.location.hostname;
+          const isLocalHost = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
           setUnlocked(Boolean(data.authenticated));
           setAuthConfigured(data.configured ?? true);
-          setDevBypassAllowed(Boolean(data.devBypassAllowed));
+          setDevBypassAllowed(Boolean(data.devBypassAllowed) && isLocalHost);
         }
       })
       .catch(() => {

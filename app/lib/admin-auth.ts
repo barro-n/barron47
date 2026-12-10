@@ -7,7 +7,7 @@ const DEV_FALLBACK_PASSCODE = "barron47";
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 5;
 
-const ephemeralDevSecret = randomBytes(32).toString("hex");
+let ephemeralDevSecret: string | null = null;
 const loginAttempts = new Map<string, number[]>();
 
 function sha256(value: string): Buffer {
@@ -41,7 +41,12 @@ export function isAdminAuthConfigured(): boolean {
 function getSessionSecret(): string | null {
   const configured = process.env.ADMIN_SESSION_SECRET?.trim();
   if (configured && configured.length >= 16) return configured;
-  if (!isProductionEnv()) return ephemeralDevSecret;
+  if (!isProductionEnv()) {
+    if (!ephemeralDevSecret) {
+      ephemeralDevSecret = randomBytes(32).toString("hex");
+    }
+    return ephemeralDevSecret;
+  }
   return null;
 }
 

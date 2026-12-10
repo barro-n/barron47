@@ -161,7 +161,9 @@ test("admin login, logout, session, and mutation authorization enforce HttpOnly 
     assert.ok(parseCookieValue(cookiePair, ADMIN_SESSION_COOKIE));
 
     const authedHeaders = { ...baseHeaders, cookie: cookiePair };
-    assert.equal(getAdminSessionStatus(authedHeaders).authenticated, true);
+    const prodStatus = getAdminSessionStatus(authedHeaders);
+    assert.equal(prodStatus.authenticated, true);
+    assert.equal(prodStatus.devBypassAllowed, false);
     assert.equal(authorizeAdminMutation(authedHeaders).ok, true);
 
     const crossOriginHeaders = { ...authedHeaders, origin: "https://attacker.example" };
@@ -178,5 +180,36 @@ test("admin login, logout, session, and mutation authorization enforce HttpOnly 
     else delete process.env.ADMIN_PASSWORD_HASH;
     if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
     else delete process.env.ADMIN_SESSION_SECRET;
+  }
+});
+
+test("devBypassAllowed is strictly disabled on non-localhost hosts and when credentials are configured", () => {
+  const prevHash = process.env.ADMIN_PASSWORD_HASH;
+  const prevPlain = process.env.ADMIN_PASSWORD;
+  const prevEnv = process.env.NODE_ENV;
+
+  try {
+    delete process.env.ADMIN_PASSWORD_HASH;
+    delete process.env.ADMIN_PASSWORD;
+    process.env.NODE_ENV = "development";
+
+    assert.equal(getAdminSessionStatus({ host: "localhost:3000" }).devBypassAllowed, true);
+    assert.equal(getAdminSessionStatus({ host: "127.0.0.1:3001" }).devBypassAllowed, true);
+    assert.equal(getAdminSessionStatus({ host: "barron47.com" }).devBypassAllowed, false);
+    assert.equal(
+      getAdminSessionStatus({ host: "127.0.0.1:3000", forwardedHost: "barron47.com" })
+        .devBypassAllowed,
+      false,
+    );
+
+    process.env.ADMIN_PASSWORD_HASH = hashAdminPassword("real-password");
+    assert.equal(getAdminSessionStatus({ host: "localhost:3000" }).devBypassAllowed, false);
+  } finally {
+    if (prevHash !== undefined) process.env.ADMIN_PASSWORD_HASH = prevHash;
+    else delete process.env.ADMIN_PASSWORD_HASH;
+    if (prevPlain !== undefined) process.env.ADMIN_PASSWORD = prevPlain;
+    else delete process.env.ADMIN_PASSWORD;
+    if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+    else delete process.env.NODE_ENV;
   }
 });

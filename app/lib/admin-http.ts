@@ -62,16 +62,28 @@ export function authorizeAdminMutation(
   return { ok: true };
 }
 
+function isLocalhostRequest(headers: NormalizedAdminHeaders): boolean {
+  const rawHost = (headers.forwardedHost || headers.host)?.split(",")[0]?.trim().toLowerCase() ?? "";
+  if (!rawHost) return false;
+  const hostname = rawHost.startsWith("[")
+    ? rawHost.slice(0, rawHost.indexOf("]") + 1)
+    : rawHost.split(":")[0];
+  return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
 export function getAdminSessionStatus(headers: NormalizedAdminHeaders): {
   authenticated: boolean;
   configured: boolean;
   devBypassAllowed: boolean;
 } {
   const token = parseCookieValue(headers.cookie, ADMIN_SESSION_COOKIE);
+  const hasConfiguredCredentials = Boolean(
+    process.env.ADMIN_PASSWORD_HASH?.trim() || process.env.ADMIN_PASSWORD?.trim(),
+  );
   return {
     authenticated: verifyAdminSessionToken(token),
     configured: isAdminAuthConfigured(),
-    devBypassAllowed: !isProductionEnv(),
+    devBypassAllowed: !isProductionEnv() && !hasConfiguredCredentials && isLocalhostRequest(headers),
   };
 }
 
