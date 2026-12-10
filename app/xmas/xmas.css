@@ -1,0 +1,232 @@
+.xmas-app {
+  background: var(--paper);
+  color: var(--ink);
+  display: grid;
+  gap: 7px;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  height: 100%;
+  padding: 8px;
+}
+
+.xmas-banner {
+  align-items: center;
+  background: linear-gradient(90deg, #0b1c14, #1c0c12 55%, #0c1722);
+  border-color: var(--paper-dark) var(--white) var(--white) var(--paper-dark);
+  border-style: solid;
+  border-width: 2px;
+  color: #ffffff;
+  display: flex;
+  font-family: var(--font-mono-ui);
+  font-size: 11px;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 5px 8px;
+}
+
+.xmas-badge {
+  background: #ff2e4c;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 2px 6px;
+}
+
+.xmas-banner strong {
+  flex: 1;
+  letter-spacing: 0.05em;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+
+.xmas-clock-grid {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.xmas-digit-card {
+  background: #060b09;
+  border-color: var(--paper-dark) var(--white) var(--white) var(--paper-dark);
+  border-style: solid;
+  border-width: 2px;
+  display: grid;
+  gap: 2px;
+  justify-items: center;
+  padding: 6px 4px;
+}
+
+.xmas-digit-card strong {
+  font-family: var(--font-mono-ui);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.xmas-digit-card span {
+  color: rgba(255, 255, 255, 0.65);
+  font-family: var(--font-mono-ui);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.xmas-red strong {
+  color: #ff4d67;
+  text-shadow: 0 0 10px rgba(255, 46, 76, 0.45);
+}
+
+.xmas-green strong {
+  color: #2dff7a;
+  text-shadow: 0 0 10px rgba(45, 255, 122, 0.45);
+}
+
+.xmas-gold strong {
+  color: #ffd500;
+  text-shadow: 0 0 10px rgba(255, 213, 0, 0.45);
+}
+
+.xmas-cyan strong {
+  color: #00e5ff;
+  text-shadow: 0 0 10px rgba(0, 229, 255, 0.45);
+}
+
+.xmas-stage {
+  align-content: space-between;
+  background: radial-gradient(circle at 50% 42%, #0c2017, #040907 72%);
+  border-color: var(--paper-dark) var(--white) var(--white) var(--paper-dark);
+  border-style: solid;
+  border-width: 2px;
+  display: grid;
+  justify-items: center;
+  min-height: 220px;
+  overflow: hidden;
+  padding: 8px;
+  position: relative;
+}
+
+.xmas-snow-canvas {
+  inset: 0;
+  pointer-events: none;
+  position: absolute;
+  z-index: 1;
+}
+
+.xmas-tree {
+  cursor: pointer;
+  font-family: var(--font-mono-ui);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  margin: 4px 0 0;
+  position: relative;
+  text-align: center;
+  transition: transform 180ms ease;
+  user-select: none;
+  z-index: 2;
+}
+
+.xmas-tree.burst {
+  transform: scale(1.04);
+}
+
+.xmas-star {
+  color: #ffd500;
+  text-shadow: 0 0 10px rgba(255, 213, 0, 0.9);
+}
+
+.xmas-pine {
+  color: #24b85b;
+}
+
+.xmas-trunk {
+  color: #b87a4b;
+}
+
+.xmas-ornament {
+  opacity: 0.35;
+  transition: opacity 150ms ease, text-shadow 150ms ease;
+}
+
+.xmas-ornament.lit {
+  opacity: 1;
+  text-shadow: 0 0 8px currentColor;
+}
+
+.xmas-gifts-row {
+  align-items: end;
+  display: flex;
+  gap: 10px;
+  justify-content: space-between;
+  position: relative;
+  width: 100%;
+  z-index: 2;
+}
+
+.xmas-gift {
+  background: transparent;
+  border: 1px solid transparent;
+  padding: 2px 4px;
+}
+
+.xmas-gift:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+
+.xmas-gift pre {
+  font-family: var(--font-mono-ui);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.05;
+  margin: 0;
+}
+
+.xmas-gift-red pre {
+  color: #ff4d67;
+}
+
+.xmas-gift-gold pre {
+  color: #ffd500;
+}
+
+
+.xmas-controls {
+  display: grid;
+  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.xmas-controls button {
+  background: #a9a9a9;
+  border-color: rgba(255, 255, 255, 0.92) var(--shadow) var(--shadow) rgba(255, 255, 255, 0.92);
+  border-style: solid;
+  border-width: 2px;
+  color: var(--ink);
+  font-family: var(--font-mono-ui);
+  font-size: 10px;
+  font-weight: 700;
+  min-height: 26px;
+  padding: 4px 6px;
+}
+
+.xmas-controls button:active {
+  border-color: var(--shadow) var(--white) var(--white) var(--shadow);
+}
+
+@media (max-width: 560px) {
+  .xmas-digit-card strong {
+    font-size: 20px;
+  }
+
+  .xmas-tree {
+    font-size: 11px;
+  }
+
+  .xmas-controls button {
+    min-height: 36px;
+    touch-action: manipulation;
+  }
+}

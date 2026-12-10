@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 600" width="400" height="600">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#090d16"/>
+      <stop offset="100%" stop-color="#05070b"/>
+    </linearGradient>
+  </defs>
+  <rect width="400" height="600" fill="url(#bg)"/>
+  <!-- Minimalist node grid -->
+  <g stroke="#3b82f6" stroke-opacity="0.25" stroke-width="1">
+    <line x1="80" y1="110" x2="210" y2="175"/>
+    <line x1="210" y1="175" x2="320" y2="130"/>
+    <line x1="210" y1="175" x2="150" y2="275"/>
+    <line x1="150" y1="275" x2="290" y2="290"/>
+    <line x1="290" y1="290" x2="320" y2="130"/>
+  </g>
+  <g fill="#60a5fa">
+    <circle cx="80" cy="110" r="5"/>
+    <circle cx="210" cy="175" r="7"/>
+    <circle cx="320" cy="130" r="5"/>
+    <circle cx="150" cy="275" r="6"/>
+    <circle cx="290" cy="290" r="5"/>
+  </g>
+  <rect x="34" y="378" width="332" height="1" fill="#1e293b"/>
+  <text x="34" y="428" fill="#f8fafc" font-family="Helvetica Neue, Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="-0.8">THE</text>
+  <text x="34" y="470" fill="#f8fafc" font-family="Helvetica Neue, Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="-0.8">SOCIAL</text>
+  <text x="34" y="512" fill="#3b82f6" font-family="Helvetica Neue, Arial, sans-serif" font-size="38" font-weight="800" letter-spacing="-0.8">NETWORK</text>
+  <text x="34" y="556" fill="#94a3b8" font-family="ui-monospace, Menlo, monospace" font-size="11" letter-spacing="2">DAVID FINCHER · 2010</text>
+</svg>
