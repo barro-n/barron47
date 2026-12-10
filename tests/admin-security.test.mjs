@@ -1,0 +1,182 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ADMIN_SESSION_COOKIE,
+  checkLoginRateLimit,
+  clearLoginFailures,
+  createAdminSessionToken,
+  hashAdminPassword,
+  isSameOriginRequest,
+  parseCookieValue,
+  recordFailedLogin,
+  verifyAdminPassword,
+  verifyAdminSessionToken,
+} from "../app/lib/admin-auth.ts";
+import { assertSafePublicUrl, isPrivateOrReservedIp } from "../app/lib/url-safety.ts";
+import {
+  authorizeAdminMutation,
+  getAdminSessionStatus,
+  processAdminLogin,
+  processAdminLogout,
+} from "../app/lib/admin-http.ts";
+
+test("scrypt password hashing and verification work and fail closed in production without config", () => {
+  const prevHash = process.env.ADMIN_PASSWORD_HASH;
+  const prevPlain = process.env.ADMIN_PASSWORD;
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+  const prevEnv = process.env.NODE_ENV;
+
+  try {
+    process.env.ADMIN_PASSWORD_HASH = hashAdminPassword("correct-horse-battery");
+    delete process.env.ADMIN_PASSWORD;
+    assert.deepEqual(verifyAdminPassword("correct-horse-battery"), { ok: true, configured: true });
+    assert.deepEqual(verifyAdminPassword("wrong-pass"), { ok: false, configured: true });
+
+    // Production without credentials must fail closed rather than falling back to dev passcode.
+    delete process.env.ADMIN_PASSWORD_HASH;
+    process.env.NODE_ENV = "production";
+    assert.deepEqual(verifyAdminPassword("barron47"), { ok: false, configured: false });
+  } finally {
+    if (prevHash !== undefined) process.env.ADMIN_PASSWORD_HASH = prevHash;
+    else delete process.env.ADMIN_PASSWORD_HASH;
+    if (prevPlain !== undefined) process.env.ADMIN_PASSWORD = prevPlain;
+    else delete process.env.ADMIN_PASSWORD;
+    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    else delete process.env.ADMIN_SESSION_SECRET;
+    if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+    else delete process.env.NODE_ENV;
+  }
+});
+
+test("HMAC session tokens verify valid tokens, reject tampering, and expire cleanly", () => {
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+  process.env.ADMIN_SESSION_SECRET = "0123456789abcdef0123456789abcdef";
+
+  try {
+    const now = 1_700_000_000_000;
+    const token = createAdminSessionToken(now);
+    assert.ok(token);
+    assert.equal(verifyAdminSessionToken(token, now + 1000), true);
+    assert.equal(verifyAdminSessionToken(`${token}x`, now + 1000), false);
+    assert.equal(verifyAdminSessionToken(token, now + 13 * 60 * 60 * 1000), false);
+  } finally {
+    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    else delete process.env.ADMIN_SESSION_SECRET;
+  }
+});
+
+test("login rate limit throttles after 5 failures and clears on reset", () => {
+  const ip = "203.0.113.77";
+  clearLoginFailures(ip);
+  const base = 1_700_000_000_000;
+
+  for (let i = 0; i < 5; i++) {
+    assert.equal(checkLoginRateLimit(ip, base + i * 1000).allowed, true);
+    recordFailedLogin(ip, base + i * 1000);
+  }
+
+  const blocked = checkLoginRateLimit(ip, base + 6000);
+  assert.equal(blocked.allowed, false);
+  assert.ok(blocked.retryAfterSec > 0);
+
+  clearLoginFailures(ip);
+  assert.equal(checkLoginRateLimit(ip, base + 7000).allowed, true);
+});
+
+test("same-origin check blocks cross-origin browser requests", () => {
+  assert.equal(
+    isSameOriginRequest({ origin: "https://barron47.com", host: "barron47.com" }),
+    true,
+  );
+  assert.equal(
+    isSameOriginRequest({
+      origin: "https://evil.example",
+      host: "127.0.0.1:3000",
+      forwardedHost: "barron47.com",
+    }),
+    false,
+  );
+  assert.equal(isSameOriginRequest({ host: "barron47.com" }), true);
+});
+
+test("isPrivateOrReservedIp and assertSafePublicUrl block internal/SSRF targets", async () => {
+  for (const blocked of [
+    "127.0.0.1",
+    "10.0.0.1",
+    "172.16.5.4",
+    "192.168.1.50",
+    "169.254.169.254",
+    "100.64.10.2",
+    "::1",
+    "::ffff:127.0.0.1",
+    "fc00::1",
+    "fe80::1",
+  ]) {
+    assert.equal(isPrivateOrReservedIp(blocked), true, `expected ${blocked} to be blocked`);
+  }
+
+  for (const pub of ["1.1.1.1", "8.8.8.8", "2606:4700:4700::1111"]) {
+    assert.equal(isPrivateOrReservedIp(pub), false, `expected ${pub} to be allowed`);
+  }
+
+  await assert.rejects(() => assertSafePublicUrl("http://localhost:3000/admin"));
+  await assert.rejects(() => assertSafePublicUrl("http://127.0.0.1/secret"));
+  await assert.rejects(() => assertSafePublicUrl("http://169.254.169.254/latest/meta-data/"));
+  await assert.rejects(() => assertSafePublicUrl("https://user:pass@1.1.1.1/"));
+  await assert.rejects(() => assertSafePublicUrl("ftp://1.1.1.1/file"));
+
+  const okUrl = await assertSafePublicUrl("https://1.1.1.1/article");
+  assert.equal(okUrl.hostname, "1.1.1.1");
+});
+
+test("admin login, logout, session, and mutation authorization enforce HttpOnly cookies", () => {
+  const prevHash = process.env.ADMIN_PASSWORD_HASH;
+  const prevSecret = process.env.ADMIN_SESSION_SECRET;
+  const ip = "198.51.100.22";
+  clearLoginFailures(ip);
+
+  try {
+    process.env.ADMIN_PASSWORD_HASH = hashAdminPassword("super-secret-pass");
+    process.env.ADMIN_SESSION_SECRET = "abcdef0123456789abcdef0123456789";
+
+    const baseHeaders = {
+      host: "barron47.com",
+      origin: "https://barron47.com",
+      forwardedProto: "https",
+      xForwardedFor: ip,
+    };
+
+    assert.equal(authorizeAdminMutation(baseHeaders).ok, false);
+
+    const badLogin = processAdminLogin(baseHeaders, { passcode: "nope" });
+    assert.equal(badLogin.status, 401);
+
+    const goodLogin = processAdminLogin(baseHeaders, { passcode: "super-secret-pass" });
+    assert.equal(goodLogin.status, 200);
+    assert.ok(goodLogin.setCookie?.includes("HttpOnly"));
+    assert.ok(goodLogin.setCookie?.includes("Secure"));
+    assert.ok(goodLogin.setCookie?.includes("SameSite=Strict"));
+
+    const cookiePair = (goodLogin.setCookie ?? "").split(";")[0];
+    assert.ok(parseCookieValue(cookiePair, ADMIN_SESSION_COOKIE));
+
+    const authedHeaders = { ...baseHeaders, cookie: cookiePair };
+    assert.equal(getAdminSessionStatus(authedHeaders).authenticated, true);
+    assert.equal(authorizeAdminMutation(authedHeaders).ok, true);
+
+    const crossOriginHeaders = { ...authedHeaders, origin: "https://attacker.example" };
+    const crossResult = authorizeAdminMutation(crossOriginHeaders);
+    assert.equal(crossResult.ok, false);
+    if (!crossResult.ok) assert.equal(crossResult.status, 403);
+
+    const logout = processAdminLogout(authedHeaders);
+    assert.equal(logout.status, 200);
+    assert.ok(logout.setCookie?.includes("Max-Age=0"));
+  } finally {
+    clearLoginFailures(ip);
+    if (prevHash !== undefined) process.env.ADMIN_PASSWORD_HASH = prevHash;
+    else delete process.env.ADMIN_PASSWORD_HASH;
+    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    else delete process.env.ADMIN_SESSION_SECRET;
+  }
+});

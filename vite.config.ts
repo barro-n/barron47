@@ -4,6 +4,14 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
+import {
+  authorizeAdminMutation,
+  getAdminSessionStatus,
+  processAdminExtract,
+  processAdminLogin,
+  processAdminLogout,
+  type NormalizedAdminHeaders,
+} from "./app/lib/admin-http";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -44,10 +52,73 @@ const UPLOAD_MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".jpeg": "image/jpeg",
   ".webp": "image/webp",
+  ".gif": "image/gif",
   ".mp3": "audio/mpeg",
   ".wav": "audio/wav",
   ".flac": "audio/flac",
 };
+
+function resolveStorageDirs() {
+  const rootDir = process.cwd();
+  const mediaDir = process.env.MEDIA_DIR
+    ? path.resolve(process.env.MEDIA_DIR)
+    : path.join(rootDir, "media");
+  const uploadsDir = process.env.UPLOADS_DIR
+    ? path.resolve(process.env.UPLOADS_DIR)
+    : path.join(rootDir, "uploads");
+  const dataDir = process.env.DATA_DIR
+    ? path.resolve(process.env.DATA_DIR)
+    : path.join(rootDir, "data");
+  return { rootDir, mediaDir, uploadsDir, dataDir };
+}
+
+function mediaSearchDirs(): string[] {
+  const { rootDir, mediaDir } = resolveStorageDirs();
+  return Array.from(new Set([mediaDir, path.join(rootDir, "media"), rootDir]));
+}
+
+function uploadsSearchDirs(): string[] {
+  const { rootDir, mediaDir, uploadsDir } = resolveStorageDirs();
+  return Array.from(
+    new Set([uploadsDir, path.join(rootDir, "uploads"), mediaDir, path.join(rootDir, "media"), rootDir]),
+  );
+}
+
+function normalizeNodeHeaders(req: IncomingMessage): NormalizedAdminHeaders {
+  const header = (name: string): string | null => {
+    const val = req.headers[name];
+    if (Array.isArray(val)) return val[0] ?? null;
+    return typeof val === "string" ? val : null;
+  };
+  const encrypted = Boolean((req.socket as { encrypted?: boolean } | undefined)?.encrypted);
+  return {
+    cookie: header("cookie"),
+    origin: header("origin"),
+    host: header("host"),
+    forwardedHost: header("x-forwarded-host"),
+    forwardedProto: header("x-forwarded-proto"),
+    protocol: encrypted ? "https:" : "http:",
+    cfConnectingIp: header("cf-connecting-ip"),
+    xForwardedFor: header("x-forwarded-for"),
+    remoteAddress: req.socket?.remoteAddress ?? null,
+  };
+}
+
+function sendJson(
+  res: ServerResponse,
+  status: number,
+  body: Record<string, unknown>,
+  extraHeaders?: Record<string, string>,
+) {
+  res.statusCode = status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  if (extraHeaders) {
+    for (const [k, v] of Object.entries(extraHeaders)) {
+      res.setHeader(k, v);
+    }
+  }
+  res.end(JSON.stringify(body));
+}
 
 function sanitizeFilename(raw: string): string {
   const base = path.basename(raw).replace(/[^a-zA-Z0-9._ -]/g, "_").trim();
@@ -55,7 +126,7 @@ function sanitizeFilename(raw: string): string {
 }
 
 function indexFilePath(): string {
-  return path.join(process.cwd(), "data", "content-index.json");
+  return path.join(resolveStorageDirs().dataDir, "content-index.json");
 }
 
 function readServerIndex(): unknown[] {
@@ -105,9 +176,12 @@ function resolveFileInDirs(
   for (const dir of dirs) {
     const candidate = path.join(dir, safeName);
     try {
-      const stat = fs.statSync(candidate);
+      const realDir = fs.realpathSync(dir);
+      const realCandidate = fs.realpathSync(candidate);
+      if (!realCandidate.startsWith(realDir + path.sep)) continue;
+      const stat = fs.statSync(realCandidate);
       if (stat.isFile()) {
-        return { fullPath: candidate, size: stat.size, mime };
+        return { fullPath: realCandidate, size: stat.size, mime };
       }
     } catch {
       // Check next directory
@@ -125,6 +199,7 @@ function streamFileResponse(
   const { fullPath, size, mime } = resolved;
   res.setHeader("Accept-Ranges", "bytes");
   res.setHeader("Content-Type", mime);
+  res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Cache-Control", "public, max-age=3600");
   if (download) {
     res.setHeader("Content-Disposition", `attachment; filename="${path.basename(fullPath)}"`);
@@ -199,8 +274,7 @@ function streamFileResponse(
 }
 
 function listLocalMediaFiles(): Array<{ filename: string; sizeBytes: number; mime: string }> {
-  const rootDir = process.cwd();
-  const dirs = [path.join(rootDir, "media"), rootDir];
+  const dirs = mediaSearchDirs();
   const seen = new Set<string>();
   const results: Array<{ filename: string; sizeBytes: number; mime: string }> = [];
 
@@ -236,26 +310,64 @@ function handleLocalContentRequest(
 ) {
   if (!req.url) return next();
   const url = new URL(req.url, "http://localhost");
-  const rootDir = process.cwd();
+  const reqHeaders = normalizeNodeHeaders(req);
+
+  // 0. Admin authentication & URL extraction endpoints
+  if (url.pathname === "/api/admin/session" && req.method === "GET") {
+    sendJson(res, 200, getAdminSessionStatus(reqHeaders), { "Cache-Control": "no-store" });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/login" && req.method === "POST") {
+    void readRequestBody(req, 32 * 1024)
+      .then((buf) => {
+        const body = JSON.parse(buf.toString("utf8")) as { passcode?: unknown };
+        const result = processAdminLogin(reqHeaders, body);
+        const extra: Record<string, string> = {};
+        if (result.setCookie) extra["Set-Cookie"] = result.setCookie;
+        if (result.retryAfterSec) extra["Retry-After"] = String(result.retryAfterSec);
+        sendJson(res, result.status, result.body, extra);
+      })
+      .catch(() => {
+        sendJson(res, 400, { error: "Invalid JSON body." });
+      });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/logout" && req.method === "POST") {
+    const result = processAdminLogout(reqHeaders);
+    const extra: Record<string, string> = {};
+    if (result.setCookie) extra["Set-Cookie"] = result.setCookie;
+    sendJson(res, result.status, result.body, extra);
+    return;
+  }
+
+  if (url.pathname === "/api/admin/extract" && req.method === "POST") {
+    void readRequestBody(req, 64 * 1024)
+      .then(async (buf) => {
+        const body = JSON.parse(buf.toString("utf8")) as { url?: unknown };
+        const result = await processAdminExtract(reqHeaders, body);
+        sendJson(res, result.status, result.body);
+      })
+      .catch(() => {
+        sendJson(res, 400, { error: "Invalid JSON body." });
+      });
+    return;
+  }
 
   // 1. Shelf video file list
   if (url.pathname === "/api/shelf/files") {
     const files = listLocalMediaFiles();
-    res.statusCode = 200;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.setHeader("Cache-Control", "no-store");
-    res.end(JSON.stringify({ files }));
+    sendJson(res, 200, { files }, { "Cache-Control": "no-store" });
     return;
   }
 
   // 2. Shelf video Range streaming
   if (url.pathname.startsWith("/api/shelf/media/")) {
     const rawName = decodeURIComponent(url.pathname.slice("/api/shelf/media/".length));
-    const resolved = resolveFileInDirs(rawName, [path.join(rootDir, "media"), rootDir], VIDEO_MIME);
+    const resolved = resolveFileInDirs(rawName, mediaSearchDirs(), VIDEO_MIME);
     if (!resolved) {
-      res.statusCode = 404;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ error: "Media file not found on server." }));
+      sendJson(res, 404, { error: "Media file not found on server." });
       return;
     }
     streamFileResponse(req, res, resolved, url.searchParams.get("download") === "1");
@@ -265,31 +377,45 @@ function handleLocalContentRequest(
   // 3. Admin uploaded documents / PDFs / general assets
   if (url.pathname.startsWith("/api/admin/uploads/")) {
     const rawName = decodeURIComponent(url.pathname.slice("/api/admin/uploads/".length));
-    const resolved = resolveFileInDirs(
-      rawName,
-      [path.join(rootDir, "uploads"), path.join(rootDir, "media"), rootDir],
-      UPLOAD_MIME,
-    );
+    const resolved = resolveFileInDirs(rawName, uploadsSearchDirs(), UPLOAD_MIME);
     if (!resolved) {
-      res.statusCode = 404;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ error: "Uploaded file not found on server." }));
+      sendJson(res, 404, { error: "Uploaded file not found on server." });
       return;
     }
     streamFileResponse(req, res, resolved, url.searchParams.get("download") === "1");
     return;
   }
 
-  // 4. Admin binary file upload (streams directly to disk — supports large MP4s and PDFs)
+  // 4. Admin binary file upload (authenticated, extension-allowlisted)
   if (url.pathname === "/api/admin/upload" && req.method === "POST") {
+    const auth = authorizeAdminMutation(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+
     const rawHeaderName = String(req.headers["x-file-name"] ?? "");
-    const decodedName = rawHeaderName ? decodeURIComponent(rawHeaderName) : `file-${Date.now()}.bin`;
-    const filename = sanitizeFilename(decodedName);
+    const decodedName = rawHeaderName ? decodeURIComponent(rawHeaderName) : "";
+    const filename = sanitizeFilename(decodedName || `upload-${Date.now()}.bin`);
     const ext = path.extname(filename).toLowerCase();
+    const mime = UPLOAD_MIME[ext];
+    if (!mime) {
+      req.resume();
+      sendJson(res, 415, { error: `Unsupported file extension "${ext || "unknown"}".` });
+      return;
+    }
+
     const isVideo = Boolean(VIDEO_MIME[ext]);
-    const destDir = path.join(rootDir, isVideo ? "media" : "uploads");
+    const { mediaDir, uploadsDir } = resolveStorageDirs();
+    const destDir = path.resolve(isVideo ? mediaDir : uploadsDir);
     fs.mkdirSync(destDir, { recursive: true });
-    const destPath = path.join(destDir, filename);
+    const destPath = path.resolve(destDir, filename);
+    if (!destPath.startsWith(destDir + path.sep)) {
+      req.resume();
+      sendJson(res, 400, { error: "Invalid destination filename." });
+      return;
+    }
 
     const writeStream = fs.createWriteStream(destPath);
     let sizeBytes = 0;
@@ -301,68 +427,65 @@ function handleLocalContentRequest(
     req.pipe(writeStream);
 
     writeStream.on("finish", () => {
-      const mime = UPLOAD_MIME[ext] ?? "application/octet-stream";
       const fileUrl = isVideo
         ? `/api/shelf/media/${encodeURIComponent(filename)}`
         : `/api/admin/uploads/${encodeURIComponent(filename)}`;
-      res.statusCode = 200;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ filename, sizeBytes, mime, fileUrl, isVideo }));
+      sendJson(res, 200, { filename, sizeBytes, mime, fileUrl, isVideo });
     });
 
     writeStream.on("error", () => {
-      res.statusCode = 500;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.end(JSON.stringify({ error: "Failed to write uploaded file." }));
+      sendJson(res, 500, { error: "Failed to write uploaded file." });
     });
     return;
   }
 
-  // 5. Admin shared content index (GET / POST / DELETE)
+  // 5. Admin shared content index (public GET, authenticated POST / DELETE)
   if (url.pathname === "/api/admin/index") {
     if (req.method === "GET") {
       const items = readServerIndex();
-      res.statusCode = 200;
-      res.setHeader("Content-Type", "application/json; charset=utf-8");
-      res.setHeader("Cache-Control", "no-store");
-      res.end(JSON.stringify({ items, storage: "disk" }));
+      sendJson(res, 200, { items, storage: "disk" }, { "Cache-Control": "no-store" });
       return;
     }
 
     if (req.method === "POST") {
+      const auth = authorizeAdminMutation(reqHeaders);
+      if (!auth.ok) {
+        req.resume();
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+
       void readRequestBody(req)
         .then((buf) => {
           const item = JSON.parse(buf.toString("utf8")) as { id?: string };
           if (!item || typeof item.id !== "string") {
-            res.statusCode = 400;
-            res.setHeader("Content-Type", "application/json; charset=utf-8");
-            res.end(JSON.stringify({ error: "Invalid content item." }));
+            sendJson(res, 400, { error: "Invalid content item." });
             return;
           }
           const existing = readServerIndex() as Array<{ id?: string }>;
           const next = [item, ...existing.filter((entry) => entry?.id !== item.id)];
           writeServerIndex(next);
-          res.statusCode = 200;
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ item, items: next }));
+          sendJson(res, 200, { item, items: next });
         })
         .catch(() => {
-          res.statusCode = 400;
-          res.setHeader("Content-Type", "application/json; charset=utf-8");
-          res.end(JSON.stringify({ error: "Invalid JSON body." }));
+          sendJson(res, 400, { error: "Invalid JSON body." });
         });
       return;
     }
   }
 
   if (url.pathname.startsWith("/api/admin/index/") && req.method === "DELETE") {
+    const auth = authorizeAdminMutation(reqHeaders);
+    if (!auth.ok) {
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+
     const id = decodeURIComponent(url.pathname.slice("/api/admin/index/".length));
     const existing = readServerIndex() as Array<{ id?: string }>;
     const next = existing.filter((entry) => entry?.id !== id);
     writeServerIndex(next);
-    res.statusCode = 200;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ deleted: id, items: next }));
+    sendJson(res, 200, { deleted: id, items: next });
     return;
   }
 

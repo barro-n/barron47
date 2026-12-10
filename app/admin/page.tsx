@@ -20,36 +20,57 @@ import "./admin.css";
 
 type AdminTab = "upload" | "article" | "index";
 
-const ADMIN_SESSION_KEY = "barron47-admin-unlocked";
-const DEV_PASSCODE = "barron47";
-
 const supportsThumbnail = (kind: ContentKind) => kind === "movie" || kind === "music";
+
+class AdminAuthError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "AdminAuthError";
+  }
+}
 
 async function uploadBinaryFile(file: File): Promise<{
   filename: string;
   sizeBytes: number;
   mime: string;
   fileUrl: string;
-} | null> {
+}> {
   const res = await fetch("/api/admin/upload", {
     method: "POST",
+    credentials: "same-origin",
     headers: {
       "x-file-name": encodeURIComponent(file.name),
       "content-type": file.type || "application/octet-stream",
     },
     body: file,
   });
-  if (!res.ok) return null;
-  return (await res.json()) as {
-    filename: string;
-    sizeBytes: number;
-    mime: string;
-    fileUrl: string;
+  const payload = (await res.json().catch(() => ({}))) as {
+    filename?: string;
+    sizeBytes?: number;
+    mime?: string;
+    fileUrl?: string;
+    error?: string;
+  };
+  if (res.status === 401 || res.status === 403) {
+    throw new AdminAuthError(payload.error || "Admin session expired. Sign in again.");
+  }
+  if (!res.ok || !payload.filename || !payload.fileUrl) {
+    throw new Error(payload.error || `Upload failed (HTTP ${res.status}).`);
+  }
+  return {
+    filename: payload.filename,
+    sizeBytes: payload.sizeBytes ?? file.size,
+    mime: payload.mime ?? (file.type || "application/octet-stream"),
+    fileUrl: payload.fileUrl,
   };
 }
 
 export default function AdminPage() {
+  const [authChecking, setAuthChecking] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
+  const [authConfigured, setAuthConfigured] = useState(true);
+  const [devBypassAllowed, setDevBypassAllowed] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
   const [passcode, setPasscode] = useState("");
   const [authError, setAuthError] = useState("");
 
@@ -104,16 +125,34 @@ export default function AdminPage() {
   const [savingEdit, setSavingEdit] = useState(false);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      try {
-        if (window.sessionStorage.getItem(ADMIN_SESSION_KEY) === "1") {
-          setUnlocked(true);
+    let active = true;
+    fetch("/api/admin/session", { credentials: "same-origin", cache: "no-store" })
+      .then((res) =>
+        res.ok
+          ? (res.json() as Promise<{
+              authenticated?: boolean;
+              configured?: boolean;
+              devBypassAllowed?: boolean;
+            }>)
+          : null,
+      )
+      .then((data) => {
+        if (!active) return;
+        if (data) {
+          setUnlocked(Boolean(data.authenticated));
+          setAuthConfigured(data.configured ?? true);
+          setDevBypassAllowed(Boolean(data.devBypassAllowed));
         }
-      } catch {
-        // Ignore sessionStorage restrictions
-      }
-    });
-    return () => window.cancelAnimationFrame(frame);
+      })
+      .catch(() => {
+        // Keep locked if session check fails
+      })
+      .finally(() => {
+        if (active) setAuthChecking(false);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const thumbnailPreview = useMemo(
@@ -167,48 +206,66 @@ export default function AdminPage() {
     return () => window.cancelAnimationFrame(frame);
   }, [unlocked, loadIndex]);
 
+  const handleAuthExpired = useCallback((message: string) => {
+    setUnlocked(false);
+    setPasscode("");
+    setAuthError(message);
+  }, []);
+
   const persistItem = useCallback(
     async (item: ContentItem) => {
-      const nextLocal = [item, ...items.filter((entry) => entry.id !== item.id)];
-      setItems(nextLocal);
-      saveLocalContentIndex(nextLocal);
-
-      try {
-        const res = await fetch("/api/admin/index", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify(item),
-        });
-        if (res.ok) {
-          const data = (await res.json()) as { items?: unknown };
-          const synced = sanitizeContentIndex(data.items);
-          if (synced.length) {
-            setItems(synced);
-            saveLocalContentIndex(synced);
-            setStorageMode("disk");
-          }
-        }
-      } catch {
-        // Local storage already updated as fallback
+      const res = await fetch("/api/admin/index", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(item),
+      });
+      const data = (await res.json().catch(() => ({}))) as { items?: unknown; error?: string };
+      if (res.status === 401 || res.status === 403) {
+        const msg = data.error || "Admin session expired. Sign in again.";
+        handleAuthExpired(msg);
+        throw new AdminAuthError(msg);
       }
+      if (!res.ok) {
+        throw new Error(data.error || `Failed to save index (HTTP ${res.status}).`);
+      }
+
+      const synced = sanitizeContentIndex(data.items);
+      const next = synced.length ? synced : [item, ...items.filter((entry) => entry.id !== item.id)];
+      setItems(next);
+      saveLocalContentIndex(next);
+      setStorageMode("disk");
     },
-    [items],
+    [items, handleAuthExpired],
   );
 
   const deleteItem = useCallback(
     async (id: string) => {
-      const next = items.filter((entry) => entry.id !== id);
-      setItems(next);
-      saveLocalContentIndex(next);
-      if (editingId === id) setEditingId(null);
       try {
-        await fetch(`/api/admin/index/${encodeURIComponent(id)}`, { method: "DELETE" });
+        const res = await fetch(`/api/admin/index/${encodeURIComponent(id)}`, {
+          method: "DELETE",
+          credentials: "same-origin",
+        });
+        const data = (await res.json().catch(() => ({}))) as { items?: unknown; error?: string };
+        if (res.status === 401 || res.status === 403) {
+          handleAuthExpired(data.error || "Admin session expired. Sign in again.");
+          return;
+        }
+        if (!res.ok) {
+          setStatusMessage(data.error || `Delete failed (HTTP ${res.status}).`);
+          return;
+        }
+        const synced = sanitizeContentIndex(data.items);
+        const next = synced.length ? synced : items.filter((entry) => entry.id !== id);
+        setItems(next);
+        saveLocalContentIndex(next);
+        if (editingId === id) setEditingId(null);
+        setStatusMessage("Removed item from index.");
       } catch {
-        // Ignore if running in static fallback mode
+        setStatusMessage("Could not delete item from server.");
       }
-      setStatusMessage("Removed item from index.");
     },
-    [items, editingId],
+    [items, editingId, handleAuthExpired],
   );
 
   const startEditingItem = useCallback((item: ContentItem) => {
@@ -270,24 +327,49 @@ export default function AdminPage() {
       setEditThumbFile(null);
       setEditingId(null);
       setStatusMessage(`Updated "${updated.title}".`);
+    } catch (err) {
+      if (!(err instanceof AdminAuthError)) {
+        setStatusMessage(err instanceof Error ? err.message : "Failed to save changes.");
+      }
     } finally {
       setSavingEdit(false);
     }
   };
 
+  const submitLogin = async (secret: string) => {
+    setUnlocking(true);
+    setAuthError("");
+    try {
+      const res = await fetch("/api/admin/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ passcode: secret }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data.ok) {
+        setAuthError(data.error || `Login failed (HTTP ${res.status}).`);
+        return;
+      }
+      setUnlocked(true);
+      setPasscode("");
+    } catch {
+      setAuthError("Could not reach admin login endpoint.");
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
   const handleUnlock = (event: React.FormEvent) => {
     event.preventDefault();
-    if (passcode.trim() !== DEV_PASSCODE) {
-      setAuthError(`Local dev passcode is "${DEV_PASSCODE}".`);
+    if (!passcode.trim()) {
+      setAuthError("Enter admin passcode.");
       return;
     }
-    setAuthError("");
-    setUnlocked(true);
-    try {
-      window.sessionStorage.setItem(ADMIN_SESSION_KEY, "1");
-    } catch {
-      // Ignore
-    }
+    void submitLogin(passcode);
   };
 
   const applySelectedFile = (file: File) => {
@@ -327,17 +409,12 @@ export default function AdminPage() {
 
     try {
       const uploaded = await uploadBinaryFile(selectedFile);
-      const filename = uploaded?.filename ?? selectedFile.name;
-      const sizeBytes = uploaded?.sizeBytes ?? selectedFile.size;
-      const mimeType = uploaded?.mime ?? (selectedFile.type || "application/octet-stream");
-      const fileUrl = uploaded?.fileUrl;
+      const { filename, sizeBytes, mime: mimeType, fileUrl } = uploaded;
 
       let thumbnailUrl: string | undefined;
       if (supportsThumbnail(fileKind) && thumbnailFile) {
         const uploadedThumb = await uploadBinaryFile(thumbnailFile);
-        if (uploadedThumb?.fileUrl) {
-          thumbnailUrl = uploadedThumb.fileUrl;
-        }
+        thumbnailUrl = uploadedThumb.fileUrl;
       }
 
       const item: ContentItem = {
@@ -391,10 +468,15 @@ export default function AdminPage() {
     try {
       const response = await fetch("/api/admin/extract", {
         method: "POST",
+        credentials: "same-origin",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: articleUrl.trim() }),
       });
       const data = (await response.json()) as { article?: ExtractedArticle; error?: string };
+      if (response.status === 401 || response.status === 403) {
+        handleAuthExpired(data.error || "Admin session expired. Sign in again.");
+        return;
+      }
       if (!response.ok || !data.article) {
         throw new Error(data.error || `HTTP ${response.status}`);
       }
@@ -436,9 +518,16 @@ export default function AdminPage() {
         title: articleTitle.trim() || extracted.title,
       },
     };
-    await persistItem(item);
-    setPublishingArticle(false);
-    setStatusMessage(`Published "${item.title}" → ${resolvedApp}`);
+    try {
+      await persistItem(item);
+      setStatusMessage(`Published "${item.title}" → ${resolvedApp}`);
+    } catch (err) {
+      if (!(err instanceof AdminAuthError)) {
+        setExtractError(err instanceof Error ? err.message : "Failed to publish article.");
+      }
+    } finally {
+      setPublishingArticle(false);
+    }
   };
 
   const knownAppIds = useMemo(() => {
@@ -480,6 +569,20 @@ export default function AdminPage() {
     URL.revokeObjectURL(url);
   };
 
+  if (authChecking) {
+    return (
+      <main className="admin-auth-shell">
+        <div className="admin-auth-card">
+          <div className="admin-auth-head">
+            <span className="admin-domain">admin.barron47.com</span>
+            <h1>Content Ingestion</h1>
+            <p>Checking admin session…</p>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
   if (!unlocked) {
     return (
       <main className="admin-auth-shell">
@@ -489,6 +592,13 @@ export default function AdminPage() {
             <h1>Content Ingestion</h1>
             <p>Password-protected admin surface for uploading media, PDFs, white papers, and web articles.</p>
           </div>
+
+          {!authConfigured && (
+            <p className="admin-error" role="alert">
+              Server auth is not configured. Set <code>ADMIN_PASSWORD_HASH</code> and{" "}
+              <code>ADMIN_SESSION_SECRET</code> in your service environment.
+            </p>
+          )}
 
           <form onSubmit={handleUnlock} className="admin-auth-form">
             <label htmlFor="admin-passcode">PASSCODE</label>
@@ -501,6 +611,7 @@ export default function AdminPage() {
                 if (authError) setAuthError("");
               }}
               placeholder="Enter admin passcode"
+              autoComplete="current-password"
               autoFocus
             />
             {authError && (
@@ -509,30 +620,28 @@ export default function AdminPage() {
               </p>
             )}
             <div className="admin-auth-actions">
-              <button type="submit" className="admin-btn-primary">
-                Unlock
-              </button>
               <button
-                type="button"
-                className="admin-btn-ghost"
-                onClick={() => {
-                  setUnlocked(true);
-                  try {
-                    window.sessionStorage.setItem(ADMIN_SESSION_KEY, "1");
-                  } catch {
-                    // Ignore
-                  }
-                }}
+                type="submit"
+                className="admin-btn-primary"
+                disabled={unlocking || !authConfigured}
               >
-                Dev Bypass
+                {unlocking ? "Unlocking…" : "Unlock"}
               </button>
+              {devBypassAllowed && (
+                <button
+                  type="button"
+                  className="admin-btn-ghost"
+                  disabled={unlocking}
+                  onClick={() => void submitLogin("barron47")}
+                >
+                  Dev Unlock
+                </button>
+              )}
             </div>
           </form>
 
           <div className="admin-auth-footer">
-            <span>
-              Local dev passcode: <code>{DEV_PASSCODE}</code>
-            </span>
+            <span>{devBypassAllowed ? "Local development mode" : "HttpOnly signed session"}</span>
             <Link href="/">← Back to barron47</Link>
           </div>
         </div>
@@ -582,13 +691,13 @@ export default function AdminPage() {
             type="button"
             className="admin-btn-ghost"
             onClick={() => {
-              setUnlocked(false);
-              setPasscode("");
-              try {
-                window.sessionStorage.removeItem(ADMIN_SESSION_KEY);
-              } catch {
-                // Ignore
-              }
+              void fetch("/api/admin/logout", {
+                method: "POST",
+                credentials: "same-origin",
+              }).finally(() => {
+                setUnlocked(false);
+                setPasscode("");
+              });
             }}
           >
             Lock
