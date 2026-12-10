@@ -20,24 +20,16 @@
 
 .admin-auth-head h1 {
   color: #fafafa;
-  font-size: 20px;
+  font-size: 18px;
   font-weight: 700;
-  margin: 6px 0 6px;
+  margin: 0;
 }
 
 .admin-auth-head p {
   color: #a1a1aa;
   font-size: 13px;
   line-height: 1.45;
-  margin: 0;
-}
-
-.admin-domain {
-  color: #f59e0b;
-  font-family: var(--font-mono-ui);
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  margin: 6px 0 0;
 }
 
 .admin-auth-form {
@@ -56,7 +48,10 @@
 .admin-auth-form input,
 .admin-panel input,
 .admin-panel select,
-.admin-panel textarea {
+.admin-panel textarea,
+.admin-edit-card input,
+.admin-edit-card select,
+.admin-edit-card textarea {
   background: #050507;
   border: 1px solid rgba(255, 255, 255, 0.16);
   color: #fafafa;
@@ -68,8 +63,11 @@
 .admin-auth-form input:focus-visible,
 .admin-panel input:focus-visible,
 .admin-panel select:focus-visible,
-.admin-panel textarea:focus-visible {
-  border-color: #f59e0b;
+.admin-panel textarea:focus-visible,
+.admin-edit-card input:focus-visible,
+.admin-edit-card select:focus-visible,
+.admin-edit-card textarea:focus-visible {
+  border-color: #ef4444;
   outline: none;
 }
 
@@ -151,12 +149,12 @@
 
 .admin-tab.active,
 .admin-tab:hover {
-  border-color: #f59e0b;
+  border-color: #ef4444;
   color: #fafafa;
 }
 
 .admin-tab.active {
-  background: rgba(245, 158, 11, 0.16);
+  background: rgba(239, 68, 68, 0.16);
 }
 
 .admin-top-right {
@@ -179,13 +177,14 @@
 }
 
 .admin-btn-primary {
-  background: #f59e0b;
-  border: 1px solid #f59e0b;
-  color: #09090b;
+  background: #dc2626;
+  border: 1px solid #dc2626;
+  color: #ffffff;
 }
 
 .admin-btn-primary:hover {
-  background: #fbbf24;
+  background: #ef4444;
+  border-color: #ef4444;
 }
 
 .admin-btn-primary:disabled {
@@ -359,8 +358,8 @@
 
 .admin-dropzone.active,
 .admin-dropzone:hover {
-  background: rgba(245, 158, 11, 0.06);
-  border-color: #f59e0b;
+  background: rgba(239, 68, 68, 0.08);
+  border-color: #ef4444;
 }
 
 .admin-dropzone input {
@@ -477,7 +476,7 @@
 }
 
 .admin-blocks-preview blockquote {
-  border-left: 2px solid #f59e0b;
+  border-left: 2px solid #ef4444;
   color: #a1a1aa;
   margin: 0;
   padding-left: 10px;
@@ -530,9 +529,9 @@
 }
 
 .admin-app-pill {
-  background: rgba(245, 158, 11, 0.16);
-  border: 1px solid rgba(245, 158, 11, 0.5);
-  color: #fbbf24;
+  background: rgba(239, 68, 68, 0.16);
+  border: 1px solid rgba(239, 68, 68, 0.5);
+  color: #fca5a5;
   font-weight: 700;
   padding: 1px 6px;
 }
@@ -657,7 +656,7 @@
 }
 
 .admin-published-head span {
-  color: #f59e0b;
+  color: #ef4444;
   font-family: var(--font-mono-ui);
   font-size: 11px;
   font-weight: 700;
@@ -676,7 +675,7 @@
 .admin-app-group-head {
   align-items: center;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  color: #f59e0b;
+  color: #ef4444;
   display: flex;
   font-family: var(--font-mono-ui);
   font-size: 10px;
@@ -705,7 +704,7 @@
 }
 
 .admin-published-item:hover {
-  border-color: #f59e0b;
+  border-color: #ef4444;
 }
 
 .admin-published-thumb {

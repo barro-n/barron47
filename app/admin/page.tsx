@@ -576,9 +576,7 @@ export default function AdminPage() {
       <main className="admin-auth-shell">
         <div className="admin-auth-card">
           <div className="admin-auth-head">
-            <span className="admin-domain">admin.barron47.com</span>
-            <h1>Content Ingestion</h1>
-            <p>Checking admin session…</p>
+            <h1>Admin</h1>
           </div>
         </div>
       </main>
@@ -590,15 +588,12 @@ export default function AdminPage() {
       <main className="admin-auth-shell">
         <div className="admin-auth-card">
           <div className="admin-auth-head">
-            <span className="admin-domain">admin.barron47.com</span>
             <h1>Content Ingestion</h1>
-            <p>Password-protected admin surface for uploading media, PDFs, white papers, and web articles.</p>
           </div>
 
           {!authConfigured && (
             <p className="admin-error" role="alert">
-              Server auth is not configured. Set <code>ADMIN_PASSWORD_HASH</code> and{" "}
-              <code>ADMIN_SESSION_SECRET</code> in your service environment.
+              Missing <code>ADMIN_PASSWORD_HASH</code> / <code>ADMIN_SESSION_SECRET</code>.
             </p>
           )}
 
@@ -612,7 +607,6 @@ export default function AdminPage() {
                 setPasscode(event.target.value);
                 if (authError) setAuthError("");
               }}
-              placeholder="Enter admin passcode"
               autoComplete="current-password"
               autoFocus
             />
@@ -643,8 +637,8 @@ export default function AdminPage() {
           </form>
 
           <div className="admin-auth-footer">
-            <span>{devBypassAllowed ? "Local development mode" : "HttpOnly signed session"}</span>
-            <Link href="/">← Back to barron47</Link>
+            <span>{devBypassAllowed ? "Local" : ""}</span>
+            <Link href="/">← barron47</Link>
           </div>
         </div>
       </main>
@@ -655,9 +649,8 @@ export default function AdminPage() {
     <main className="admin-shell">
       <header className="admin-topbar">
         <div className="admin-brand">
-          <span className="admin-domain">admin.barron47.com</span>
           <span className="admin-storage-pill">
-            {storageMode === "disk" ? "DISK INDEX ACTIVE" : "LOCAL STORAGE MODE"}
+            {storageMode === "disk" ? "DISK" : "LOCAL"}
           </span>
         </div>
 
@@ -667,14 +660,14 @@ export default function AdminPage() {
             className={tab === "upload" ? "admin-tab active" : "admin-tab"}
             onClick={() => setTab("upload")}
           >
-            File Upload
+            Upload
           </button>
           <button
             type="button"
             className={tab === "article" ? "admin-tab active" : "admin-tab"}
             onClick={() => setTab("article")}
           >
-            Web Article
+            Article
           </button>
           <button
             type="button"
@@ -687,7 +680,7 @@ export default function AdminPage() {
 
         <div className="admin-top-right">
           <Link href="/" className="admin-btn-ghost">
-            Open Desktop ↗
+            Desktop ↗
           </Link>
           <button
             type="button"
@@ -718,10 +711,7 @@ export default function AdminPage() {
 
       <div className="admin-content">
         <aside className="admin-sidebar">
-          <h2>App Index Registry</h2>
-          <p className="admin-muted">
-            Target live apps or stage content for future apps before their UI exists.
-          </p>
+          <h2>Apps</h2>
           <div className="admin-registry-list">
             {APP_REGISTRY.map((app) => {
               const count = items.filter((item) => item.targetApp === app.id).length;
@@ -747,8 +737,8 @@ export default function AdminPage() {
           {tab === "upload" && (
             <form className="admin-panel" onSubmit={handleUploadSubmit}>
               <div className="admin-panel-head">
-                <h2>Upload File to Server</h2>
-                <span>Movies → /media · Audio, PDFs &amp; Docs → /uploads</span>
+                <h2>Upload</h2>
+                <span>/media · /uploads</span>
               </div>
 
               <div
@@ -784,8 +774,8 @@ export default function AdminPage() {
                     </>
                   ) : (
                     <>
-                      <strong>Drop any file here or click to browse</strong>
-                      <span>MP4, MKV, MOV, MP3, FLAC, PDF, White Papers, Markdown, TXT, CSV, JSON</span>
+                      <strong>Drop file or browse</strong>
+                      <span>MP4, MKV, MOV, MP3, FLAC, PDF, MD, TXT, CSV, JSON</span>
                     </>
                   )}
                 </label>
@@ -968,7 +958,7 @@ export default function AdminPage() {
 
               <div className="admin-form-actions">
                 <button type="submit" className="admin-btn-primary" disabled={uploading}>
-                  {uploading ? "Uploading…" : "Upload & Publish to Index"}
+                  {uploading ? "Uploading…" : "Upload"}
                 </button>
               </div>
             </form>
@@ -977,8 +967,7 @@ export default function AdminPage() {
           {tab === "article" && (
             <div className="admin-panel">
               <div className="admin-panel-head">
-                <h2>Web Article Extractor</h2>
-                <span>Pulls clean title, text, headings &amp; images from any URL</span>
+                <h2>Web Article</h2>
               </div>
 
               <form className="admin-url-row" onSubmit={handleExtractArticle}>
@@ -986,11 +975,11 @@ export default function AdminPage() {
                   type="url"
                   value={articleUrl}
                   onChange={(event) => setArticleUrl(event.target.value)}
-                  placeholder="https://www.brookings.edu/articles/..."
+                  placeholder="https://..."
                   required
                 />
                 <button type="submit" className="admin-btn-primary" disabled={extracting}>
-                  {extracting ? "Extracting…" : "Extract Article"}
+                  {extracting ? "Extracting…" : "Extract"}
                 </button>
               </form>
 
@@ -1094,7 +1083,7 @@ export default function AdminPage() {
                       onClick={() => void handlePublishArticle()}
                       disabled={publishingArticle}
                     >
-                      {publishingArticle ? "Publishing…" : "Publish to Index"}
+                      {publishingArticle ? "Publishing…" : "Publish"}
                     </button>
                   </div>
                 </div>
@@ -1105,7 +1094,7 @@ export default function AdminPage() {
           {tab === "index" && (
             <div className="admin-panel">
               <div className="admin-panel-head">
-                <h2>Indexed Content ({filteredIndex.length})</h2>
+                <h2>Index ({filteredIndex.length})</h2>
                 <div className="admin-index-controls">
                   <select
                     value={indexFilterApp}
@@ -1127,7 +1116,7 @@ export default function AdminPage() {
 
               {filteredIndex.length === 0 ? (
                 <div className="admin-empty">
-                  <p>No items indexed yet. Upload a file or extract a web article to populate the index.</p>
+                  <p>No items.</p>
                 </div>
               ) : (
                 <div className="admin-index-table">
@@ -1176,14 +1165,14 @@ export default function AdminPage() {
         {/* Right-Hand Bar: Published Content Listings Segregated by App */}
         <aside className="admin-published-bar" aria-label="Published content by app">
           <div className="admin-published-head">
-            <h2>Published by App</h2>
+            <h2>Published</h2>
             <span>{items.length}</span>
           </div>
 
           {editingItem ? (
             <form className="admin-edit-card" onSubmit={handleSaveEdit}>
               <div className="admin-edit-head">
-                <strong>Edit Listing</strong>
+                <strong>Edit</strong>
                 <button
                   type="button"
                   className="admin-btn-ghost"
@@ -1303,9 +1292,7 @@ export default function AdminPage() {
               </div>
             </form>
           ) : groupedByApp.length === 0 ? (
-            <p className="admin-muted">
-              Published items will appear here grouped by app so you can edit or remove them anytime.
-            </p>
+            <p className="admin-muted">Nothing published.</p>
           ) : (
             <div className="admin-app-groups">
               {groupedByApp.map((group) => (
