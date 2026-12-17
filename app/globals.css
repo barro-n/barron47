@@ -1329,3 +1329,25 @@ button {
     transition: none;
   }
 }
+
+.os-shell.snow-only {
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-bottom: 0;
+}
+
+.os-shell.snow-only .desktop {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100dvh;
+  padding: 0;
+}
+
+.os-shell.snow-only .ascii-wallpaper {
+  font-size: clamp(4.2px, 0.9vw, 12px);
+  left: 50%;
+  max-width: calc(100vw - 24px);
+  opacity: 0.76;
+  top: 50%;
+  transform: translate(-50%, -50%);
+}

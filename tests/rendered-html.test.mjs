@@ -24,7 +24,12 @@ async function render() {
 }
 
 test("server-renders the barron47 desktop shell", async () => {
-  const response = await render();
+  const [response, pageSource] = await Promise.all([
+    render(),
+    readFile(new URL("../app/page.tsx", import.meta.url), "utf8"),
+  ]);
+  const snowOnly = /const BLIZZARD_ONLY_MODE = true\b/.test(pageSource);
+
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
 
@@ -38,18 +43,28 @@ test("server-renders the barron47 desktop shell", async () => {
   assert.match(html, /barron47/);
   assert.doesNotMatch(html, /id="launcher-(?:archive|library|game|projects|console|systems)"/);
   assert.doesNotMatch(html, /Sunmeadow/i);
-  assert.match(html, /Shelf/);
-  assert.match(html, /id="launcher-shelf"/);
-  assert.match(html, /The Cartesian Intercept/);
-  assert.match(html, /id="launcher-reader"/);
-  assert.match(html, /Tetris/);
-  assert.match(html, /id="launcher-tetris"/);
-  assert.match(html, /News/);
-  assert.match(html, /id="launcher-news"/);
-  assert.match(html, /Christmas/);
-  assert.match(html, /id="launcher-xmas"/);
-  assert.doesNotMatch(html, /id="window-xmas"/);
-  assert.match(html, /class="taskbar"/);
+  if (snowOnly) {
+    assert.match(html, /class="os-shell snow-only"/);
+    assert.match(html, /class="desktop-snow-canvas"/);
+    assert.match(html, /class="ascii-wallpaper"/);
+    assert.doesNotMatch(html, /class="taskbar"/);
+    assert.doesNotMatch(html, /class="festive-lights"/);
+    assert.doesNotMatch(html, /class="desktop-cat"/);
+    assert.doesNotMatch(html, /id="launcher-/);
+  } else {
+    assert.match(html, /Shelf/);
+    assert.match(html, /id="launcher-shelf"/);
+    assert.match(html, /The Cartesian Intercept/);
+    assert.match(html, /id="launcher-reader"/);
+    assert.match(html, /Tetris/);
+    assert.match(html, /id="launcher-tetris"/);
+    assert.match(html, /News/);
+    assert.match(html, /id="launcher-news"/);
+    assert.match(html, /Christmas/);
+    assert.match(html, /id="launcher-xmas"/);
+    assert.doesNotMatch(html, /id="window-xmas"/);
+    assert.match(html, /class="taskbar"/);
+  }
   assert.doesNotMatch(html, /Your site is taking shape/);
   assert.doesNotMatch(html, /codex-preview/);
   assert.doesNotMatch(html, /react-loading-skeleton/);

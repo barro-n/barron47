@@ -86,6 +86,8 @@ type ContextMenuState = {
 
 const WORKSPACE_STORAGE_KEY = "barron47-workspace-v1";
 const RESIZE_EDGES: readonly ResizeEdge[] = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
+// Temporary minimal mode: flip to false to restore apps, taskbar, lights, cat, etc.
+const BLIZZARD_ONLY_MODE = true;
 
 const apps: Array<{
   id: AppId;
@@ -195,7 +197,7 @@ export default function Home() {
   const [windows, setWindows] = useState<Record<AppId, WindowState>>(initialWindows);
   const [icons, setIcons] = useState<Record<AppId, IconPosition>>(initialIcons);
   const [prefs, setPrefs] = useState<DesktopPrefs>(initialPrefs);
-  const [snowMode, setSnowMode] = useState<SnowMode>("gentle");
+  const [snowMode, setSnowMode] = useState<SnowMode>(BLIZZARD_ONLY_MODE ? "blizzard" : "gentle");
   const [hydrated, setHydrated] = useState(false);
 
   const cycleSnow = useCallback(() => {
@@ -236,6 +238,9 @@ export default function Home() {
 
   // Hydrate persisted workspace + URL deep link on mount to avoid SSR hydration mismatches.
   useEffect(() => {
+    if (BLIZZARD_ONLY_MODE) {
+      return;
+    }
     let cancelled = false;
     const frame = window.requestAnimationFrame(() => {
       if (cancelled) return;
@@ -310,6 +315,7 @@ export default function Home() {
 
   // Handle browser Back/Forward deep-link changes.
   useEffect(() => {
+    if (BLIZZARD_ONLY_MODE) return;
     const onPopState = () => {
       const link = parseDeepLink(window.location.search);
       const stamp = Date.now();
@@ -347,7 +353,7 @@ export default function Home() {
 
   // Debounce workspace persistence after hydration.
   useEffect(() => {
-    if (!hydrated) return;
+    if (BLIZZARD_ONLY_MODE || !hydrated) return;
     const timer = window.setTimeout(() => {
       try {
         window.localStorage.setItem(
@@ -398,6 +404,7 @@ export default function Home() {
 
   // Global Cmd+K / Ctrl+K shortcut for the command palette.
   useEffect(() => {
+    if (BLIZZARD_ONLY_MODE) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -687,7 +694,7 @@ export default function Home() {
 
   // Keep the URL bar cleanly synchronized with the focused app and item.
   useEffect(() => {
-    if (!hydrated) return;
+    if (BLIZZARD_ONLY_MODE || !hydrated) return;
     const nextSearch = buildDeepLinkSearch(buildAppLinkState(activeMobileId));
     if (window.location.search !== nextSearch) {
       window.history.replaceState(
@@ -990,6 +997,7 @@ export default function Home() {
   ]);
 
   const handleDesktopContextMenu = (event: React.MouseEvent<HTMLElement>) => {
+    if (BLIZZARD_ONLY_MODE) return;
     const target = event.target as HTMLElement;
     if (target.closest(".window") || target.closest(".desktop-icon") || target.closest(".desktop-cat")) {
       return;
@@ -1004,10 +1012,19 @@ export default function Home() {
     setContextMenu({ x, y });
   };
 
+  const shellClass = [
+    "os-shell",
+    !BLIZZARD_ONLY_MODE && prefs.scanlines ? "scanlines" : "",
+    BLIZZARD_ONLY_MODE ? "snow-only" : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <main
-      className={prefs.scanlines ? "os-shell scanlines" : "os-shell"}
+      className={shellClass}
       onKeyDown={(event) => {
+        if (BLIZZARD_ONLY_MODE) return;
         if (event.key === "Escape") {
           if (paletteOpen) {
             setPaletteOpen(false);
@@ -1021,81 +1038,89 @@ export default function Home() {
       }}
     >
       <section
-        className={prefs.grid ? "desktop" : "desktop no-grid"}
+        className={!BLIZZARD_ONLY_MODE && !prefs.grid ? "desktop no-grid" : "desktop"}
         aria-label="barron47 desktop"
         onPointerDown={() => {
+          if (BLIZZARD_ONLY_MODE) return;
           setStartOpen(false);
           setContextMenu(null);
         }}
         onContextMenu={handleDesktopContextMenu}
       >
-        <FestiveLights />
-        <DesktopSnow snowMode={snowMode} />
-        <DesktopPine />
+        {!BLIZZARD_ONLY_MODE && <FestiveLights />}
+        <DesktopSnow snowMode={BLIZZARD_ONLY_MODE ? "blizzard" : snowMode} />
+        {!BLIZZARD_ONLY_MODE && <DesktopPine />}
         <pre className="ascii-wallpaper" aria-hidden="true">{wallpaperAscii}</pre>
-        <div className="desktop-footnote" aria-hidden="true">
-          QUESTIONS? COMMENTS? CONCERNS? FUCK OFF
-        </div>
+        {!BLIZZARD_ONLY_MODE && (
+          <div className="desktop-footnote" aria-hidden="true">
+            QUESTIONS? COMMENTS? CONCERNS? FUCK OFF
+          </div>
+        )}
 
-        <div className="desktop-grid">
-          {apps.map((app) => {
-            const pos = icons[app.id];
-            const isDragging = iconDrag?.id === app.id;
-            return (
-              <button
-                className={isDragging ? "desktop-icon dragging" : "desktop-icon"}
-                key={app.id}
-                id={`launcher-${app.id}`}
-                title={`${app.name} — click to open, drag to move`}
-                style={{ "--ix": `${pos.x}px`, "--iy": `${pos.y}px` } as React.CSSProperties}
-                onPointerDown={(event) => startIconDrag(event, app.id)}
-                onClick={() => {
-                  if (suppressIconClick.current === app.id) {
-                    suppressIconClick.current = null;
-                    return;
-                  }
-                  openApp(app.id);
-                }}
-              >
-                <AppMark app={app} context="desktop" />
-                <span>{app.name}</span>
-              </button>
-            );
-          })}
-        </div>
+        {!BLIZZARD_ONLY_MODE && (
+          <div className="desktop-grid">
+            {apps.map((app) => {
+              const pos = icons[app.id];
+              const isDragging = iconDrag?.id === app.id;
+              return (
+                <button
+                  className={isDragging ? "desktop-icon dragging" : "desktop-icon"}
+                  key={app.id}
+                  id={`launcher-${app.id}`}
+                  title={`${app.name} — click to open, drag to move`}
+                  style={{ "--ix": `${pos.x}px`, "--iy": `${pos.y}px` } as React.CSSProperties}
+                  onPointerDown={(event) => startIconDrag(event, app.id)}
+                  onClick={() => {
+                    if (suppressIconClick.current === app.id) {
+                      suppressIconClick.current = null;
+                      return;
+                    }
+                    openApp(app.id);
+                  }}
+                >
+                  <AppMark app={app} context="desktop" />
+                  <span>{app.name}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
-        {snapPreview && <div className={`snap-preview snap-${snapPreview}`} aria-hidden="true" />}
+        {!BLIZZARD_ONLY_MODE && snapPreview && (
+          <div className={`snap-preview snap-${snapPreview}`} aria-hidden="true" />
+        )}
 
-        {visibleWindows.map((app) => (
-          <OsWindow
-            app={app}
-            key={app.id}
-            state={windows[app.id]}
-            mobileActive={app.id === activeMobileId}
-            copiedLink={copiedWindowId === app.id}
-            onFocus={bringForward}
-            onClose={closeApp}
-            onMinimize={minimizeApp}
-            onMaximize={toggleMaximize}
-            onCopyLink={copyAppDeepLink}
-            onDragStart={startDrag}
-            onResizeStart={startResize}
-          >
-            <AppContent
-              id={app.id}
-              snowMode={snowMode}
-              onCycleSnow={cycleSnow}
-              shelfLink={shelfLink}
-              readerLink={readerLink}
-              newsLink={newsLink}
-              onShelfRoute={setShelfRoute}
-              onReaderRoute={setReaderRoute}
-              onNewsRoute={setNewsRoute}
-            />
-          </OsWindow>
-        ))}
+        {!BLIZZARD_ONLY_MODE &&
+          visibleWindows.map((app) => (
+            <OsWindow
+              app={app}
+              key={app.id}
+              state={windows[app.id]}
+              mobileActive={app.id === activeMobileId}
+              copiedLink={copiedWindowId === app.id}
+              onFocus={bringForward}
+              onClose={closeApp}
+              onMinimize={minimizeApp}
+              onMaximize={toggleMaximize}
+              onCopyLink={copyAppDeepLink}
+              onDragStart={startDrag}
+              onResizeStart={startResize}
+            >
+              <AppContent
+                id={app.id}
+                snowMode={snowMode}
+                onCycleSnow={cycleSnow}
+                shelfLink={shelfLink}
+                readerLink={readerLink}
+                newsLink={newsLink}
+                onShelfRoute={setShelfRoute}
+                onReaderRoute={setReaderRoute}
+                onNewsRoute={setNewsRoute}
+              />
+            </OsWindow>
+          ))}
 
-        {contextMenu && (
+        {!BLIZZARD_ONLY_MODE && contextMenu && (
           <div
             className="desktop-context-menu"
             role="menu"
@@ -1131,7 +1156,7 @@ export default function Home() {
         )}
       </section>
 
-      {paletteOpen && (
+      {!BLIZZARD_ONLY_MODE && paletteOpen && (
         <div
           className="command-palette-backdrop"
           role="dialog"
@@ -1195,73 +1220,77 @@ export default function Home() {
         </div>
       )}
 
-      <nav className="taskbar" aria-label="Open applications">
-        <div id="start-menu" className={startOpen ? "start-menu open" : "start-menu"}>
-          {apps.map((app) => (
-            <button key={app.id} onClick={() => openApp(app.id)}>
-              <AppMark app={app} context="menu" />
-              {app.name}
-            </button>
-          ))}
-          <button
-            onClick={() => {
-              setStartOpen(false);
-              window.open("/admin", "_blank", "noopener,noreferrer");
-            }}
-          >
-            <span className="window-icon">ADM</span>
-            Admin Portal ↗
-          </button>
-        </div>
-        <button
-          id="start-button"
-          aria-controls="start-menu"
-          className="start-button"
-          onClick={() => setStartOpen((current) => !current)}
-          aria-expanded={startOpen}
-        >
-          <img className="start-mark" src="/favicon.svg" alt="" />
-          barron47
-        </button>
-        <div className="task-list">
-          {apps
-            .filter((app) => windows[app.id].open)
-            .map((app) => {
-              const state = windows[app.id];
-              return (
-                <button
-                  className={state.minimized ? "task" : "task active"}
-                  key={app.id}
-                  onClick={() => openApp(app.id)}
-                  aria-pressed={!state.minimized}
-                >
-                  <AppMark app={app} context="task" />
-                  <span>{app.name}</span>
+      {!BLIZZARD_ONLY_MODE && (
+        <>
+          <nav className="taskbar" aria-label="Open applications">
+            <div id="start-menu" className={startOpen ? "start-menu open" : "start-menu"}>
+              {apps.map((app) => (
+                <button key={app.id} onClick={() => openApp(app.id)}>
+                  <AppMark app={app} context="menu" />
+                  {app.name}
                 </button>
-              );
-            })}
-        </div>
-        <DesktopHolidayChip onOpenXmas={() => openApp("xmas")} />
-        <button
-          type="button"
-          className="snow-trigger"
-          aria-label={`Snow mode: ${snowMode}. Click to cycle.`}
-          title={`Snow: ${snowMode} (click to cycle)`}
-          onClick={cycleSnow}
-        >
-          * {snowMode === "blizzard" ? "BLIZZ" : snowMode.toUpperCase()}
-        </button>
-        <button
-          type="button"
-          className="palette-trigger"
-          aria-label="Open command palette (Ctrl+K)"
-          onClick={openPalette}
-        >
-          ⌘K
-        </button>
-        <DesktopClock />
-      </nav>
-      <DesktopCat />
+              ))}
+              <button
+                onClick={() => {
+                  setStartOpen(false);
+                  window.open("/admin", "_blank", "noopener,noreferrer");
+                }}
+              >
+                <span className="window-icon">ADM</span>
+                Admin Portal ↗
+              </button>
+            </div>
+            <button
+              id="start-button"
+              aria-controls="start-menu"
+              className="start-button"
+              onClick={() => setStartOpen((current) => !current)}
+              aria-expanded={startOpen}
+            >
+              <img className="start-mark" src="/favicon.svg" alt="" />
+              barron47
+            </button>
+            <div className="task-list">
+              {apps
+                .filter((app) => windows[app.id].open)
+                .map((app) => {
+                  const state = windows[app.id];
+                  return (
+                    <button
+                      className={state.minimized ? "task" : "task active"}
+                      key={app.id}
+                      onClick={() => openApp(app.id)}
+                      aria-pressed={!state.minimized}
+                    >
+                      <AppMark app={app} context="task" />
+                      <span>{app.name}</span>
+                    </button>
+                  );
+                })}
+            </div>
+            <DesktopHolidayChip onOpenXmas={() => openApp("xmas")} />
+            <button
+              type="button"
+              className="snow-trigger"
+              aria-label={`Snow mode: ${snowMode}. Click to cycle.`}
+              title={`Snow: ${snowMode} (click to cycle)`}
+              onClick={cycleSnow}
+            >
+              * {snowMode === "blizzard" ? "BLIZZ" : snowMode.toUpperCase()}
+            </button>
+            <button
+              type="button"
+              className="palette-trigger"
+              aria-label="Open command palette (Ctrl+K)"
+              onClick={openPalette}
+            >
+              ⌘K
+            </button>
+            <DesktopClock />
+          </nav>
+          <DesktopCat />
+        </>
+      )}
     </main>
   );
 }
