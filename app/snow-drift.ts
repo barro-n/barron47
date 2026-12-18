@@ -216,11 +216,24 @@ export function getSnowSurfaceY(drift: SnowDriftState, x: number, canvasHeight: 
   return canvasHeight - drift.heights[idx];
 }
 
+export type SnowDriftPalette = {
+  subtle: string;
+  body: string;
+  crest: string;
+};
+
+const DEFAULT_SNOW_PALETTE: SnowDriftPalette = {
+  subtle: "rgba(255, 255, 255, 0.45)",
+  body: "rgba(218, 228, 240, 0.68)",
+  crest: "rgba(255, 255, 255, 0.9)",
+};
+
 /** Render the accumulated snowdrift along the bottom edge of a 2D canvas. */
 export function drawSnowDrift(
   ctx: CanvasRenderingContext2D,
   drift: SnowDriftState,
   canvasHeight: number,
+  palette: SnowDriftPalette = DEFAULT_SNOW_PALETTE,
 ): void {
   const cols = drift.heights.length;
   const bw = drift.binWidth;
@@ -233,18 +246,18 @@ export function drawSnowDrift(
     const drawW = i === cols - 1 ? Math.max(bw, drift.width - x) : bw;
 
     if (h < 1.4) {
-      ctx.fillStyle = "rgba(255, 255, 255, 0.45)";
+      ctx.fillStyle = palette.subtle;
       ctx.fillRect(x, canvasHeight - 1, drawW, 1);
       continue;
     }
 
     const bodyH = Math.round(h);
     const topY = canvasHeight - bodyH;
-    ctx.fillStyle = "rgba(218, 228, 240, 0.68)";
+    ctx.fillStyle = palette.body;
     ctx.fillRect(x, topY, drawW, bodyH);
 
     const crestH = Math.min(2, bodyH);
-    ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+    ctx.fillStyle = palette.crest;
     ctx.fillRect(x, topY, drawW, crestH);
   }
 }

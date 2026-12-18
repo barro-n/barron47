@@ -1,6 +1,6 @@
 import type { SnowMode } from "./snow-drift";
 
-export type DeepLinkAppId = "shelf" | "reader" | "news" | "tetris" | "xmas";
+export type DeepLinkAppId = "shelf" | "reader" | "news" | "tetris";
 
 export type DeepLinkState = {
   app: DeepLinkAppId | null;
@@ -22,9 +22,6 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   nws: "news",
   tetris: "tetris",
   tet: "tetris",
-  xmas: "xmas",
-  christmas: "xmas",
-  dec: "xmas",
 };
 
 const VALID_SNOW: ReadonlySet<SnowMode> = new Set(["gentle", "blizzard", "off"]);
@@ -98,17 +95,23 @@ export function parseDeepLink(search: string): DeepLinkState {
   };
 }
 
-/** Serialize an active app and its internal selection into a clean query string. */
-export function buildDeepLinkSearch(state: DeepLinkState): string {
+/** Serialize an active section/app and its internal selection into a clean query string. */
+export function buildDeepLinkSearch(
+  state: DeepLinkState,
+  options?: { includeApp?: boolean },
+): string {
   if (!state.app) return "";
+  const includeApp = options?.includeApp ?? true;
   const params = new URLSearchParams();
-  params.set("app", state.app);
+  if (includeApp) {
+    params.set("app", state.app);
+  }
 
   if (state.app === "shelf" && state.movie) {
     params.set("movie", state.movie);
     if (state.play) {
       params.set("play", "1");
-      if (state.t !== undefined && Number.isFinite(state.t) && state.t >= 1) {
+      if (state.t !== undefined && Number.isFinite(state.t) && state.t >= 0) {
         params.set("t", String(Math.floor(state.t)));
       }
     }
@@ -124,8 +127,13 @@ export function buildDeepLinkSearch(state: DeepLinkState): string {
 }
 
 /** Build a full shareable URL from origin, pathname, and deep-link state. */
-export function buildDeepLinkUrl(origin: string, pathname: string, state: DeepLinkState): string {
+export function buildDeepLinkUrl(
+  origin: string,
+  pathname: string,
+  state: DeepLinkState,
+): string {
   const cleanOrigin = origin.replace(/\/+$/, "");
   const cleanPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
-  return `${cleanOrigin}${cleanPath}${buildDeepLinkSearch(state)}`;
+  const includeApp = cleanPath === "/";
+  return `${cleanOrigin}${cleanPath}${buildDeepLinkSearch(state, { includeApp })}`;
 }

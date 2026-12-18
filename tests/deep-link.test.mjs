@@ -50,11 +50,6 @@ test("parseDeepLink resolves app aliases, implicit targets, playback flags, and 
     channel: "bloomberg",
     cat: "markets",
   });
-
-  assert.deepEqual(parseDeepLink("?app=christmas&snow=blizzard"), {
-    app: "xmas",
-    snow: "blizzard",
-  });
 });
 
 test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs", () => {
@@ -93,4 +88,8 @@ test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs"
     }),
     "https://barron47.com/?app=reader&item=hello-world",
   );
+});
+
+test("playback links preserve an explicit zero-second seek", () => {
+  assert.equal(buildDeepLinkSearch({app:"shelf",movie:"heat",play:true,t:0}), "?app=shelf&movie=heat&play=1&t=0");
 });

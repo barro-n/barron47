@@ -109,7 +109,7 @@ export default function ReaderApp({
   }, [items, filter, query]);
 
   const activeItem = useMemo(
-    () => (openArticleId ? items.find((item) => item.id === openArticleId) ?? null : null),
+    () => (openArticleId ? (items.find((item) => item.id === openArticleId) ?? null) : null),
     [items, openArticleId],
   );
 
@@ -117,6 +117,7 @@ export default function ReaderApp({
     setOpenArticleId(id);
     setScrolledDown(false);
     scrollRef.current?.scrollTo({ top: 0 });
+    scrollRef.current?.closest(".pane-body")?.scrollTo({ top: 0 });
   }, []);
 
   useEffect(() => {
@@ -130,8 +131,8 @@ export default function ReaderApp({
     if (!targetId) return;
     const match = items.find((item) => item.id === targetId);
     if (!match) return;
-    pendingItemRef.current = undefined;
     const frame = window.requestAnimationFrame(() => {
+      pendingItemRef.current = undefined;
       openArticle(match.id);
     });
     return () => window.cancelAnimationFrame(frame);
@@ -143,7 +144,7 @@ export default function ReaderApp({
   }, [openArticleId]);
 
   const handleCopyItemLink = useCallback((itemId: string) => {
-    const url = buildDeepLinkUrl(window.location.origin, window.location.pathname, {
+    const url = buildDeepLinkUrl(window.location.origin, "/intercept", {
       app: "reader",
       item: itemId,
     });
@@ -235,12 +236,7 @@ export default function ReaderApp({
             >
               {loading ? "Syncing…" : "Refresh"}
             </button>
-            <a
-              href="/admin"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="tci-util-btn solid"
-            >
+            <a href="/admin" target="_blank" rel="noopener noreferrer" className="tci-util-btn solid">
               + Import
             </a>
           </div>
@@ -289,11 +285,7 @@ export default function ReaderApp({
         {activeItem ? (
           <div className="tci-reader-shell">
             <div className="tci-reader-toolbar">
-              <button
-                type="button"
-                className="tci-back-btn"
-                onClick={() => openArticle(null)}
-              >
+              <button type="button" className="tci-back-btn" onClick={() => openArticle(null)}>
                 ← Front Page
               </button>
 
@@ -360,18 +352,15 @@ export default function ReaderApp({
               <div className="tci-pdf-view">
                 <header className="tci-article-header">
                   <span className="tci-kicker">
-                    WHITE PAPER · PDF{activeItem.sizeBytes ? ` · ${formatFileSize(activeItem.sizeBytes)}` : ""}
+                    WHITE PAPER · PDF
+                    {activeItem.sizeBytes ? ` · ${formatFileSize(activeItem.sizeBytes)}` : ""}
                   </span>
                   <h1>{activeItem.title}</h1>
                   <p className="tci-deck">{activeItem.summary}</p>
                 </header>
 
                 {activeItem.fileUrl ? (
-                  <iframe
-                    className="tci-pdf-frame"
-                    src={activeItem.fileUrl}
-                    title={activeItem.title}
-                  />
+                  <iframe className="tci-pdf-frame" src={activeItem.fileUrl} title={activeItem.title} />
                 ) : (
                   <div className="tci-pdf-placeholder">
                     <code>{activeItem.filename ?? "document.pdf"}</code>
@@ -398,9 +387,7 @@ export default function ReaderApp({
                   <h1>{activeItem.title}</h1>
                   {activeItem.summary && <p className="tci-deck">{activeItem.summary}</p>}
                   <div className="tci-byline-row">
-                    {activeItem.article?.byline && (
-                      <strong>By {activeItem.article.byline}</strong>
-                    )}
+                    {activeItem.article?.byline && <strong>By {activeItem.article.byline}</strong>}
                     {activeItem.article?.publishedAt && (
                       <span>
                         {new Date(`${activeItem.article.publishedAt}T12:00:00`).toLocaleDateString(
@@ -420,7 +407,14 @@ export default function ReaderApp({
 
                 {activeItem.article?.leadImage && (
                   <figure className="tci-figure">
-                    <img src={activeItem.article.leadImage} alt={activeItem.title} />
+                    <img
+                      key={activeItem.article.leadImage}
+                      onError={(e) => {
+                        e.currentTarget.hidden = true;
+                      }}
+                      src={activeItem.article.leadImage}
+                      alt={activeItem.title}
+                    />
                     {activeItem.article.images[0]?.alt && (
                       <figcaption>{activeItem.article.images[0].alt}</figcaption>
                     )}
@@ -501,7 +495,14 @@ export default function ReaderApp({
                   </div>
                   {leadStory.article?.leadImage && (
                     <div className="tci-lead-media">
-                      <img src={leadStory.article.leadImage} alt={leadStory.title} />
+                      <img
+                        key={leadStory.article.leadImage}
+                        onError={(e) => {
+                          e.currentTarget.hidden = true;
+                        }}
+                        src={leadStory.article.leadImage}
+                        alt={leadStory.title}
+                      />
                     </div>
                   )}
                 </article>
@@ -522,7 +523,8 @@ export default function ReaderApp({
                   }}
                 >
                   <span className="tci-kicker">
-                    {story.article?.siteName ?? (story.kind === "pdf" ? "WHITE PAPER · PDF" : story.kind.toUpperCase())}
+                    {story.article?.siteName ??
+                      (story.kind === "pdf" ? "WHITE PAPER · PDF" : story.kind.toUpperCase())}
                   </span>
                   <h3>{story.title}</h3>
                   <p>{story.summary}</p>
@@ -565,7 +567,7 @@ export default function ReaderApp({
                     <span className="tci-kicker">
                       {story.kind === "pdf"
                         ? "WHITE PAPER · PDF"
-                        : story.article?.siteName ?? story.kind.toUpperCase()}
+                        : (story.article?.siteName ?? story.kind.toUpperCase())}
                     </span>
                     <h3>{story.title}</h3>
                     <p>{story.summary}</p>

@@ -1,49 +1,50 @@
 # barron47
 
-A self-hostable personal OS foundation for a home server portal. This version
-leans into a black-and-white Windows 95-style desktop with movable application
-windows, app launch icons, a bottom taskbar, a start menu, and starter apps for
-projects, console actions, and system status.
+A self-hosted workspace built with React, TypeScript and vinext. The home page
+starts with no open apps. Small screens show one window at a
+time. The sidebar restores an open app or launches a closed one.
 
-## What is built
+## Using the workspace
 
-- Desktop-style shell with clickable app icons.
-- Draggable, focusable, closable, minimizable, and maximizable windows.
-- Bottom taskbar with start button, running app buttons, and clock.
-- Desktop applications:
-  - Projects
-  - Console
-  - Systems
-- Interactive ASCII desktop cat and wallpaper.
-- Responsive layout for smaller screens.
-- Industrial system font stack for the main UI, with monospace reserved for
-  app codes, terminal text, and the ASCII wallpaper.
+- Search apps with Command-K or Ctrl-K. Use the arrow keys and Enter to launch.
+- Drag a title bar to either side, a corner or the top. Double-click to maximize
+  or restore. Resize from any edge or corner.
+- Alt + 1 through 4 opens apps in sidebar order. Alt + arrow keys snap left or
+  right, maximize or restore (up), and minimize (down).
+- Direct links open a single maximized app. The Cartesian Intercept uses
+  `/intercept?item=…`, Shelf uses `/shelf?movie=…&play=1&t=90`, and Wire uses
+  `/wire?channel=…&cat=world`. The original query links still work.
+- Wire starts video when you select
+  a channel or press play. Admin remains a separate page at `/admin`.
 
-## Preview
+## Running locally
 
-```bash
-npm install
-npm run dev
+Use Node.js 22.13 or newer. Run `npm ci` followed by `npm run dev` and
+open the URL printed by vinext. Run `npm run build` for production output.
+
+The Vite development and preview middleware handles local media streaming,
+uploads and content indexing. It defaults to `media/`, `uploads/` and
+`data/content-index.json`. Set `MEDIA_DIR`, `UPLOADS_DIR` and `DATA_DIR`
+to use other locations. Catalog metadata and poster images are separate
+from the video files. A standalone Worker deployment needs its own storage
+and streaming endpoints for local media.
+
+## Extending the desktop
+
+Register each app in `app/workspace/apps.ts` and its icon in `Icon.tsx`.
+Add the component to the Content switch in `Workspace.tsx`. Use the
+`panel` CSS container for responsive styles. Keep global keyboard handlers
+scoped to the focused app. The Entry component handles incoming links,
+and `layout.ts` handles window geometry relative to the desktop.
+
+## Checks
+
+Run `npm run typecheck`, `npm run lint` and `npm test`. The test command
+builds the site before testing the rendered routes, window geometry, deep
+links, admin security and app logic.
+
+After changing Worker runtime configuration, build and then regenerate types.
+
+```sh
+WRANGLER_LOG_PATH=.wrangler/types.log npx wrangler types worker-configuration.d.ts --config dist/server/wrangler.json --include-env false
 ```
-
-Then open `http://localhost:3000/`.
-
-## Build
-
-```bash
-npm run build
-```
-
-The app is built with vinext and can be adapted for your preferred self-hosting
-target. Projects and Systems remain front-end placeholders for future server
-integrations.
-
-## Quality checks
-
-- `npm run typecheck` checks application and Worker types.
-- `npm run lint` checks the maintained source files.
-- `npm test` builds the production site and checks server rendering, console
-  commands, viewport bounds, and window layering.
-- After changing the Worker runtime configuration, regenerate its types with
-  `WRANGLER_LOG_PATH=.wrangler/types.log npx wrangler types worker-configuration.d.ts --config dist/server/wrangler.json --include-env false`
-  after a build.

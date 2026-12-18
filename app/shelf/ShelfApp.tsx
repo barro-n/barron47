@@ -81,9 +81,13 @@ function parsePersistedShelf(raw: string | null): PersistedShelf {
 }
 
 export default function ShelfApp({
+  active = true,
+  visible = true,
   initialLink,
   onRouteChange,
 }: {
+  active?: boolean;
+  visible?: boolean;
   initialLink?: ShelfDeepLink | null;
   onRouteChange?: (route: ShelfRouteState) => void;
 } = {}) {
@@ -91,13 +95,7 @@ export default function ShelfApp({
   const [query, setQuery] = useState("");
   const [selectedMovie, setSelectedMovie] = useState<ShelfMovie | null>(null);
   const [playingMovie, setPlayingMovie] = useState<ShelfMovie | null>(null);
-  const [serverFiles, setServerFiles] = useState<Record<string, ServerFileRecord>>({
-    "surveillancecameraman.mp4": {
-      filename: "surveillancecameraman.mp4",
-      sizeBytes: 271_772_387,
-      mime: "video/mp4",
-    },
-  });
+  const [serverFiles, setServerFiles] = useState<Record<string, ServerFileRecord>>({});
   const [serverFilesLoaded, setServerFilesLoaded] = useState(false);
   const [watchlist, setWatchlist] = useState<string[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, WatchProgress>>({});
@@ -215,32 +213,18 @@ export default function ShelfApp({
     const match = catalog.find((m) => m.id === pending.movie || m.filename === pending.movie);
     if (!match) return;
 
-    if (pending.play) {
-      if (isOnServer(match)) {
-        pendingLinkRef.current = null;
-        const frame = window.requestAnimationFrame(() => {
-          setVideoError(null);
-          setSelectedMovie(null);
-          lastSavedSecRef.current = 0;
-          setPlayingMovie(match);
-        });
-        return () => window.cancelAnimationFrame(frame);
-      }
-      if (serverFilesLoaded) {
-        pendingLinkRef.current = null;
-        const frame = window.requestAnimationFrame(() => {
-          setPlayingMovie(null);
-          setSelectedMovie(match);
-        });
-        return () => window.cancelAnimationFrame(frame);
-      }
-      return;
-    }
-
-    pendingLinkRef.current = null;
+    if (pending.play && !serverFilesLoaded) return;
     const frame = window.requestAnimationFrame(() => {
-      setPlayingMovie(null);
-      setSelectedMovie(match);
+      pendingLinkRef.current = null;
+      if (pending.play && isOnServer(match)) {
+        setVideoError(null);
+        setSelectedMovie(null);
+        lastSavedSecRef.current = 0;
+        setPlayingMovie(match);
+      } else {
+        setPlayingMovie(null);
+        setSelectedMovie(match);
+      }
     });
     return () => window.cancelAnimationFrame(frame);
   }, [catalog, isOnServer, serverFilesLoaded, initialLink]);
@@ -251,7 +235,7 @@ export default function ShelfApp({
       onRouteChangeRef.current?.({
         movieId: playingMovie.id,
         playing: true,
-        currentTime: videoRef.current?.currentTime,
+        currentTime: pendingSeekRef.current ?? videoRef.current?.currentTime,
       });
     } else if (selectedMovie) {
       onRouteChangeRef.current?.({ movieId: selectedMovie.id, playing: false });
@@ -299,10 +283,22 @@ export default function ShelfApp({
     setVideoError(null);
   }, [playingMovie, saveProgress]);
 
+  useEffect(() => {
+    if (!visible) videoRef.current?.pause();
+  }, [visible]);
+
   // Keyboard controls while player or modal is open.
   useEffect(() => {
-    if (!playingMovie && !selectedMovie) return;
+    if (!active || (!playingMovie && !selectedMovie)) return;
     const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.metaKey ||
+        event.altKey ||
+        event.ctrlKey ||
+        (event.target instanceof HTMLElement && event.target.closest("input,textarea,select"))
+      )
+        return;
       if (event.key === "Escape") {
         event.preventDefault();
         if (playingMovie) closePlayer();
@@ -334,7 +330,7 @@ export default function ShelfApp({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [playingMovie, selectedMovie, closePlayer]);
+  }, [playingMovie, selectedMovie, closePlayer, active]);
 
   const copyWithFeedback = useCallback((key: string, text: string) => {
     navigator.clipboard?.writeText(text).catch(() => {});
@@ -346,7 +342,10 @@ export default function ShelfApp({
 
   const handleCopyUrl = useCallback(
     (movie: ShelfMovie) => {
-      copyWithFeedback(`stream:${movie.id}`, `${window.location.origin}${mediaStreamUrl(movie.filename)}`);
+      copyWithFeedback(
+        `stream:${movie.id}`,
+        `${window.location.origin}${mediaStreamUrl(movie.filename)}`,
+      );
     },
     [copyWithFeedback],
   );
@@ -354,7 +353,7 @@ export default function ShelfApp({
   const handleCopyShareLink = useCallback(
     (movie: ShelfMovie, playing: boolean) => {
       const currentSec = playing ? Math.floor(videoRef.current?.currentTime ?? 0) : undefined;
-      const url = buildDeepLinkUrl(window.location.origin, window.location.pathname, {
+      const url = buildDeepLinkUrl(window.location.origin, "/shelf", {
         app: "shelf",
         movie: movie.id,
         play: playing,
@@ -366,8 +365,12 @@ export default function ShelfApp({
   );
 
   const featuredMovie = useMemo(
-    () => catalog.find((m) => m.featured) ?? catalog[0],
-    [catalog],
+    () =>
+      catalog.find((m) => m.featured && isOnServer(m)) ??
+      catalog.find(isOnServer) ??
+      catalog.find((m) => m.featured) ??
+      catalog[0],
+    [catalog, isOnServer],
   );
 
   const continueWatching = useMemo(() => {
@@ -386,12 +389,7 @@ export default function ShelfApp({
     return catalog.filter((movie) => {
       if (filter === "On Server" && !isOnServer(movie)) return false;
       if (filter === "My List" && !watchlist.includes(movie.id)) return false;
-      if (
-        filter !== "All" &&
-        filter !== "On Server" &&
-        filter !== "My List" &&
-        movie.genre !== filter
-      ) {
+      if (filter !== "All" && filter !== "On Server" && filter !== "My List" && movie.genre !== filter) {
         return false;
       }
       if (!q) return true;
@@ -405,10 +403,7 @@ export default function ShelfApp({
     });
   }, [catalog, filter, query, isOnServer, watchlist]);
 
-  const serverCount = useMemo(
-    () => catalog.filter((m) => isOnServer(m)).length,
-    [catalog, isOnServer],
-  );
+  const serverCount = useMemo(() => catalog.filter((m) => isOnServer(m)).length, [catalog, isOnServer]);
 
   const filterTabs: FilterMode[] = ["All", "On Server", "My List", ...SHELF_GENRES];
 
@@ -483,11 +478,7 @@ export default function ShelfApp({
                   }
                   return;
                 }
-                if (
-                  saved &&
-                  saved.currentTime > 5 &&
-                  saved.currentTime < video.duration - 10
-                ) {
+                if (saved && saved.currentTime > 5 && saved.currentTime < video.duration - 10) {
                   video.currentTime = saved.currentTime;
                 }
               }}
@@ -559,16 +550,29 @@ export default function ShelfApp({
             className="shelf-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search titles, directors, files…"
+            placeholder="Search library…"
             aria-label="Search library"
           />
         </div>
       </header>
 
       <nav className="shelf-filters" aria-label="Filter library">
+        <select
+          className="shelf-compact-filter"
+          aria-label="Filter titles"
+          value={filter}
+          onChange={(event) => setFilter(event.target.value as FilterMode)}
+        >
+          {filterTabs.map((tab) => (
+            <option key={tab} value={tab}>
+              {tab === "All" ? "All titles" : tab}
+            </option>
+          ))}
+        </select>
         {filterTabs.map((tab) => (
           <button
             key={tab}
+            aria-pressed={filter === tab}
             type="button"
             className={filter === tab ? "shelf-pill active" : "shelf-pill"}
             onClick={() => setFilter(tab)}
@@ -577,6 +581,19 @@ export default function ShelfApp({
             {tab === "My List" && watchlist.length > 0 ? ` (${watchlist.length})` : ""}
           </button>
         ))}
+        <select
+          className="shelf-genre-filter"
+          aria-label="Genre"
+          value={SHELF_GENRES.some((g) => g === filter) ? filter : "All"}
+          onChange={(event) => setFilter(event.target.value as FilterMode)}
+        >
+          <option value="All">Genre</option>
+          {SHELF_GENRES.map((g) => (
+            <option key={g} value={g}>
+              {g}
+            </option>
+          ))}
+        </select>
       </nav>
 
       <div className="shelf-scroll">
@@ -606,12 +623,15 @@ export default function ShelfApp({
                 <button
                   type="button"
                   className="shelf-btn-primary"
+                  disabled={!featuredOnServer}
                   onClick={() => openPlayer(featuredMovie)}
                 >
                   ▶{" "}
-                  {featuredPct > 1 && featuredPct < 95 && featuredProgress
-                    ? `Resume ${formatTimestamp(featuredProgress.currentTime)}`
-                    : "Play"}
+                  {!featuredOnServer
+                    ? "Unavailable"
+                    : featuredPct > 1 && featuredPct < 95 && featuredProgress
+                      ? `Resume ${formatTimestamp(featuredProgress.currentTime)}`
+                      : "Play"}
                 </button>
                 <button
                   type="button"
@@ -653,11 +673,7 @@ export default function ShelfApp({
         <section className="shelf-section" aria-label="Library">
           <div className="shelf-section-head">
             <h2 className="shelf-section-title">
-              {query.trim()
-                ? `Results for "${query.trim()}"`
-                : filter === "All"
-                  ? "Library"
-                  : filter}
+              {query.trim() ? `Results for "${query.trim()}"` : filter === "All" ? "Library" : filter}
             </h2>
             <span className="shelf-section-count">{filteredMovies.length}</span>
           </div>
@@ -840,7 +856,10 @@ function PosterCard({
           loading="lazy"
         />
 
-        <span className={onServer ? "shelf-status-dot online" : "shelf-status-dot"} title={onServer ? "Available on server" : "Placeholder entry"} />
+        <span
+          className={onServer ? "shelf-status-dot online" : "shelf-status-dot"}
+          title={onServer ? "Available on server" : "Placeholder entry"}
+        />
 
         <div className="shelf-poster-overlay">
           {onServer ? (

@@ -176,8 +176,28 @@ function MiniPiece({ type, dimmed = false }: { type: PieceType | null; dimmed?: 
   return <canvas ref={canvasRef} className="tetris-mini-canvas" width={76} height={46} aria-hidden="true" />;
 }
 
-export default function TetrisApp() {
+export default function TetrisApp({ startPaused = false }: { startPaused?: boolean } = {}) {
   const rootRef = useRef<HTMLDivElement>(null);
+  const controlsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    const controls = controlsRef.current;
+    if (!root || !controls) return;
+    const scaleToFit = () => {
+      const scale = Math.min(
+        Math.max(1, root.clientWidth - 16) / controls.offsetWidth,
+        Math.max(1, root.clientHeight - 16) / controls.offsetHeight,
+        1.75,
+      );
+      controls.style.setProperty("--game-scale", String(scale));
+    };
+    const observer = new ResizeObserver(scaleToFit);
+    observer.observe(root);
+    observer.observe(controls);
+    scaleToFit();
+    return () => observer.disconnect();
+  }, []);
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [initialState] = useState<TetrisState>(() => createInitialState());
@@ -196,8 +216,8 @@ export default function TetrisApp() {
     gameOver: false,
   }));
   const [highScore, setHighScore] = useState(0);
-  const [paused, setPaused] = useState(false);
-  const pausedRef = useRef(false);
+  const [paused, setPaused] = useState(startPaused);
+  const pausedRef = useRef(startPaused);
 
   const triggerLockFx = useCallback((event: LockEvent) => {
     const fx = fxRef.current;
@@ -713,6 +733,7 @@ export default function TetrisApp() {
         }
       }}
     >
+      <div ref={controlsRef} className="tetris-controls">
       <div className="tetris-layout">
         <aside className="tetris-col tetris-left">
           <div className="tetris-panel">
@@ -757,14 +778,14 @@ export default function TetrisApp() {
           />
           {(paused || hud.gameOver) && (
             <div className="tetris-overlay" role="status">
-              <strong>{hud.gameOver ? "GAME OVER" : "PAUSED"}</strong>
+              <strong>{hud.gameOver ? "GAME OVER" : hud.score === 0 && startPaused ? "STANDBY" : "PAUSED"}</strong>
               <p>
                 {hud.gameOver
                   ? `Final score: ${hud.score.toLocaleString()}`
-                  : "Press P or Esc to resume"}
+                  : "Press P, Esc, or Start to play"}
               </p>
               <button type="button" onClick={hud.gameOver ? restart : togglePause}>
-                {hud.gameOver ? "Play Again" : "Resume"}
+                {hud.gameOver ? "Play Again" : hud.score === 0 && startPaused ? "Start" : "Resume"}
               </button>
             </div>
           )}
@@ -802,6 +823,7 @@ export default function TetrisApp() {
         <button type="button" onClick={() => commit(rotatePiece(stateRef.current, 1))}>↻</button>
         <button type="button" onClick={() => commit(holdPiece(stateRef.current))}>HOLD</button>
         <button type="button" onClick={() => commit(hardDrop(stateRef.current))}>DROP</button>
+      </div>
       </div>
     </div>
   );

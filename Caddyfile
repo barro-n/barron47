@@ -1,0 +1,28 @@
+# Replace barron47.example.com with your domain (or :80 for local testing).
+barron47.example.com {
+	encode zstd gzip
+
+	# Optional: increase body limit for admin uploads.
+	request_body {
+		max_size 25MB
+	}
+
+	# Reverse proxy to the running vinext / Node server.
+	reverse_proxy 127.0.0.1:3000 {
+		# Preserve client IP and protocol for auth/cookies/redirects.
+		header_up X-Real-IP {remote_host}
+	}
+
+	# Security headers.
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
