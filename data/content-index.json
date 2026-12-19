@@ -1,1 +1,22 @@
-[]
+[
+  {
+    "id": "surveillance-camera-man",
+    "title": "Surveillance Camera Man",
+    "kind": "movie",
+    "targetApp": "shelf",
+    "createdAt": "2013-01-01T00:00:00.000Z",
+    "tags": [
+      "documentary"
+    ],
+    "summary": "Unedited handheld footage of a lone cameraman filming strangers in Seattle businesses, classrooms, and streets without explanation.",
+    "filename": "surveillancecameraman.mp4",
+    "fileUrl": "/api/shelf/media/surveillancecameraman.mp4",
+    "mimeType": "video/mp4",
+    "sizeBytes": 271772387,
+    "thumbnailUrl": "/api/admin/uploads/MV5BOGZjMzliYzctNTZkMC00NmU4LWI5NzAtMzgzYWFiY2E0YzRkXkEyXkFqcGc_._V1_.jpg",
+    "year": 2013,
+    "director": "Anonymous",
+    "genre": "Documentary",
+    "resolution": "480p"
+  }
+]
