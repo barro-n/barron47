@@ -34,9 +34,9 @@ if [ -n "$(git status --porcelain)" ]; then
 fi
 git push
 
-# 3. Pull, rebuild (running npm ci only if package-lock.json changed), and restart on Ubuntu server
-echo "3/4 Deploying on ${DEPLOY_HOST}:${DEPLOY_DIR} ..."
-ssh -t "${DEPLOY_HOST}" bash -s <<EOF
+# 3. Pull & rebuild on Ubuntu server (no sudo needed; runs npm ci only if package-lock.json changed)
+echo "3/4 Pulling & building on ${DEPLOY_HOST}:${DEPLOY_DIR} ..."
+ssh "${DEPLOY_HOST}" bash -s <<EOF
 set -euo pipefail
 cd '${DEPLOY_DIR}'
 OLD_LOCK="\$(sha256sum package-lock.json 2>/dev/null || true)"
@@ -47,12 +47,11 @@ if [ "\$OLD_LOCK" != "\$NEW_LOCK" ]; then
   npm ci
 fi
 npm run build
-sudo systemctl restart barron47
 EOF
 
-# 4. Verify services and HTTP status codes after deploy
-echo "4/4 Verifying deployment..."
-ssh -t "${DEPLOY_HOST}" "sudo systemctl status barron47 caddy --no-pager"
+# 4. Restart & verify services and HTTP status codes (ssh -t gives sudo a terminal)
+echo "4/4 Restarting & verifying deployment..."
+ssh -t "${DEPLOY_HOST}" "sudo systemctl restart barron47 && sudo systemctl status barron47 caddy --no-pager"
 echo "--- Checking https://barron47.com (expect 200) ---"
 curl -s -o /dev/null -w "%{http_code}\n" https://barron47.com
 echo "--- Checking https://barron47.com/admin (expect 403) ---"

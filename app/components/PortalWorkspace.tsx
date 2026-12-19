@@ -327,22 +327,6 @@ export function PortalWorkspace() {
             </li>
           </ul>
         </aside>
-
-        <main className="portal-main">
-          {ids.map((id, i) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => openApp(id)}
-              className={`portal-card portal-card-btn ${(["navy", "red", "thin", "dash"] as const)[i % 4]}`}
-              style={{ width: [195, 165, 220, 175][i % 4] }}
-            >
-              <span className="portal-card-title">{apps[id].name}</span>
-              <span className="portal-desc">{apps[id].group}</span>
-              <span className="portal-meta">{apps[id].path}</span>
-            </button>
-          ))}
-        </main>
       </div>
 
       {/* Floating Window Manager */}

@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
+import { isSameOriginRequest } from "./app/lib/admin-auth";
 import {
   authorizeAdminMutation,
   getAdminSessionStatus,
@@ -437,6 +438,60 @@ function handleLocalContentRequest(
       sendJson(res, 500, { error: "Failed to write uploaded file." });
     });
     return;
+  }
+
+  // 5b. Persistent site chat (stored in data/chat.json on the Node host)
+  if (url.pathname === "/api/chat") {
+    const chatFile = path.join(resolveStorageDirs().dataDir, "chat.json");
+    const readChat = () => {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(chatFile, "utf8"));
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    };
+    const writeChat = (messages: unknown[]) => {
+      fs.mkdirSync(path.dirname(chatFile), { recursive: true });
+      fs.writeFileSync(chatFile, JSON.stringify(messages.slice(-200), null, 2) + "\n", "utf8");
+    };
+
+    if (req.method === "GET") {
+      sendJson(res, 200, { messages: readChat().slice(-100) }, { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin chat requests are not allowed." });
+        return;
+      }
+
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as { user?: unknown; text?: unknown };
+          const user = (typeof body.user === "string" ? body.user.trim() : "").slice(0, 20) || "guest";
+          const text = (typeof body.text === "string" ? body.text.trim() : "").slice(0, 400);
+          if (!text) {
+            sendJson(res, 400, { error: "Message cannot be empty." });
+            return;
+          }
+          const msg = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+            user,
+            text,
+            createdAt: new Date().toISOString(),
+          };
+          const next = [...readChat(), msg].slice(-200);
+          writeChat(next);
+          sendJson(res, 201, { ok: true, message: msg, messages: next.slice(-100) });
+        })
+        .catch(() => {
+          sendJson(res, 400, { error: "Invalid JSON body." });
+        });
+      return;
+    }
   }
 
   // 5. Admin shared content index (public GET, authenticated POST / DELETE)
