@@ -44,26 +44,35 @@ export function SiteChat() {
 
   // Load saved nick (or signed-in username) on mount
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem(NICK_KEY);
-      if (saved) setNick(saved);
-    } catch {}
+    const frame = requestAnimationFrame(() => {
+      try {
+        const saved = localStorage.getItem(NICK_KEY);
+        if (saved) setNick(saved);
+      } catch {}
+    });
     fetch("/api/auth/session")
       .then((r) => (r.ok ? r.json() : null))
-      .then((data: { user?: { username?: string } } | null) => {
+      .then((raw) => {
+        const data = raw as { user?: { username?: string } } | null;
         if (data?.user?.username) setNick(data.user.username);
       })
       .catch(() => {});
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   // Fetch immediately and poll every 3s while open & tab is visible
   useEffect(() => {
     if (minimized) return;
-    void loadMessages();
+    const init = window.setTimeout(() => {
+      void loadMessages();
+    }, 0);
     const id = window.setInterval(() => {
       if (!document.hidden) void loadMessages();
     }, 3000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearTimeout(init);
+      window.clearInterval(id);
+    };
   }, [minimized, loadMessages]);
 
   // Keep scrolled to newest message

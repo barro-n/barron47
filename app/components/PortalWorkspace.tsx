@@ -193,15 +193,18 @@ export function PortalWorkspace() {
 
   // Read incoming deep link query params on mount
   useEffect(() => {
-    const parsed = parseDeepLink(window.location.search);
-    if (parsed.app && ids.includes(parsed.app as AppId)) {
-      const targetId = parsed.app as AppId;
-      setInitialLinks({ [targetId]: { ...parsed, key: 1 } });
-      setSelections({ [targetId]: parsed });
-      setWindows([{ id: targetId, ...defaultRect(targetId, 0), minimized: false, maximized: false }]);
-      setFocusId(targetId);
-    }
-    setHydrated(true);
+    const frame = requestAnimationFrame(() => {
+      const parsed = parseDeepLink(window.location.search);
+      if (parsed.app && ids.includes(parsed.app as AppId)) {
+        const targetId = parsed.app as AppId;
+        setInitialLinks({ [targetId]: { ...parsed, key: 1 } });
+        setSelections({ [targetId]: parsed });
+        setWindows([{ id: targetId, ...defaultRect(targetId, 0), minimized: false, maximized: false }]);
+        setFocusId(targetId);
+      }
+      setHydrated(true);
+    });
+    return () => cancelAnimationFrame(frame);
   }, []);
 
   // Keep address bar in sync with the focused open window & its live selection

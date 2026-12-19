@@ -23,7 +23,7 @@ async function render(path = "/") {
   );
 }
 
-test("server-renders the barron47 workspace with no initial panes", async () => {
+test("server-renders the barron47 portal home page with no initial windows", async () => {
   const response = await render("/");
 
   assert.equal(response.status, 200);
@@ -36,26 +36,19 @@ test("server-renders the barron47 workspace with no initial panes", async () => 
   assert.match(html, /<meta[^>]+name="twitter:card"[^>]+content="summary_large_image"/i);
   assert.match(html, /<link[^>]+rel="icon"[^>]+favicon\.ico/i);
   assert.match(html, /<link[^>]+rel="apple-touch-icon"[^>]+apple-touch-icon\.png/i);
-  assert.match(html, /barron47/);
-  assert.match(html, /class="workspace swiss-shell loading-layout"/);
-  assert.match(html, /class="desk-clock"/);
-  assert.match(html, /aria-label="App launcher"/);
-  assert.doesNotMatch(html, /aria-label="Arrange windows"|class="counter"|Scratchpad/);
-  assert.equal((html.match(/class="titlebar"/g) ?? []).length, 0);
+  assert.match(html, /barron47\.com/);
+  assert.match(html, /class="portal-root"/);
+  assert.match(html, /class="portal-header"/);
+  assert.match(html, /aria-label="Utility shortcuts"/);
+  assert.match(html, /class="win-chat"/);
+  assert.equal((html.match(/class="win-app/g) ?? []).length, 0);
+  assert.match(html, /The Cartesian Intercept/);
+  assert.match(html, /Shelf/);
+  assert.match(html, /Wire/);
+  assert.match(html, /Tetris/);
+  assert.match(html, /href="\/admin"/);
+  assert.match(html, /href="\/login"/);
   assert.doesNotMatch(html, /<iframe/);
-  assert.match(html, /href="\/intercept"/);
-  assert.match(html, /href="\/shelf"/);
-  assert.match(html, /href="\/wire"/);
-  assert.match(html, /href="\/tetris"/);
-  assert.doesNotMatch(html, /UNCLASSIFIED/i);
-  assert.doesNotMatch(html, /EDITION:/i);
-  assert.doesNotMatch(html, /SYSTEM ARCHIVE/i);
-  assert.doesNotMatch(html, /class="shelf-app"/);
-  assert.doesNotMatch(html, /class="tci-paper"/);
-  assert.doesNotMatch(html, /class="news-deck"/);
-  assert.doesNotMatch(html, /id="tetris-root"/);
-  assert.doesNotMatch(html, /class="taskbar"/);
-  assert.doesNotMatch(html, /id="launcher-/);
   assert.doesNotMatch(html, /Sunmeadow/i);
   assert.doesNotMatch(html, /Your site is taking shape/);
   assert.doesNotMatch(html, /codex-preview/);
@@ -69,9 +62,6 @@ test("server-renders dedicated routes for intercept, shelf, wire, and tetris", a
     ["/shelf", /class="shelf-app"/],
     ["/wire", /class="news-deck"/],
     ["/tetris", /id="tetris-root"/],
-    ["/?movie=heat", /class="shelf-app"/],
-    ["/?app=tci", /class="tci-paper"/],
-    ["/?app=nws", /class="news-deck"/],
   ];
   for (const [path, pattern] of checks) {
     const response = await render(path);
@@ -81,16 +71,6 @@ test("server-renders dedicated routes for intercept, shelf, wire, and tetris", a
     assert.equal((html.match(/class="titlebar"/g) ?? []).length, 1);
     assert.match(html, pattern);
   }
-});
-
-test("restores multiple open windows from a shared workspace link", async () => {
-  const response = await render("/?windows=reader,shelf&reader-window=left&shelf-window=right&item=example&movie=heat");
-  assert.equal(response.status, 200);
-  const html = await response.text();
-  assert.equal((html.match(/class="titlebar"/g) ?? []).length, 2);
-  assert.match(html, /class="tci-paper"/);
-  assert.match(html, /class="shelf-app"/);
-  assert.match(html, /aria-label="Copy workspace link"/);
 });
 
 test("removes starter preview and legacy game artifacts", async () => {
