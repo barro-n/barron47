@@ -62,12 +62,55 @@
 }
 
 .portal-root a.portal-brand {
-  font-size: 27px;
-  font-weight: bold;
-  letter-spacing: 1px;
-  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
-  color: #ffffff;
+  font-size: 32px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  text-transform: uppercase;
   text-decoration: none;
+  display: inline-block;
+  background: linear-gradient(
+    90deg,
+    #ff0000,
+    #ff7f00,
+    #ffff00,
+    #00ff00,
+    #00ffff,
+    #0066ff,
+    #ff00ff,
+    #ff0000
+  );
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  -webkit-text-fill-color: transparent;
+  animation:
+    portal-rainbow-shift 0.6s linear infinite,
+    portal-rainbow-wobble 0.45s ease-in-out infinite alternate;
+}
+
+@keyframes portal-rainbow-shift {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 200% 50%;
+  }
+}
+
+@keyframes portal-rainbow-wobble {
+  from {
+    transform: translateY(-2px) rotate(-2deg) scale(1);
+  }
+  to {
+    transform: translateY(2px) rotate(2deg) scale(1.08);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-root a.portal-brand {
+    animation: none;
+  }
 }
 
 .portal-root a.portal-brand:hover {

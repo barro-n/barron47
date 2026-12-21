@@ -734,6 +734,25 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
       }}
     >
       <div ref={controlsRef} className="tetris-controls">
+      {hud.gameOver && (
+        <div
+          role="alert"
+          style={{
+            width: "100%",
+            background: "#b91c1c",
+            color: "#ffffff",
+            textAlign: "center",
+            fontWeight: "bold",
+            fontSize: "14px",
+            letterSpacing: "0.5px",
+            padding: "8px 12px",
+            marginBottom: "8px",
+            border: "2px solid #7f1d1d",
+          }}
+        >
+          I am bad at tetris
+        </div>
+      )}
       <div className="tetris-layout">
         <aside className="tetris-col tetris-left">
           <div className="tetris-panel">

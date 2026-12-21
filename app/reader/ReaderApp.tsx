@@ -224,7 +224,6 @@ export default function ReaderApp({
                 />
               )}
             </button>
-            <p className="tci-subheading">Articles Chosen by Barron</p>
           </div>
 
           <div className="tci-utility-col">
