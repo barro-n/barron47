@@ -664,10 +664,26 @@ function handleLocalContentRequest(
     }
   }
 
-  // 5b. Persistent site chat (stored in data/chat.json on the Node host)
+  // 5b. Persistent site chat (stored in data/chat.json on the Node host; requires sign-in to post; auto-archives >24h msgs)
   if (url.pathname === "/api/chat") {
     const chatFile = path.join(resolveStorageDirs().dataDir, "chat.json");
-    const readChat = () => {
+    const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+    const defaultBackupDir =
+      process.env.CHAT_BACKUP_DIR?.trim() || "/var/lib/barron47/chat-backups";
+
+    const getWritableBackupDir = (): string => {
+      try {
+        fs.mkdirSync(defaultBackupDir, { recursive: true });
+        fs.accessSync(defaultBackupDir, fs.constants.W_OK);
+        return defaultBackupDir;
+      } catch {
+        const fallback = path.join(os.homedir(), "barron47-chat-backups");
+        fs.mkdirSync(fallback, { recursive: true });
+        return fallback;
+      }
+    };
+
+    const readChat = (): Array<{ id?: string; user?: string; text?: string; createdAt?: string }> => {
       try {
         const parsed = JSON.parse(fs.readFileSync(chatFile, "utf8"));
         return Array.isArray(parsed) ? parsed : [];
@@ -675,13 +691,44 @@ function handleLocalContentRequest(
         return [];
       }
     };
+
     const writeChat = (messages: unknown[]) => {
       fs.mkdirSync(path.dirname(chatFile), { recursive: true });
       fs.writeFileSync(chatFile, JSON.stringify(messages.slice(-200), null, 2) + "\n", "utf8");
     };
 
+    const pruneExpired = (
+      messages: Array<{ id?: string; user?: string; text?: string; createdAt?: string }>,
+    ) => {
+      const cutoff = Date.now() - MAX_AGE_MS;
+      const expired: typeof messages = [];
+      const active: typeof messages = [];
+      for (const m of messages) {
+        const ts = m?.createdAt ? Date.parse(m.createdAt) : NaN;
+        if (Number.isFinite(ts) && ts < cutoff) expired.push(m);
+        else active.push(m);
+      }
+      if (expired.length > 0) {
+        try {
+          const backupDir = getWritableBackupDir();
+          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+          fs.writeFileSync(
+            path.join(backupDir, `chat-backup-auto-${stamp}.json`),
+            JSON.stringify(expired, null, 2) + "\n",
+            "utf8",
+          );
+        } catch {
+          // keep expired messages rather than losing data if backup fails
+          return messages;
+        }
+        writeChat(active);
+      }
+      return active;
+    };
+
     if (req.method === "GET") {
-      sendJson(res, 200, { messages: readChat().slice(-100) }, { "Cache-Control": "no-store" });
+      const active = pruneExpired(readChat());
+      sendJson(res, 200, { messages: active.slice(-100) }, { "Cache-Control": "no-store" });
       return;
     }
 
@@ -692,22 +739,31 @@ function handleLocalContentRequest(
         return;
       }
 
+      const sessionRes = getAuthSession(reqHeaders);
+      if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
+        req.resume();
+        sendJson(res, 401, { error: "Sign in to post in Site Chat." });
+        return;
+      }
+      const userObj = sessionRes.body.user as { username?: string } | undefined;
+      const username = (userObj?.username || "user").slice(0, 24);
+
       void readRequestBody(req)
         .then((buf) => {
-          const body = JSON.parse(buf.toString("utf8")) as { user?: unknown; text?: unknown };
-          const user = (typeof body.user === "string" ? body.user.trim() : "").slice(0, 20) || "guest";
+          const body = JSON.parse(buf.toString("utf8")) as { text?: unknown };
           const text = (typeof body.text === "string" ? body.text.trim() : "").slice(0, 400);
           if (!text) {
             sendJson(res, 400, { error: "Message cannot be empty." });
             return;
           }
+          const current = pruneExpired(readChat());
           const msg = {
             id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-            user,
+            user: username,
             text,
             createdAt: new Date().toISOString(),
           };
-          const next = [...readChat(), msg].slice(-200);
+          const next = [...current, msg].slice(-200);
           writeChat(next);
           sendJson(res, 201, { ok: true, message: msg, messages: next.slice(-100) });
         })

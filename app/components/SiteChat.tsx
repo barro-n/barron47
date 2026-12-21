@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+  type PointerEvent as ReactPointerEvent,
+} from "react";
 
 type ChatMessage = {
   id: string;
@@ -8,8 +16,6 @@ type ChatMessage = {
   text: string;
   createdAt: string;
 };
-
-const NICK_KEY = "b47-chat-nick";
 
 function formatTime(iso: string): string {
   const d = new Date(iso);
@@ -21,11 +27,19 @@ export function SiteChat() {
   const [minimized, setMinimized] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState("");
-  const [nick, setNick] = useState("guest");
+  const [username, setUsername] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [size, setSize] = useState<{ w: number; h: number }>({ w: 280, h: 220 });
+
   const logRef = useRef<HTMLDivElement>(null);
+  const resizeRef = useRef<{
+    startX: number;
+    startY: number;
+    origW: number;
+    origH: number;
+  } | null>(null);
 
   const loadMessages = useCallback(async () => {
     try {
@@ -42,22 +56,19 @@ export function SiteChat() {
     }
   }, []);
 
-  // Load saved nick (or signed-in username) on mount
+  // Load signed-in username (chat uses account username directly — no nick override)
   useEffect(() => {
-    const frame = requestAnimationFrame(() => {
-      try {
-        const saved = localStorage.getItem(NICK_KEY);
-        if (saved) setNick(saved);
-      } catch {}
-    });
-    fetch("/api/auth/session")
+    fetch("/api/auth/session", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((raw) => {
-        const data = raw as { user?: { username?: string } } | null;
-        if (data?.user?.username) setNick(data.user.username);
+        const data = raw as { authenticated?: boolean; user?: { username?: string } } | null;
+        if (data?.authenticated && data.user?.username) {
+          setUsername(data.user.username);
+        } else {
+          setUsername(null);
+        }
       })
-      .catch(() => {});
-    return () => cancelAnimationFrame(frame);
+      .catch(() => setUsername(null));
   }, []);
 
   // Fetch immediately and poll every 3s while open & tab is visible
@@ -81,21 +92,43 @@ export function SiteChat() {
     if (el) el.scrollTop = el.scrollHeight;
   }, [messages.length, minimized]);
 
+  function startResize(e: ReactPointerEvent<HTMLDivElement>) {
+    if (minimized || e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture(e.pointerId);
+    resizeRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origW: size.w,
+      origH: size.h,
+    };
+  }
+
+  function onResizeMove(e: ReactPointerEvent<HTMLDivElement>) {
+    const r = resizeRef.current;
+    if (!r) return;
+    // Anchored bottom-right: dragging left/up increases width/height
+    const nextW = Math.max(220, Math.min(window.innerWidth - 32, r.origW + (r.startX - e.clientX)));
+    const nextH = Math.max(140, Math.min(window.innerHeight - 100, r.origH + (r.startY - e.clientY)));
+    setSize({ w: Math.round(nextW), h: Math.round(nextH) });
+  }
+
+  function endResize() {
+    resizeRef.current = null;
+  }
+
   async function handleSend(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     const text = draft.trim();
-    if (!text || sending) return;
-    const chosenNick = nick.trim() || "guest";
-    try {
-      localStorage.setItem(NICK_KEY, chosenNick);
-    } catch {}
+    if (!text || sending || !username) return;
     setSending(true);
     setError(null);
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ user: chosenNick, text }),
+        body: JSON.stringify({ text }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -122,7 +155,20 @@ export function SiteChat() {
     <section
       className={`win-chat${minimized ? " minimized" : ""}`}
       aria-label="Site chat"
+      style={minimized ? undefined : { width: size.w, height: size.h }}
     >
+      {!minimized && (
+        <div
+          className="win-chat-resize-tl"
+          title="Drag to resize"
+          aria-hidden="true"
+          onPointerDown={startResize}
+          onPointerMove={onResizeMove}
+          onPointerUp={endResize}
+          onPointerCancel={endResize}
+        />
+      )}
+
       <div className="win-chat-title">
         <span>&#9632; Site Chat</span>
         <div className="win-chat-controls">
@@ -142,7 +188,7 @@ export function SiteChat() {
           <div className="win-chat-log" ref={logRef}>
             {loading && <div className="win-chat-time">Loading chat...</div>}
             {!loading && messages.length === 0 && (
-              <div className="win-chat-time">No messages yet. Say hi!</div>
+              <div className="win-chat-time">No messages in the last 24h. Say hi!</div>
             )}
             {messages.map((m) => (
               <div key={m.id} className="win-chat-msg">
@@ -158,30 +204,29 @@ export function SiteChat() {
             </div>
           )}
 
-          <form className="win-chat-form" onSubmit={handleSend}>
-            <div className="win-chat-nick-row">
-              <label htmlFor="win-chat-nick">Nick:</label>
-              <input
-                id="win-chat-nick"
-                type="text"
-                value={nick}
-                maxLength={20}
-                onChange={(e) => setNick(e.target.value)}
-              />
+          {username ? (
+            <form className="win-chat-form" onSubmit={handleSend}>
+              <div className="win-chat-input-row">
+                <input
+                  type="text"
+                  placeholder={`Message as ${username}...`}
+                  maxLength={400}
+                  value={draft}
+                  onChange={(e) => setDraft(e.target.value)}
+                />
+                <button type="submit" disabled={sending}>
+                  {sending ? "..." : "Send"}
+                </button>
+              </div>
+            </form>
+          ) : (
+            <div style={{ fontSize: "11px", textAlign: "center", padding: "3px 0" }}>
+              <Link href="/login" style={{ color: "#6d1a2c", fontWeight: "bold" }}>
+                Sign in
+              </Link>{" "}
+              to post in chat.
             </div>
-            <div className="win-chat-input-row">
-              <input
-                type="text"
-                placeholder="Type a message..."
-                maxLength={400}
-                value={draft}
-                onChange={(e) => setDraft(e.target.value)}
-              />
-              <button type="submit" disabled={sending}>
-                {sending ? "..." : "Send"}
-              </button>
-            </div>
-          </form>
+          )}
         </div>
       )}
     </section>

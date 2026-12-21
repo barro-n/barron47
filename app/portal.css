@@ -375,8 +375,10 @@
   position: fixed;
   right: 12px;
   bottom: 46px;
-  width: 268px;
+  width: 280px;
   z-index: 20;
+  display: flex;
+  flex-direction: column;
   background: #ece9d8;
   border: 2px solid #4a0f1c;
   border-radius: 6px 6px 0 0;
@@ -385,6 +387,17 @@
   font-size: 11px;
   color: #000000;
   overflow: hidden;
+}
+
+.win-chat-resize-tl {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 14px;
+  height: 14px;
+  cursor: nwse-resize;
+  z-index: 3;
+  background: linear-gradient(315deg, transparent 55%, rgba(255, 255, 255, 0.65) 55%, rgba(255, 255, 255, 0.65) 68%, transparent 68%, transparent 80%, rgba(255, 255, 255, 0.65) 80%);
 }
 
 .win-chat.minimized {
@@ -430,14 +443,18 @@
 }
 
 .win-chat-body {
+  flex: 1;
+  min-height: 0;
   padding: 6px;
-  display: grid;
+  display: flex;
+  flex-direction: column;
   gap: 5px;
   background: #ece9d8;
 }
 
 .win-chat-log {
-  height: 136px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   background: #ffffff;
   border: 1px solid #a87b86;
