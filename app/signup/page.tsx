@@ -140,9 +140,8 @@ export default function SignupPage() {
               color: "#222222",
             }}
           >
-            <b>T1</b> users have restricted access to some site resources (the good ones).{" "}
-            <b>T2</b> has full access once your email is verified &mdash; an unverified email is
-            treated as <b>T1</b>.
+            <b>T1</b> users have restricted access to some site resources.{" "}
+            <b>T2</b> users have full access &mdash; once email is verified &mdash; to all resources.
           </p>
 
           <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: "bold" }}>
