@@ -5,6 +5,7 @@ import {
   parseCookieValue,
 } from "./admin-auth";
 import type { NormalizedAdminHeaders } from "./admin-http";
+import { sendVerificationEmail } from "./email";
 import {
   buildOtpAuthUri,
   consumeRecoveryCode,
@@ -26,6 +27,7 @@ import {
   checkUserLoginRateLimit,
   clearMfaFailures,
   clearUserLoginFailures,
+  createEmailVerifyToken,
   createMfaPendingToken,
   createUserSessionToken,
   findUserById,
@@ -38,6 +40,7 @@ import {
   recordFailedMfa,
   recordFailedUserLogin,
   saveUsers,
+  verifyEmailVerifyToken,
   verifyMfaPendingToken,
   verifyPassword,
   verifyUserSessionToken,
@@ -227,12 +230,78 @@ export function handleUserRegister(
     return { status: 503, body: { error: "Could not issue session token." } };
   }
 
+  // Best-effort verification email on signup (does not block account creation)
+  if (process.env.RESEND_API_KEY?.trim()) {
+    const verifyToken = createEmailVerifyToken(user);
+    if (verifyToken) {
+      const origin = buildOriginFromHeaders(headers);
+      const verifyUrl = `${origin}/api/auth/verify-email?token=${encodeURIComponent(verifyToken)}`;
+      void sendVerificationEmail({ to: user.email, verifyUrl });
+    }
+  }
+
   const secure = isHttpsRequest(headers);
   return {
     status: 201,
     body: { ok: true, user: sanitizeUser(user) },
     setCookies: [buildUserSessionCookie(token, secure)],
   };
+}
+
+function buildOriginFromHeaders(headers: NormalizedAdminHeaders): string {
+  const host = (headers.forwardedHost || headers.host)?.split(",")[0]?.trim() || "barron47.com";
+  const proto = isHttpsRequest(headers) ? "https" : "http";
+  return `${proto}://${host}`;
+}
+
+export async function handleSendVerificationEmail(
+  headers: NormalizedAdminHeaders,
+): Promise<AuthHttpResult> {
+  if (!isSameOriginRequest(headers)) {
+    return { status: 403, body: { error: "Cross-origin requests are not allowed." } };
+  }
+  const session = verifyUserSessionToken(parseCookieValue(headers.cookie, USER_SESSION_COOKIE));
+  if (!session) {
+    return { status: 401, body: { error: "Sign in required." } };
+  }
+  const user = findUserById(session.sub);
+  if (!user) {
+    return { status: 404, body: { error: "User not found." } };
+  }
+  if (user.emailVerified) {
+    return { status: 200, body: { ok: true, alreadyVerified: true } };
+  }
+  const verifyToken = createEmailVerifyToken(user);
+  if (!verifyToken) {
+    return { status: 503, body: { error: "SESSION_SECRET is not configured." } };
+  }
+  const verifyUrl = `${buildOriginFromHeaders(headers)}/api/auth/verify-email?token=${encodeURIComponent(verifyToken)}`;
+  const sent = await sendVerificationEmail({ to: user.email, verifyUrl });
+  if (!sent.ok) {
+    return { status: 502, body: { error: sent.error } };
+  }
+  return { status: 200, body: { ok: true, sentTo: user.email } };
+}
+
+export function handleVerifyEmailToken(token: string | null | undefined): {
+  ok: boolean;
+  reason?: string;
+} {
+  const payload = verifyEmailVerifyToken(token);
+  if (!payload) {
+    return { ok: false, reason: "invalid_or_expired" };
+  }
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === payload.sub);
+  if (idx < 0) {
+    return { ok: false, reason: "user_not_found" };
+  }
+  if (users[idx].email.toLowerCase() !== payload.email.toLowerCase()) {
+    return { ok: false, reason: "email_mismatch" };
+  }
+  users[idx] = { ...users[idx], emailVerified: true };
+  saveUsers(users);
+  return { ok: true };
 }
 
 export function handleUserLogout(headers: NormalizedAdminHeaders): AuthHttpResult {

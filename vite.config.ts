@@ -15,9 +15,11 @@ import {
   handleMfaEnable,
   handleMfaSetup,
   handleMfaVerify,
+  handleSendVerificationEmail,
   handleUserLogin,
   handleUserLogout,
   handleUserRegister,
+  handleVerifyEmailToken,
 } from "./app/lib/user-auth-http";
 import {
   authorizeAdminMutation,
@@ -468,6 +470,23 @@ function handleLocalContentRequest(
 
     if (url.pathname === "/api/auth/session" && req.method === "GET") {
       sendAuth(getAuthSession(reqHeaders));
+      return;
+    }
+
+    if (url.pathname === "/api/auth/verify-email" && req.method === "GET") {
+      const token = url.searchParams.get("token");
+      const result = handleVerifyEmailToken(token);
+      const location = result.ok
+        ? "/account?verified=1"
+        : `/account?verify_error=${encodeURIComponent(result.reason || "invalid")}`;
+      res.writeHead(302, { Location: location, "Cache-Control": "no-store" });
+      res.end();
+      return;
+    }
+
+    if (url.pathname === "/api/auth/send-verification" && req.method === "POST") {
+      req.resume();
+      void handleSendVerificationEmail(reqHeaders).then(sendAuth);
       return;
     }
 

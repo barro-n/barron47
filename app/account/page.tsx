@@ -50,10 +50,42 @@ export default function AccountPage() {
 
   useEffect(() => {
     const id = window.setTimeout(() => {
+      const params = new URLSearchParams(window.location.search);
+      if (params.get("verified") === "1") {
+        setStatus("Your email address has been verified.");
+      } else if (params.get("verify_error")) {
+        setError("Verification link is invalid or expired. Please request a new one.");
+      }
       void loadSession();
     }, 0);
     return () => window.clearTimeout(id);
   }, [loadSession]);
+
+  async function sendVerification() {
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await fetch("/api/auth/send-verification", { method: "POST" });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        alreadyVerified?: boolean;
+        sentTo?: string;
+      };
+      if (!res.ok) {
+        setError(data.error || "Could not send verification email.");
+        return;
+      }
+      if (data.alreadyVerified) {
+        setStatus("Your email is already verified.");
+        void loadSession();
+      } else {
+        setStatus(`Verification link sent to ${data.sentTo ?? user?.email ?? "your email"}.`);
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function startMfaSetup() {
     setBusy(true);
@@ -217,18 +249,38 @@ export default function AccountPage() {
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
                   <b>Email Status:</b>
-                  <span
-                    style={{
-                      padding: "2px 7px",
-                      fontSize: "10px",
-                      fontWeight: "bold",
-                      color: "#ffffff",
-                      background: user.emailVerified ? "#15803d" : "#b45309",
-                      borderRadius: "2px",
-                    }}
-                  >
-                    {user.emailVerified ? "VERIFIED" : "UNVERIFIED"}
-                  </span>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                    <span
+                      style={{
+                        padding: "2px 7px",
+                        fontSize: "10px",
+                        fontWeight: "bold",
+                        color: "#ffffff",
+                        background: user.emailVerified ? "#15803d" : "#b45309",
+                        borderRadius: "2px",
+                      }}
+                    >
+                      {user.emailVerified ? "VERIFIED" : "UNVERIFIED"}
+                    </span>
+                    {!user.emailVerified && (
+                      <button
+                        type="button"
+                        disabled={busy}
+                        onClick={() => void sendVerification()}
+                        style={{
+                          padding: "2px 7px",
+                          fontSize: "10px",
+                          fontWeight: "bold",
+                          cursor: "pointer",
+                          border: "1px solid #4a0f1c",
+                          background: "#ffffff",
+                          color: "#4a0f1c",
+                        }}
+                      >
+                        Send Link
+                      </button>
+                    )}
+                  </div>
                 </div>
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
                   <b>Role:</b>

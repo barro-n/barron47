@@ -7,6 +7,7 @@ export const USER_SESSION_TTL_SEC = 7 * 24 * 60 * 60;
 
 export const MFA_PENDING_COOKIE = "barron47_mfa_pending";
 export const MFA_PENDING_TTL_SEC = 5 * 60;
+export const EMAIL_VERIFY_TTL_SEC = 24 * 60 * 60;
 
 export type UserRole = "admin" | "user";
 
@@ -35,6 +36,13 @@ export type SessionPayload = {
 type MfaPendingPayload = {
   sub: string;
   email: string;
+  exp: number;
+};
+
+type EmailVerifyPayload = {
+  sub: string;
+  email: string;
+  purpose: "verify-email";
   exp: number;
 };
 
@@ -205,6 +213,27 @@ export function verifyMfaPendingToken(token: string | undefined | null): MfaPend
   if (!secret) return null;
   const payload = verifySignedPayload<MfaPendingPayload>(token, secret);
   if (!payload || !payload.sub) return null;
+  return payload;
+}
+
+export function createEmailVerifyToken(user: Pick<UserRecord, "id" | "email" | "username">): string | null {
+  const secret = getUserSessionSecret();
+  if (!secret) return null;
+  const now = Math.floor(Date.now() / 1000);
+  const payload: EmailVerifyPayload = {
+    sub: user.id,
+    email: user.email || user.username,
+    purpose: "verify-email",
+    exp: now + EMAIL_VERIFY_TTL_SEC,
+  };
+  return signPayload(payload, secret);
+}
+
+export function verifyEmailVerifyToken(token: string | undefined | null): EmailVerifyPayload | null {
+  const secret = getUserSessionSecret();
+  if (!secret) return null;
+  const payload = verifySignedPayload<EmailVerifyPayload>(token, secret);
+  if (!payload || !payload.sub || payload.purpose !== "verify-email") return null;
   return payload;
 }
 
