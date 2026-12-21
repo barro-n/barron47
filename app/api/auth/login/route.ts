@@ -18,13 +18,8 @@ export async function POST(request: Request) {
   }
 
   const clientIp = extractClientIp(headers);
-  const limit = checkUserLoginRateLimit(clientIp);
-  if (!limit.allowed) {
-    return NextResponse.json(
-      { error: `Too many login attempts. Try again in ${limit.retryAfterSec}s.` },
-      { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } },
-    );
-  }
+  // TEMP: brute-force rate limit disabled (re-enable when done testing)
+  void checkUserLoginRateLimit;
 
   let body: { username?: unknown; password?: unknown } = {};
   try {

@@ -9,3 +9,5 @@ dist/
 ._*
 media/
 uploads/
+data/chat.json
+data/users.json

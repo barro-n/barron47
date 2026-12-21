@@ -26,7 +26,13 @@ import {
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import "./admin.css";
 
-type AdminTab = "upload" | "article" | "index";
+type AdminTab = "upload" | "article" | "index" | "chat";
+
+type ChatBackupEntry = {
+  filename: string;
+  sizeBytes: number;
+  createdAt: string;
+};
 type IndexStatusFilter = "active" | "hidden" | "all";
 type IndexSortKey = "newest" | "title" | "type";
 
@@ -98,6 +104,11 @@ export default function AdminPage() {
   const [authError, setAuthError] = useState("");
 
   const [tab, setTab] = useState<AdminTab>("upload");
+  const [chatCount, setChatCount] = useState<number>(0);
+  const [chatBackupDir, setChatBackupDir] = useState<string>("/var/lib/barron47/chat-backups");
+  const [chatBackups, setChatBackups] = useState<ChatBackupEntry[]>([]);
+  const [chatBusy, setChatBusy] = useState<boolean>(false);
+  const [chatConfirmClear, setChatConfirmClear] = useState<boolean>(false);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [storageMode, setStorageMode] = useState<"disk" | "local">("local");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1012,6 +1023,30 @@ export default function AdminPage() {
           >
             Index ({activeManagedEntries.length})
           </button>
+          <button
+            type="button"
+            className={tab === "chat" ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              setTab("chat");
+              setChatConfirmClear(false);
+              void fetch("/api/admin/chat", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as {
+                    count?: number;
+                    backupDir?: string;
+                    backups?: ChatBackupEntry[];
+                  } | null;
+                  if (!data) return;
+                  if (typeof data.count === "number") setChatCount(data.count);
+                  if (typeof data.backupDir === "string") setChatBackupDir(data.backupDir);
+                  if (Array.isArray(data.backups)) setChatBackups(data.backups);
+                })
+                .catch(() => {});
+            }}
+          >
+            Chat
+          </button>
         </nav>
 
         <div className="admin-top-right">
@@ -1578,6 +1613,146 @@ export default function AdminPage() {
                       </article>
                     );
                   })}
+                </div>
+              )}
+            </div>
+          )}
+          {tab === "chat" && (
+            <div className="admin-panel">
+              <div className="admin-panel-head">
+                <h2>Site Chat</h2>
+                <span>{chatCount} messages</span>
+              </div>
+
+              <p style={{ fontSize: "13px", opacity: 0.85, margin: "0 0 12px" }}>
+                Backups are saved outside the website files at:{" "}
+                <code>{chatBackupDir}</code>
+              </p>
+
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", marginBottom: "16px" }}>
+                <button
+                  type="button"
+                  className="admin-btn-ghost"
+                  disabled={chatBusy || chatCount === 0}
+                  onClick={() => {
+                    setChatBusy(true);
+                    void fetch("/api/admin/chat", {
+                      method: "POST",
+                      credentials: "same-origin",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "backup" }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json().catch(() => ({}))) as {
+                          error?: string;
+                          count?: number;
+                          backupFile?: string | null;
+                          backupDir?: string;
+                          backups?: ChatBackupEntry[];
+                        };
+                        if (!res.ok) throw new Error(data.error || "Backup failed.");
+                        if (typeof data.count === "number") setChatCount(data.count);
+                        if (typeof data.backupDir === "string") setChatBackupDir(data.backupDir);
+                        if (Array.isArray(data.backups)) setChatBackups(data.backups);
+                        setStatusMessage(
+                          data.backupFile
+                            ? `Backed up chat to ${data.backupFile}`
+                            : "No messages to back up.",
+                        );
+                      })
+                      .catch((err) => {
+                        setStatusMessage(err instanceof Error ? err.message : "Backup failed.");
+                      })
+                      .finally(() => setChatBusy(false));
+                  }}
+                >
+                  Backup Now
+                </button>
+
+                {chatConfirmClear ? (
+                  <>
+                    <button
+                      type="button"
+                      className="admin-btn-danger"
+                      disabled={chatBusy}
+                      onClick={() => {
+                        setChatBusy(true);
+                        void fetch("/api/admin/chat", {
+                          method: "POST",
+                          credentials: "same-origin",
+                          headers: { "Content-Type": "application/json" },
+                          body: JSON.stringify({ action: "clear" }),
+                        })
+                          .then(async (res) => {
+                            const data = (await res.json().catch(() => ({}))) as {
+                              error?: string;
+                              count?: number;
+                              clearedCount?: number;
+                              backupFile?: string | null;
+                              backupDir?: string;
+                              backups?: ChatBackupEntry[];
+                            };
+                            if (!res.ok) throw new Error(data.error || "Clear failed.");
+                            setChatCount(typeof data.count === "number" ? data.count : 0);
+                            if (typeof data.backupDir === "string") setChatBackupDir(data.backupDir);
+                            if (Array.isArray(data.backups)) setChatBackups(data.backups);
+                            setChatConfirmClear(false);
+                            setStatusMessage(
+                              data.backupFile
+                                ? `Cleared ${data.clearedCount ?? 0} messages (saved to ${data.backupFile})`
+                                : "Chat was already empty.",
+                            );
+                          })
+                          .catch((err) => {
+                            setStatusMessage(err instanceof Error ? err.message : "Clear failed.");
+                          })
+                          .finally(() => setChatBusy(false));
+                      }}
+                    >
+                      Confirm Backup &amp; Clear
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-btn-ghost"
+                      disabled={chatBusy}
+                      onClick={() => setChatConfirmClear(false)}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="admin-btn-danger"
+                    disabled={chatBusy}
+                    onClick={() => setChatConfirmClear(true)}
+                  >
+                    Clear Chat (Backup First)
+                  </button>
+                )}
+              </div>
+
+              <div className="admin-panel-head" style={{ marginTop: "8px" }}>
+                <h2>Saved Backups</h2>
+                <span>{chatBackups.length}</span>
+              </div>
+
+              {chatBackups.length === 0 ? (
+                <p style={{ fontSize: "13px", opacity: 0.75, marginTop: "10px" }}>
+                  No chat backups yet.
+                </p>
+              ) : (
+                <div className="admin-index-list" style={{ marginTop: "8px" }}>
+                  {chatBackups.map((b) => (
+                    <article key={b.filename} className="admin-index-card">
+                      <div>
+                        <strong>{b.filename}</strong>
+                        <div style={{ fontSize: "12px", opacity: 0.75 }}>
+                          {formatFileSize(b.sizeBytes)} · {new Date(b.createdAt).toLocaleString()}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
                 </div>
               )}
             </div>

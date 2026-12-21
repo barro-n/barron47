@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import vinext from "vinext";
@@ -438,6 +439,123 @@ function handleLocalContentRequest(
       sendJson(res, 500, { error: "Failed to write uploaded file." });
     });
     return;
+  }
+
+  // 5c. Admin chat backup & clear (backups stored outside repo files)
+  if (url.pathname === "/api/admin/chat") {
+    const auth = authorizeAdminMutation(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+
+    const chatFile = path.join(resolveStorageDirs().dataDir, "chat.json");
+    const defaultBackupDir =
+      process.env.CHAT_BACKUP_DIR?.trim() || "/var/lib/barron47/chat-backups";
+
+    const getWritableBackupDir = (): string => {
+      try {
+        fs.mkdirSync(defaultBackupDir, { recursive: true });
+        fs.accessSync(defaultBackupDir, fs.constants.W_OK);
+        return defaultBackupDir;
+      } catch {
+        const fallback = path.join(os.homedir(), "barron47-chat-backups");
+        fs.mkdirSync(fallback, { recursive: true });
+        return fallback;
+      }
+    };
+
+    const readChat = (): unknown[] => {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(chatFile, "utf8"));
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    };
+
+    const listBackups = (dir: string) => {
+      try {
+        return fs
+          .readdirSync(dir)
+          .filter((name) => name.startsWith("chat-backup-") && name.endsWith(".json"))
+          .map((filename) => {
+            const stat = fs.statSync(path.join(dir, filename));
+            return {
+              filename,
+              sizeBytes: stat.size,
+              createdAt: stat.mtime.toISOString(),
+            };
+          })
+          .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      } catch {
+        return [];
+      }
+    };
+
+    if (req.method === "GET") {
+      try {
+        const backupDir = getWritableBackupDir();
+        const messages = readChat();
+        sendJson(
+          res,
+          200,
+          { count: messages.length, backupDir, backups: listBackups(backupDir) },
+          { "Cache-Control": "no-store" },
+        );
+      } catch (err) {
+        sendJson(res, 500, {
+          error: err instanceof Error ? err.message : "Could not inspect chat backups.",
+        });
+      }
+      return;
+    }
+
+    if (req.method === "POST") {
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { action?: string }) : {};
+          const action = body.action === "backup" ? "backup" : "clear";
+          const backupDir = getWritableBackupDir();
+          const messages = readChat();
+          let backupFile: string | null = null;
+
+          if (messages.length > 0) {
+            const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+            backupFile = `chat-backup-${stamp}.json`;
+            fs.writeFileSync(
+              path.join(backupDir, backupFile),
+              JSON.stringify(messages, null, 2) + "\n",
+              "utf8",
+            );
+          }
+
+          let clearedCount = 0;
+          if (action === "clear") {
+            clearedCount = messages.length;
+            fs.mkdirSync(path.dirname(chatFile), { recursive: true });
+            fs.writeFileSync(chatFile, "[]\n", "utf8");
+          }
+
+          const remaining = action === "clear" ? 0 : messages.length;
+          sendJson(res, 200, {
+            ok: true,
+            action,
+            count: remaining,
+            clearedCount,
+            backupFile,
+            backupDir,
+            backups: listBackups(backupDir),
+          });
+        })
+        .catch((err) => {
+          sendJson(res, 500, {
+            error: err instanceof Error ? err.message : "Chat backup/clear failed.",
+          });
+        });
+      return;
+    }
   }
 
   // 5b. Persistent site chat (stored in data/chat.json on the Node host)

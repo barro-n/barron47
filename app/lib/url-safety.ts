@@ -86,7 +86,9 @@ export function isPrivateOrReservedIp(rawIp: string): boolean {
 export async function assertSafePublicUrl(rawUrl: string): Promise<URL> {
   let parsed: URL;
   try {
-    parsed = new URL(rawUrl.startsWith("http") ? rawUrl : `https://${rawUrl}`);
+    const trimmed = rawUrl.trim();
+    const hasScheme = /^[a-zA-Z][a-zA-Z\d+\-.]*:/.test(trimmed);
+    parsed = new URL(hasScheme ? trimmed : `https://${trimmed}`);
   } catch {
     throw new Error("Enter a valid http(s) URL.");
   }

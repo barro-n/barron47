@@ -1,0 +1,265 @@
+BARRON47 — RUNNING ARCHITECTURE & SERVER DOCUMENTATION
+Last updated: 2026-12-21
+Format: Plain text (.txt) for quick handoff to any developer or AI model.
+
+================================================================================
+1. PRODUCTION SERVER (UBUNTU)
+================================================================================
+Domain:            https://barron47.com
+Public IPv4:       134.231.116.185 (observed via DNS / curl)
+LAN IPv4 (wlo1):   192.168.1.15
+OS / Kernel:       Ubuntu 26.04.1 LTS (Linux 7.0.0-42-generic x86_64)
+SSH user:          barron (ssh barron@barron47.com)
+App directory:     /barron47
+GitHub repo:       https://github.com/barro-n/barron47 (branch: main)
+Disk / Memory:     ~454.88 GB root (3.7% used), ~14% RAM, ~0.03 load, ~39.9 C
+
+Active systemd services:
+  - caddy.service     (enabled, active)
+      Config:         /etc/caddy/Caddyfile
+      Admin API:      127.0.0.1:2019
+      Public ports:   *:80 (HTTP -> 308 redirect to HTTPS), *:443 (HTTPS + H3)
+      TLS:            Let's Encrypt (CN=barron47.com, issuer YE2, valid through Mar 9 2027)
+      Upstream:       reverse_proxy 127.0.0.1:3000
+      Headers:        X-Real-IP, X-Content-Type-Options: nosniff,
+                      X-Frame-Options: SAMEORIGIN, Referrer-Policy: strict-origin-when-cross-origin,
+                      removes Server header; encodes zstd gzip; request_body max_size 25MB.
+      Backups:        ~/server-backup/caddy (and ~/server-backup/nginx if backed up)
+
+  - barron47.service  (enabled, active)
+      Runs:           node /barron47/node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 3000
+      Spawns:         @cloudflare/workerd-linux-64/bin/workerd (local Worker runtime)
+      Listens on:     127.0.0.1:3000 (plus ephemeral workerd loopback ports)
+
+Removed services:
+  - nginx.service     Stopped, disabled, and purged (was inactive/dead).
+
+Other listeners seen on server:
+  - sshd: 0.0.0.0:22 / [::]:22
+  - cupsd: 127.0.0.1:631 / [::1]:631
+  - systemd-resolve: 127.0.0.53:53, 127.0.0.54:53
+
+Known networking quirk:
+  - Caddy advertises HTTP/3 (`alt-svc: h3=":443"; ma=2592000`). If UDP 443 is blocked
+    or Chrome caches QUIC sockets, Mac Chrome may hang even though cellular/curl work.
+  - Client fix: chrome://net-internals/#sockets -> Flush socket pools;
+                chrome://net-internals/#dns -> Clear host cache.
+  - Server fix (optional): add top global block to /etc/caddy/Caddyfile:
+      {
+        servers {
+          protocols h1 h2
+        }
+      }
+    Then run: sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+
+Pending maintenance noticed on last login:
+  - 50 apt updates (17 security) and "*** System restart required ***".
+  - 3 firmware upgrades available (fwupdmgr get-upgrades).
+
+Expected HTTP status checks:
+  - curl -I https://barron47.com       -> 200
+  - curl -I https://barron47.com/admin -> 403 (expected when unauthenticated / blocked)
+
+================================================================================
+2. DEVELOPMENT & DEPLOYMENT WORKFLOW
+================================================================================
+Mac dev folder:    ~/Desktop/barron47
+Local dev server:  npm run dev (http://localhost:3000/)
+Checks:            npm run typecheck && npm run lint && npm test
+                   (npm test runs vinext build first, then node --experimental-strip-types --test tests/*.test.mjs)
+                   Current test suite: 40/40 passing.
+
+One-command deploy script: ./deploy.sh "Commit message"
+  Optional env overrides: DEPLOY_HOST, DEPLOY_DIR, SKIP_CHECKS=1
+  Steps performed by deploy.sh:
+    1. Runs `npm run typecheck`, `npm run lint`, and `npm test` locally (stops on failure).
+    2. Shows `git status --short`; if dirty, runs `git add -A` and `git commit -m "$COMMIT_MSG"`;
+       always runs `git push` to GitHub.
+    3. First `ssh` call (NO -t, NO sudo): cd /barron47, compares sha256sum of package-lock.json
+       before/after `git pull --ff-only`, runs `npm ci` ONLY if package-lock.json changed,
+       then runs `npm run build`.
+    4. Second `ssh -t` call (real PTY for sudo): runs
+       `sudo systemctl restart barron47 && sudo systemctl status barron47 caddy --no-pager`.
+    5. Curls https://barron47.com (expect 200) and https://barron47.com/admin (expect 403).
+
+Why two SSH calls?
+  - `ssh -t ... bash -s <<EOF` disables PTY allocation because stdin is piped, which causes
+    `sudo: A terminal is required to authenticate`. Keeping pull/build in plain `ssh` and
+    restart/status in `ssh -t` avoids that error.
+
+================================================================================
+3. TECH STACK & CRITICAL RUNTIME QUIRK
+================================================================================
+Framework:         React 19.2.6, TypeScript 5.9.3, Next 16.2.6 (served via vinext 0.0.50)
+Bundler / Runtime: Vite 8.0.13 + @cloudflare/vite-plugin 1.37.1 (workerd)
+Styling:           Plain CSS files + Tailwind CSS 4.2.1 (configured via postcss.config.mjs)
+ORM (unused yet):  drizzle-orm 0.45.2 + drizzle-kit 0.31.10 (db/index.ts targets Cloudflare D1)
+Node version:      >= 22.13.0
+
+CRITICAL RUNTIME QUIRK (DO NOT FORGET):
+  Production runs via `vite preview` which embeds Cloudflare `workerd`.
+  API routes inside `app/api/**` execute inside `workerd`, which CANNOT reliably use
+  `node:fs` to read/write local disk files on the Ubuntu host!
+  Therefore, ALL disk-backed APIs are intercepted in Node inside `vite.config.ts`:
+    - /api/shelf/files          (local media streaming & file listing)
+    - /api/admin/index          (GET / POST / DELETE -> data/content-index.json)
+    - /api/chat                 (GET / POST -> data/chat.json, max 200 msgs, same-origin check)
+    - /api/admin/chat           (GET / POST -> backup & clear chat; requires admin auth)
+  When adding ANY new feature that reads/writes disk on the Ubuntu server, implement
+  the handler in `vite.config.ts`'s middleware (not just `app/api/**/route.ts`).
+
+Storage directories (env-overridable):
+  - MEDIA_DIR       -> default: ./media
+  - UPLOADS_DIR     -> default: ./uploads
+  - DATA_DIR        -> default: ./data
+      * data/content-index.json  (shared admin content index)
+      * data/chat.json           (live site chat log, gitignored)
+      * data/users.json          (per-user auth store, gitignored)
+  - CHAT_BACKUP_DIR -> default: /var/lib/barron47/chat-backups (OUTSIDE repo files!)
+      Fallback if not writable (e.g. local Mac dev): ~/barron47-chat-backups
+      One-time server setup command:
+        sudo mkdir -p /var/lib/barron47/chat-backups
+        sudo chown barron:barron /var/lib/barron47/chat-backups
+        sudo chmod 750 /var/lib/barron47/chat-backups
+
+.gitignore ignores:
+  node_modules/, dist/, .next/, .wrangler/, *.tsbuildinfo, .env* (except .env.example),
+  .DS_Store, ._*, media/, uploads/, data/chat.json, data/users.json
+
+================================================================================
+4. CURRENT SITE DESIGN & ROUTE MAP
+================================================================================
+Routes:
+  /                   -> app/page.tsx -> app/components/PortalWorkspace.tsx + app/portal.css
+  /intercept          -> app/intercept/page.tsx (old maximized Workspace Entry for reader)
+  /shelf              -> app/shelf/page.tsx     (old maximized Workspace Entry for shelf)
+  /wire               -> app/wire/page.tsx      (old maximized Workspace Entry for news)
+  /tetris             -> app/tetris/page.tsx    (old maximized Workspace Entry for tetris)
+  /admin              -> app/admin/page.tsx     (Upload, Article, Index, and NEW Chat tabs)
+  /login              -> app/login/page.tsx     (Per-user sign-in page foundation)
+
+Registered apps (app/workspace/apps.ts):
+  - reader: "The Cartesian Intercept"  (Read,  /intercept)
+  - shelf:  "Shelf"                    (Media, /shelf)
+  - news:   "Wire"                     (Live,  /wire)
+  - tetris: "Tetris"                   (Play,  /tetris)
+
+Current Home Page (/) appearance & behavior:
+  - Plain white background (#ffffff).
+  - Top header & bottom footer: glossy gray-to-black gradient
+    (`linear-gradient(180deg, #4b5058 0%, #2a2d32 18%, #1d1f23 82%, #0c0d0f 100%)`),
+    flush to top edge (padding: 0 on .portal-root).
+  - Header wordmark: `barron47.com` (solid white serif) + `public/gifs/terrydavis.gif`
+    (68px tall, borderless, hangs down over the bottom border of the header).
+  - Header right links: beveled 3D gray buttons (`SIGN IN`, `ADMIN`) turning burgundy on hover.
+  - No marquee bar, no "Self-Hosted Portal" filler text, no center link boxes.
+  - Left utility rail (`.portal-rail`, 170px wide, gray `#efefef` with ridge border):
+      * Applications *: Home, The Cartesian Intercept, Shelf, Wire [LIVE], Tetris
+      * System *: Admin Panel, Sign In, Session API
+  - Floating window manager (`app/components/PortalWorkspace.tsx`):
+      * Clicking any app in the rail or footer opens a draggable, resizable, minimizable,
+        maximizable, closable floating window right on `/`.
+      * Focused window title bar: glossy burgundy gradient (`#a23049 -> #7d1d32 -> #6d1a2c -> #4a0f1c`).
+      * Unfocused window title bar: gray-black gradient.
+      * Loading fallback uses the original BrandMark SVG + sweeping burgundy progress bar.
+      * Deep links supported on `/`:
+          /?app=reader&item=...
+          /?app=shelf&movie=...&play=1&t=90
+          /?app=news&channel=...&cat=world
+          /?app=tetris
+        Uses separate `initialLinks` and `selections` state to prevent navigation feedback loops;
+        syncs URL via `history.replaceState`.
+  - Site Chat (`app/components/SiteChat.tsx`):
+      * Pinned bottom-right above footer (`right: 12px; bottom: 46px;`).
+      * Windows XP Luna-inspired frame (`#ece9d8`) with glossy burgundy title bar.
+      * Minimizable (`_` / `□`).
+      * Real persistent chat polling `GET /api/chat` every 3s while open & tab visible.
+      * Saves chosen Nick in localStorage (`b47-chat-nick`); auto-fills username if logged in.
+
+Preserved / unused files kept intentionally on disk (DO NOT DELETE):
+  - app/components/ChristmasVillage.tsx
+      Unmounted right now, kept for later re-use.
+      Contains a full-width dynamic pixel-art Nebraska winter skyline:
+        * Dark navy #091026 sky + twinkling stars + snow falling from top
+        * Left cluster: Lincoln, NE (Haymarket water tower & brick warehouses,
+          Terminal Bldg, US Bank tower, redesigned Art Deco ziggurat Nebraska State Capitol
+          with flat crown & shallow gold dome + Sower, East block, Memorial Stadium with N)
+        * Middle I-80 corridor: Union Pacific yellow diesel freight train,
+          SAC Aerospace Museum arched glass atrium, SR-71 jet on pedestal, I-80 shield
+        * Right cluster: Omaha, NE (Central Park Plaza, WoodmenLife Tower,
+          First National Bank Tower, NEW 677ft Mutual of Omaha HQ tower with angled crown,
+          Old Market brick flank)
+        * Full-width O Street road with dashed centerline, cruising cars, pine trees,
+          streetlamps, and wandering winter pedestrians.
+  - public/gifs/terrydavis.gif (and source copy at gifs/terrydavis.gif)
+  - app/workspace/* (still powers /intercept, /shelf, /wire, /tetris dedicated routes)
+      * Performance optimizations already applied to Workspace.tsx, WorkspaceSnow.tsx,
+        Directory.tsx (Share button removed, clipped orange rail dot fixed, keydown listener
+        fixed to attach once, ResizeObserver guarded, snow canvas batched + visibility paused,
+        Clock memoized).
+
+Files previously deleted (no longer in repo):
+  - app/tetris/TetrisApp.tsx.save
+  - app/components/PublicationShell.tsx (and empty dir)
+  - app/components/HeaderE90.tsx
+  - app/components/YouTubeApp.tsx
+  - app/cat-ascii.ts
+  - app/xmas/ and tests/xmas.test.mjs (and xmas removed from app/deep-link.ts)
+  - alternative backgrounds/, public/winter-city.png, public/retro-desktop-reference.png
+  - design-lab.html, Calendar-Plans-Letter.pdf, barron47-ubuntu-architecture-spec.pdf
+  - mockup-cn.html, mockup-cs2.html, mockup-barron.html, mockup-arngren.html
+
+================================================================================
+5. AUTHENTICATION & SECURITY
+================================================================================
+Existing Admin Auth (active):
+  - app/lib/admin-auth.ts & app/lib/admin-http.ts
+  - Cookie: barron47_admin_session (HttpOnly, SameSite=Strict, Secure on HTTPS, 12h TTL)
+  - Env vars: ADMIN_PASSWORD_HASH (scrypt$salt$hash) or ADMIN_PASSWORD, ADMIN_SESSION_SECRET (16+ chars)
+  - Dev fallback passcode: "barron47" (localhost only, non-production)
+  - Endpoints: /api/admin/login, /api/admin/logout, /api/admin/session,
+               /api/admin/extract (SSRF-guarded via app/lib/url-safety.ts),
+               /api/admin/index, /api/admin/chat
+  - Rate limit: 5 failed attempts / 15 min per IP. Same-origin CSRF check on mutations.
+
+New Per-User Auth Foundation (staged, NOT yet enforced site-wide):
+  - app/lib/user-auth.ts
+  - Cookie: barron47_session (HttpOnly, SameSite=Lax, Secure on HTTPS, 7d TTL)
+  - Secret env var: SESSION_SECRET (falls back to ADMIN_SESSION_SECRET)
+  - User store: ${DATA_DIR}/users.json (or USERS_JSON env var)
+  - Endpoints: POST /api/auth/login, POST /api/auth/logout, GET /api/auth/session
+  - UI: /login (app/login/page.tsx)
+  - To enable site-wide gate:
+      1. Set SESSION_SECRET (16+ random chars) on server.
+      2. Add first user to data/users.json with scrypt hash via hashPassword().
+      3. Gate all routes via Caddy forward_auth to /api/auth/session OR Next.js middleware.ts.
+
+================================================================================
+6. PLANNED / DISCUSSED FEATURES
+================================================================================
+  - IPTV Server-Side Receptacle:
+      Note: Cloudflare workerd CANNOT hold long-lived MPEG-TS/RTSP ingests or run FFmpeg.
+      Recommended architecture: companion MediaMTX or FFmpeg container/service on Ubuntu
+      server remuxing (`-c copy`) to HLS (.m3u8 + segments), exposed behind Caddy + auth,
+      played inside /wire (or new registered app).
+  - Embedded interactive YouTube browser:
+      Advised against raw iframe/header-stripping proxy (X-Frame-Options, logins, SSRF,
+      CPU/RAM cost of remote browser). Best alternative if revisited: YouTube Data API /
+      Invidious search + youtube-nocookie.com/embed/<id> player.
+  - Admin Panel /admin Chat tab:
+      Built in app/admin/page.tsx + vite.config.ts (/api/admin/chat).
+      Create /var/lib/barron47/chat-backups on server before first clear.
+  - Re-enabling ChristmasVillage.tsx pixel art skyline when desired.
+
+================================================================================
+7. USEFUL COMMANDS
+================================================================================
+Check services:       sudo systemctl status barron47 caddy --no-pager
+Restart app:          sudo systemctl restart barron47
+Reload Caddy:         sudo caddy validate --config /etc/caddy/Caddyfile && sudo systemctl reload caddy
+Tail app logs:        sudo journalctl -u barron47 -n 50 --no-pager
+Tail Caddy logs:      sudo journalctl -u caddy -n 50 --no-pager
+Check listening:      sudo ss -tlnp
+Check chat backups:   ls -lh /var/lib/barron47/chat-backups
+Local checks:         npm run typecheck && npm run lint && npm test
+Deploy from Mac:      ./deploy.sh "Describe your change"
