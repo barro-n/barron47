@@ -441,6 +441,99 @@ function handleLocalContentRequest(
     return;
   }
 
+  // 5d. Shared background whiteboard (stored in data/whiteboard.json on the Node host)
+  if (url.pathname === "/api/whiteboard") {
+    const boardFile = path.join(resolveStorageDirs().dataDir, "whiteboard.json");
+    const MAX_STROKES = 1500;
+    const readBoard = (): unknown[] => {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(boardFile, "utf8"));
+        return Array.isArray(parsed) ? parsed : [];
+      } catch {
+        return [];
+      }
+    };
+    const writeBoard = (strokes: unknown[]) => {
+      fs.mkdirSync(path.dirname(boardFile), { recursive: true });
+      fs.writeFileSync(
+        boardFile,
+        JSON.stringify(strokes.slice(-MAX_STROKES)) + "\n",
+        "utf8",
+      );
+    };
+
+    if (req.method === "GET") {
+      sendJson(res, 200, { strokes: readBoard() }, { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin whiteboard requests are not allowed." });
+        return;
+      }
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as {
+            tool?: unknown;
+            color?: unknown;
+            size?: unknown;
+            points?: unknown;
+          };
+          const tool = body.tool === "eraser" ? "eraser" : "pen";
+          const rawColor = typeof body.color === "string" ? body.color.trim() : "#000000";
+          const color = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : "#000000";
+          const sizeNum = typeof body.size === "number" ? body.size : 4;
+          const size = Math.max(1, Math.min(48, Math.round(sizeNum)));
+          const rawPts = Array.isArray(body.points) ? body.points : [];
+          const points: Array<[number, number]> = [];
+          for (const pt of rawPts.slice(0, 400)) {
+            if (
+              Array.isArray(pt) &&
+              pt.length === 2 &&
+              typeof pt[0] === "number" &&
+              typeof pt[1] === "number" &&
+              Number.isFinite(pt[0]) &&
+              Number.isFinite(pt[1])
+            ) {
+              points.push([Math.round(pt[0]), Math.round(pt[1])]);
+            }
+          }
+          if (points.length === 0) {
+            sendJson(res, 400, { error: "Stroke has no valid points." });
+            return;
+          }
+          const stroke = {
+            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            tool,
+            color,
+            size,
+            points,
+          };
+          const next = [...readBoard(), stroke].slice(-MAX_STROKES);
+          writeBoard(next);
+          sendJson(res, 201, { ok: true, id: stroke.id });
+        })
+        .catch(() => {
+          sendJson(res, 400, { error: "Invalid JSON body." });
+        });
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      const auth = authorizeAdminMutation(reqHeaders);
+      if (!auth.ok) {
+        req.resume();
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      writeBoard([]);
+      sendJson(res, 200, { ok: true, strokes: [] });
+      return;
+    }
+  }
+
   // 5c. Admin chat backup & clear (backups stored outside repo files)
   if (url.pathname === "/api/admin/chat") {
     const auth = authorizeAdminMutation(reqHeaders);

@@ -62,55 +62,12 @@
 }
 
 .portal-root a.portal-brand {
-  font-size: 32px;
-  font-weight: 900;
-  letter-spacing: 2px;
-  text-transform: uppercase;
+  font-size: 27px;
+  font-weight: bold;
+  letter-spacing: 1px;
+  text-shadow: 1px 1px 0 rgba(0, 0, 0, 0.45);
+  color: #ffffff;
   text-decoration: none;
-  display: inline-block;
-  background: linear-gradient(
-    90deg,
-    #ff0000,
-    #ff7f00,
-    #ffff00,
-    #00ff00,
-    #00ffff,
-    #0066ff,
-    #ff00ff,
-    #ff0000
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  -webkit-text-fill-color: transparent;
-  animation:
-    portal-rainbow-shift 0.6s linear infinite,
-    portal-rainbow-wobble 0.45s ease-in-out infinite alternate;
-}
-
-@keyframes portal-rainbow-shift {
-  from {
-    background-position: 0% 50%;
-  }
-  to {
-    background-position: 200% 50%;
-  }
-}
-
-@keyframes portal-rainbow-wobble {
-  from {
-    transform: translateY(-2px) rotate(-2deg) scale(1);
-  }
-  to {
-    transform: translateY(2px) rotate(2deg) scale(1.08);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .portal-root a.portal-brand {
-    animation: none;
-  }
 }
 
 .portal-root a.portal-brand:hover {
@@ -184,9 +141,11 @@
   grid-template-columns: 170px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
+  pointer-events: none;
 }
 
 .portal-rail {
+  pointer-events: auto;
   background: #efefef;
   border: 2px ridge #999;
   padding: 6px;
@@ -732,6 +691,103 @@
   height: 14px;
   cursor: nwse-resize;
   background: linear-gradient(135deg, transparent 50%, #4a0f1c 50%, #4a0f1c 65%, transparent 65%, transparent 78%, #4a0f1c 78%);
+}
+
+.wb-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  z-index: 1;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.wb-canvas.erasing {
+  cursor: cell;
+}
+
+.wb-toolbar {
+  position: fixed;
+  top: 56px;
+  right: 12px;
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 4px 6px;
+  background: #ece9d8;
+  border: 2px solid #4a0f1c;
+  border-radius: 3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 11px;
+  color: #000000;
+}
+
+.wb-toolbar button {
+  padding: 2px 7px;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 11px;
+  background: linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%);
+  color: #000000;
+  border: 1px solid #404040;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.wb-toolbar button.active {
+  background: #6d1a2c;
+  color: #ffffff;
+  border-color: #4a0f1c;
+  font-weight: bold;
+}
+
+.wb-sep {
+  width: 1px;
+  height: 16px;
+  background: #9ca3af;
+}
+
+.wb-swatches {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.wb-toolbar button.wb-swatch {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid #333333;
+  border-radius: 2px;
+}
+
+.wb-toolbar button.wb-swatch.active {
+  outline: 2px solid #000000;
+  outline-offset: 1px;
+}
+
+.wb-swatches input[type="color"] {
+  width: 20px;
+  height: 18px;
+  padding: 0;
+  border: 1px solid #333333;
+  background: transparent;
+  cursor: pointer;
+}
+
+.wb-size {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 10px;
+  font-weight: bold;
+}
+
+.wb-size input[type="range"] {
+  width: 64px;
 }
 
 @media (max-width: 780px) {
