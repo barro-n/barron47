@@ -4,7 +4,6 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerE
 import Link from "next/link";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
-import { Whiteboard } from "@/app/components/Whiteboard";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
 import { apps, ids, type AppId } from "@/app/workspace/apps";
 
@@ -267,8 +266,6 @@ export function PortalWorkspace() {
 
   return (
     <div className="portal-root">
-      <Whiteboard />
-
       <header className="portal-header">
         <div className="portal-brand-wrap">
           <PortalBrand />

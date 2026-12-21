@@ -8,6 +8,17 @@ barron47.example.com {
 	}
 
 	# Reverse proxy to the running vinext / Node server.
+	# To enable site-wide auth gating AFTER creating your first user & testing /login:
+	#   @protected {
+	#     not path /login /api/auth/* /assets/* /favicon.ico /favicon.svg /apple-touch-icon.png /og-image.png /gifs/*
+	#   }
+	#   forward_auth @protected 127.0.0.1:3000 {
+	#     uri /api/auth/session
+	#     @unauth status 401
+	#     handle_response @unauth {
+	#       redir * /login?next={uri} 302
+	#     }
+	#   }
 	reverse_proxy 127.0.0.1:3000 {
 		# Preserve client IP and protocol for auth/cookies/redirects.
 		header_up X-Real-IP {remote_host}

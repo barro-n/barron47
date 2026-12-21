@@ -7,6 +7,18 @@ import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
 import { isSameOriginRequest } from "./app/lib/admin-auth";
 import {
+  getAuthSession,
+  handleAdminCreateUser,
+  handleAdminDeleteUser,
+  handleAdminListUsers,
+  handleMfaDisable,
+  handleMfaEnable,
+  handleMfaSetup,
+  handleMfaVerify,
+  handleUserLogin,
+  handleUserLogout,
+} from "./app/lib/user-auth-http";
+import {
   authorizeAdminMutation,
   getAdminSessionStatus,
   processAdminExtract,
@@ -441,95 +453,85 @@ function handleLocalContentRequest(
     return;
   }
 
-  // 5d. Shared background whiteboard (stored in data/whiteboard.json on the Node host)
-  if (url.pathname === "/api/whiteboard") {
-    const boardFile = path.join(resolveStorageDirs().dataDir, "whiteboard.json");
-    const MAX_STROKES = 1500;
-    const readBoard = (): unknown[] => {
-      try {
-        const parsed = JSON.parse(fs.readFileSync(boardFile, "utf8"));
-        return Array.isArray(parsed) ? parsed : [];
-      } catch {
-        return [];
-      }
-    };
-    const writeBoard = (strokes: unknown[]) => {
-      fs.mkdirSync(path.dirname(boardFile), { recursive: true });
-      fs.writeFileSync(
-        boardFile,
-        JSON.stringify(strokes.slice(-MAX_STROKES)) + "\n",
-        "utf8",
-      );
+  // 5b. Per-user email + password + TOTP MFA endpoints (Node host, persists to data/users.json)
+  if (url.pathname.startsWith("/api/auth/")) {
+    const sendAuth = (
+      result: { status: number; body: Record<string, unknown>; setCookies?: string[]; retryAfterSec?: number },
+    ) => {
+      const extra: Record<string, string | string[]> = { "Cache-Control": "no-store" };
+      if (result.setCookies?.length) extra["Set-Cookie"] = result.setCookies;
+      if (result.retryAfterSec) extra["Retry-After"] = String(result.retryAfterSec);
+      res.writeHead(result.status, { "Content-Type": "application/json; charset=utf-8", ...extra });
+      res.end(JSON.stringify(result.body));
     };
 
-    if (req.method === "GET") {
-      sendJson(res, 200, { strokes: readBoard() }, { "Cache-Control": "no-store" });
+    if (url.pathname === "/api/auth/session" && req.method === "GET") {
+      sendAuth(getAuthSession(reqHeaders));
+      return;
+    }
+
+    if (url.pathname === "/api/auth/logout" && req.method === "POST") {
+      req.resume();
+      sendAuth(handleUserLogout(reqHeaders));
       return;
     }
 
     if (req.method === "POST") {
-      if (!isSameOriginRequest(reqHeaders)) {
-        req.resume();
-        sendJson(res, 403, { error: "Cross-origin whiteboard requests are not allowed." });
-        return;
-      }
       void readRequestBody(req)
         .then((buf) => {
-          const body = JSON.parse(buf.toString("utf8")) as {
-            tool?: unknown;
-            color?: unknown;
-            size?: unknown;
-            points?: unknown;
-          };
-          const tool = body.tool === "eraser" ? "eraser" : "pen";
-          const rawColor = typeof body.color === "string" ? body.color.trim() : "#000000";
-          const color = /^#[0-9a-fA-F]{3,8}$/.test(rawColor) ? rawColor : "#000000";
-          const sizeNum = typeof body.size === "number" ? body.size : 4;
-          const size = Math.max(1, Math.min(48, Math.round(sizeNum)));
-          const rawPts = Array.isArray(body.points) ? body.points : [];
-          const points: Array<[number, number]> = [];
-          for (const pt of rawPts.slice(0, 400)) {
-            if (
-              Array.isArray(pt) &&
-              pt.length === 2 &&
-              typeof pt[0] === "number" &&
-              typeof pt[1] === "number" &&
-              Number.isFinite(pt[0]) &&
-              Number.isFinite(pt[1])
-            ) {
-              points.push([Math.round(pt[0]), Math.round(pt[1])]);
-            }
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          switch (url.pathname) {
+            case "/api/auth/login":
+              sendAuth(handleUserLogin(reqHeaders, body));
+              return;
+            case "/api/auth/mfa/verify":
+              sendAuth(handleMfaVerify(reqHeaders, body));
+              return;
+            case "/api/auth/mfa/setup":
+              sendAuth(handleMfaSetup(reqHeaders));
+              return;
+            case "/api/auth/mfa/enable":
+              sendAuth(handleMfaEnable(reqHeaders, body));
+              return;
+            case "/api/auth/mfa/disable":
+              sendAuth(handleMfaDisable(reqHeaders, body));
+              return;
+            default:
+              sendJson(res, 404, { error: "Not found." });
           }
-          if (points.length === 0) {
-            sendJson(res, 400, { error: "Stroke has no valid points." });
-            return;
-          }
-          const stroke = {
-            id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-            tool,
-            color,
-            size,
-            points,
-          };
-          const next = [...readBoard(), stroke].slice(-MAX_STROKES);
-          writeBoard(next);
-          sendJson(res, 201, { ok: true, id: stroke.id });
         })
-        .catch(() => {
-          sendJson(res, 400, { error: "Invalid JSON body." });
-        });
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
+  }
 
-    if (req.method === "DELETE") {
-      const auth = authorizeAdminMutation(reqHeaders);
-      if (!auth.ok) {
-        req.resume();
-        sendJson(res, auth.status, { error: auth.error });
-        return;
-      }
-      writeBoard([]);
-      sendJson(res, 200, { ok: true, strokes: [] });
+  // 5b-admin. Admin user management (data/users.json)
+  if (url.pathname === "/api/admin/users" || url.pathname.startsWith("/api/admin/users/")) {
+    const auth = authorizeAdminMutation(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    if (url.pathname === "/api/admin/users" && req.method === "GET") {
+      const result = handleAdminListUsers();
+      sendJson(res, result.status, result.body, { "Cache-Control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/users" && req.method === "POST") {
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as Record<string, unknown>;
+          const result = handleAdminCreateUser(body);
+          sendJson(res, result.status, result.body);
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+    if (url.pathname.startsWith("/api/admin/users/") && req.method === "DELETE") {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/users/".length));
+      const result = handleAdminDeleteUser(id);
+      sendJson(res, result.status, result.body);
       return;
     }
   }

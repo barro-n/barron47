@@ -101,8 +101,14 @@ export function processAdminLogin(
   }
 
   const clientIp = extractClientIp(headers);
-  // TEMP: brute-force rate limit disabled (re-enable when done testing)
-  void checkLoginRateLimit;
+  const limit = checkLoginRateLimit(clientIp);
+  if (!limit.allowed) {
+    return {
+      status: 429,
+      retryAfterSec: limit.retryAfterSec,
+      body: { error: `Too many login attempts. Try again in ${limit.retryAfterSec}s.` },
+    };
+  }
 
   const passcode = typeof body?.passcode === "string" ? body.passcode.trim() : "";
   if (!passcode) {

@@ -222,17 +222,26 @@ Existing Admin Auth (active):
                /api/admin/index, /api/admin/chat
   - Rate limit: 5 failed attempts / 15 min per IP. Same-origin CSRF check on mutations.
 
-New Per-User Auth Foundation (staged, NOT yet enforced site-wide):
-  - app/lib/user-auth.ts
-  - Cookie: barron47_session (HttpOnly, SameSite=Lax, Secure on HTTPS, 7d TTL)
+New Per-User Email + Password + TOTP MFA Auth (implemented, gate staged in Caddyfile):
+  - app/lib/totp.ts (pure Node crypto RFC 6238 TOTP, AES-256-GCM secret encryption, recovery codes)
+  - app/lib/user-auth.ts & app/lib/user-auth-http.ts
+  - Handled in Node middleware inside vite.config.ts (persists to data/users.json)
+  - Cookies: barron47_session (7d TTL, Lax) + barron47_mfa_pending (5m TTL, Strict)
+  - Rate limits: RE-ENABLED on both /api/admin/login (5/15m) and /api/auth/login (8/15m),
+    plus strict MFA rate limit on /api/auth/mfa/verify (5/5m per IP + user)
   - Secret env var: SESSION_SECRET (falls back to ADMIN_SESSION_SECRET)
-  - User store: ${DATA_DIR}/users.json (or USERS_JSON env var)
-  - Endpoints: POST /api/auth/login, POST /api/auth/logout, GET /api/auth/session
-  - UI: /login (app/login/page.tsx)
-  - To enable site-wide gate:
-      1. Set SESSION_SECRET (16+ random chars) on server.
-      2. Add first user to data/users.json with scrypt hash via hashPassword().
-      3. Gate all routes via Caddy forward_auth to /api/auth/session OR Next.js middleware.ts.
+  - CLI bootstrap script: node scripts/create-user.mjs <email> <password> [admin|user]
+  - Endpoints:
+      GET  /api/auth/session
+      POST /api/auth/login
+      POST /api/auth/logout
+      POST /api/auth/mfa/verify
+      POST /api/auth/mfa/setup
+      POST /api/auth/mfa/enable
+      POST /api/auth/mfa/disable
+      GET/POST /api/admin/users, DELETE /api/admin/users/:id
+  - UI: /login (app/login/page.tsx) — 2-step email/password -> 6-digit TOTP or recovery code
+  - Caddyfile contains commented forward_auth gate ready to uncomment after first user exists.
 
 ================================================================================
 6. PLANNED / DISCUSSED FEATURES
