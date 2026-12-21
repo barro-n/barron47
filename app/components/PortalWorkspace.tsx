@@ -277,6 +277,8 @@ export function PortalWorkspace() {
           />
         </div>
         <div className="portal-header-links">
+          <Link href="/account">ACCOUNT</Link>
+          <span>|</span>
           <Link href="/login">SIGN IN</Link>
           <span>|</span>
           <Link href="/admin">ADMIN</Link>

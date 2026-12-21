@@ -30,6 +30,11 @@ Active systemd services:
       Runs:           node /barron47/node_modules/vite/bin/vite.js preview --host 127.0.0.1 --port 3000
       Spawns:         @cloudflare/workerd-linux-64/bin/workerd (local Worker runtime)
       Listens on:     127.0.0.1:3000 (plus ephemeral workerd loopback ports)
+      Env file:       /etc/barron47.env
+      NODE_ENV:       production
+      MEDIA_DIR:      /srv/barron47/media
+      UPLOADS_DIR:    /srv/barron47/uploads
+      DATA_DIR:       /srv/barron47/data
 
 Removed services:
   - nginx.service     Stopped, disabled, and purged (was inactive/dead).

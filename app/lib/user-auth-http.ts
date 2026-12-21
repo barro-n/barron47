@@ -58,6 +58,7 @@ function sanitizeUser(u: UserRecord) {
     email: u.email || u.username,
     username: u.username || u.email,
     role: u.role,
+    emailVerified: Boolean(u.emailVerified),
     mfaEnabled: Boolean(u.mfaEnabled && u.mfaSecretEnc),
     recoveryCodesRemaining: u.recoveryCodeHashes?.length ?? 0,
     createdAt: u.createdAt,

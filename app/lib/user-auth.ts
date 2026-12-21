@@ -17,6 +17,7 @@ export type UserRecord = {
   passwordHash: string;
   role: UserRole;
   createdAt: string;
+  emailVerified?: boolean;
   mfaEnabled?: boolean;
   mfaSecretEnc?: string | null;
   recoveryCodeHashes?: string[];
