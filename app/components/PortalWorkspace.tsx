@@ -111,6 +111,7 @@ export function PortalWorkspace() {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
+  const [sessionUser, setSessionUser] = useState<{ email?: string; role?: "admin" | "user" } | null>(null);
   const dragRef = useRef<{
     id: AppId;
     mode: "move" | "resize";
@@ -189,6 +190,17 @@ export function PortalWorkspace() {
       }
       return { ...prev, [id]: next };
     });
+  }, []);
+
+  // Load current signed-in user session (for header & admin button visibility)
+  useEffect(() => {
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        const data = raw as { authenticated?: boolean; user?: { email?: string; role?: "admin" | "user" } } | null;
+        if (data?.authenticated && data.user) setSessionUser(data.user);
+      })
+      .catch(() => {});
   }, []);
 
   // Read incoming deep link query params on mount
@@ -277,11 +289,23 @@ export function PortalWorkspace() {
           />
         </div>
         <div className="portal-header-links">
-          <Link href="/account">ACCOUNT</Link>
-          <span>|</span>
-          <Link href="/login">SIGN IN</Link>
-          <span>|</span>
-          <Link href="/admin">ADMIN</Link>
+          {sessionUser ? (
+            <>
+              <Link href="/account">ACCOUNT</Link>
+              {sessionUser.role === "admin" && (
+                <>
+                  <span>|</span>
+                  <Link href="/admin">ADMIN</Link>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <Link href="/login">SIGN IN</Link>
+              <span>|</span>
+              <Link href="/signup">CREATE ACCOUNT</Link>
+            </>
+          )}
         </div>
       </header>
 
@@ -318,15 +342,27 @@ export function PortalWorkspace() {
 
           <h2>* System *</h2>
           <ul>
-            <li>
-              &raquo; <Link href="/admin">Admin Panel</Link>
-            </li>
-            <li>
-              &raquo; <Link href="/login">Sign In</Link>
-            </li>
-            <li>
-              &raquo; <a href="/api/auth/session">Session API</a>
-            </li>
+            {sessionUser ? (
+              <>
+                <li>
+                  &raquo; <Link href="/account">Account</Link>
+                </li>
+                {sessionUser.role === "admin" && (
+                  <li>
+                    &raquo; <Link href="/admin">Admin Panel</Link>
+                  </li>
+                )}
+              </>
+            ) : (
+              <>
+                <li>
+                  &raquo; <Link href="/login">Sign In</Link>
+                </li>
+                <li>
+                  &raquo; <Link href="/signup">Create Account</Link>
+                </li>
+              </>
+            )}
           </ul>
         </aside>
       </div>
@@ -437,8 +473,12 @@ export function PortalWorkspace() {
                 {id === "reader" ? "Intercept" : apps[id].name}
               </button>
             </span>
-          ))}{" "}
-          | <Link href="/admin">Admin</Link>
+          ))}
+          {sessionUser?.role === "admin" && (
+            <>
+              {" "}| <Link href="/admin">Admin</Link>
+            </>
+          )}
         </div>
       </footer>
     </div>

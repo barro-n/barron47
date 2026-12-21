@@ -17,6 +17,7 @@ import {
   handleMfaVerify,
   handleUserLogin,
   handleUserLogout,
+  handleUserRegister,
 } from "./app/lib/user-auth-http";
 import {
   authorizeAdminMutation,
@@ -483,6 +484,9 @@ function handleLocalContentRequest(
           switch (url.pathname) {
             case "/api/auth/login":
               sendAuth(handleUserLogin(reqHeaders, body));
+              return;
+            case "/api/auth/register":
+              sendAuth(handleUserRegister(reqHeaders, body));
               return;
             case "/api/auth/mfa/verify":
               sendAuth(handleMfaVerify(reqHeaders, body));

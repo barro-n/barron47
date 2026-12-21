@@ -166,6 +166,75 @@ export function handleUserLogin(
   };
 }
 
+export function handleUserRegister(
+  headers: NormalizedAdminHeaders,
+  body: { email?: unknown; password?: unknown },
+): AuthHttpResult {
+  if (!isSameOriginRequest(headers)) {
+    return { status: 403, body: { error: "Cross-origin registration requests are not allowed." } };
+  }
+
+  const clientIp = extractClientIp(headers);
+  const limit = checkUserLoginRateLimit(clientIp);
+  if (!limit.allowed) {
+    return {
+      status: 429,
+      retryAfterSec: limit.retryAfterSec,
+      body: { error: `Too many attempts. Try again in ${limit.retryAfterSec}s.` },
+    };
+  }
+
+  const email = typeof body.email === "string" ? normalizeEmail(body.email) : "";
+  const password = typeof body.password === "string" ? body.password : "";
+  if (!isValidEmail(email)) {
+    return { status: 400, body: { error: "Enter a valid email address." } };
+  }
+  if (password.length < 10) {
+    return { status: 400, body: { error: "Password must be at least 10 characters." } };
+  }
+
+  const users = loadUsers();
+  if (users.some((u) => (u.email || "").toLowerCase() === email)) {
+    return { status: 409, body: { error: "An account with that email already exists." } };
+  }
+
+  const secret = getUserSessionSecret();
+  if (!secret) {
+    return {
+      status: 503,
+      body: { error: "SESSION_SECRET (16+ chars) is not configured on the server." },
+    };
+  }
+
+  // Self-registered accounts are ALWAYS non-admin ("user")
+  const user: UserRecord = {
+    id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    email,
+    username: email.split("@")[0] || email,
+    passwordHash: hashPassword(password),
+    role: "user",
+    createdAt: new Date().toISOString(),
+    emailVerified: false,
+    mfaEnabled: false,
+    mfaSecretEnc: null,
+    recoveryCodeHashes: [],
+  };
+  users.push(user);
+  saveUsers(users);
+
+  const token = createUserSessionToken(user);
+  if (!token) {
+    return { status: 503, body: { error: "Could not issue session token." } };
+  }
+
+  const secure = isHttpsRequest(headers);
+  return {
+    status: 201,
+    body: { ok: true, user: sanitizeUser(user) },
+    setCookies: [buildUserSessionCookie(token, secure)],
+  };
+}
+
 export function handleUserLogout(headers: NormalizedAdminHeaders): AuthHttpResult {
   if (!isSameOriginRequest(headers)) {
     return { status: 403, body: { error: "Cross-origin logout requests are not allowed." } };

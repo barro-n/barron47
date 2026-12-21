@@ -17,6 +17,7 @@ import {
 } from "./admin-auth.ts";
 import { extractArticleFromHtml } from "./content-index.ts";
 import { fetchSafePublicHtml } from "./url-safety.ts";
+import { USER_SESSION_COOKIE, verifyUserSessionToken } from "./user-auth.ts";
 
 export type NormalizedAdminHeaders = {
   cookie?: string | null;
@@ -49,14 +50,21 @@ export function normalizeWebRequestHeaders(request: Request): NormalizedAdminHea
   };
 }
 
+function hasAdminAccess(headers: NormalizedAdminHeaders): boolean {
+  const adminToken = parseCookieValue(headers.cookie, ADMIN_SESSION_COOKIE);
+  if (verifyAdminSessionToken(adminToken)) return true;
+  const userToken = parseCookieValue(headers.cookie, USER_SESSION_COOKIE);
+  const session = verifyUserSessionToken(userToken);
+  return Boolean(session && session.role === "admin");
+}
+
 export function authorizeAdminMutation(
   headers: NormalizedAdminHeaders,
 ): { ok: true } | { ok: false; status: number; error: string } {
   if (!isSameOriginRequest(headers)) {
     return { ok: false, status: 403, error: "Cross-origin admin requests are not allowed." };
   }
-  const token = parseCookieValue(headers.cookie, ADMIN_SESSION_COOKIE);
-  if (!verifyAdminSessionToken(token)) {
+  if (!hasAdminAccess(headers)) {
     return { ok: false, status: 401, error: "Admin authentication required." };
   }
   return { ok: true };
@@ -76,12 +84,11 @@ export function getAdminSessionStatus(headers: NormalizedAdminHeaders): {
   configured: boolean;
   devBypassAllowed: boolean;
 } {
-  const token = parseCookieValue(headers.cookie, ADMIN_SESSION_COOKIE);
   const hasConfiguredCredentials = Boolean(
     process.env.ADMIN_PASSWORD_HASH?.trim() || process.env.ADMIN_PASSWORD?.trim(),
   );
   return {
-    authenticated: verifyAdminSessionToken(token),
+    authenticated: hasAdminAccess(headers),
     configured: isAdminAuthConfigured(),
     devBypassAllowed: !isProductionEnv() && !hasConfiguredCredentials && isLocalhostRequest(headers),
   };

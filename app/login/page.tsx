@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 function getNextPath(): string {
@@ -174,6 +175,13 @@ export default function LoginPage() {
             >
               {submitting ? "Signing in..." : "Sign in"}
             </button>
+
+            <div style={{ fontSize: "11px", textAlign: "center" }}>
+              Need an account?{" "}
+              <Link href="/signup" style={{ color: "#0000ee", fontWeight: "bold" }}>
+                Create account
+              </Link>
+            </div>
           </form>
         ) : (
           <form onSubmit={handleMfa} style={{ padding: "18px", display: "grid", gap: "12px" }}>
