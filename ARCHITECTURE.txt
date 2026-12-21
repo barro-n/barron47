@@ -227,26 +227,32 @@ Existing Admin Auth (active):
                /api/admin/index, /api/admin/chat
   - Rate limit: 5 failed attempts / 15 min per IP. Same-origin CSRF check on mutations.
 
-New Per-User Email + Password + TOTP MFA Auth (implemented, gate staged in Caddyfile):
-  - app/lib/totp.ts (pure Node crypto RFC 6238 TOTP, AES-256-GCM secret encryption, recovery codes)
-  - app/lib/user-auth.ts & app/lib/user-auth-http.ts
-  - Handled in Node middleware inside vite.config.ts (persists to data/users.json)
-  - Cookies: barron47_session (7d TTL, Lax) + barron47_mfa_pending (5m TTL, Strict)
-  - Rate limits: RE-ENABLED on both /api/admin/login (5/15m) and /api/auth/login (8/15m),
-    plus strict MFA rate limit on /api/auth/mfa/verify (5/5m per IP + user)
+Two-Tier User Auth + Resend Email Verification (TOTP 2FA removed):
+  - Tier T1 (Basic): username + password only (no email required; restricted future features).
+  - Tier T2 (Full):  username + email + password (email verification via Resend).
+  - Existing T1 users can upgrade to T2 anytime from /account.
+  - app/lib/user-auth.ts, app/lib/user-auth-http.ts, app/lib/email.ts
+  - Handled in Node middleware inside vite.config.ts (persists to /srv/barron47/data/users.json)
+  - Cookie: barron47_session (HttpOnly, SameSite=Lax, Secure on HTTPS, 7d TTL)
+  - Rate limits: /api/admin/login (5/15m), /api/auth/login & /api/auth/register (8/15m)
+  - Email env vars in /etc/barron47.env: RESEND_API_KEY, EMAIL_FROM
   - Secret env var: SESSION_SECRET (falls back to ADMIN_SESSION_SECRET)
-  - CLI bootstrap script: node scripts/create-user.mjs <email> <password> [admin|user]
+  - CLI bootstrap script:
+      DATA_DIR=/srv/barron47/data node scripts/create-user.mjs <username> <password> [email|-] [admin|user]
   - Endpoints:
       GET  /api/auth/session
-      POST /api/auth/login
+      POST /api/auth/login             (username OR email + password)
+      POST /api/auth/register          (tier: "t1" | "t2")
+      POST /api/auth/upgrade-t2        (attaches email to signed-in T1 account)
       POST /api/auth/logout
-      POST /api/auth/mfa/verify
-      POST /api/auth/mfa/setup
-      POST /api/auth/mfa/enable
-      POST /api/auth/mfa/disable
-      GET/POST /api/admin/users, DELETE /api/admin/users/:id
-  - UI: /login (app/login/page.tsx) — 2-step email/password -> 6-digit TOTP or recovery code
-  - Caddyfile contains commented forward_auth gate ready to uncomment after first user exists.
+      POST /api/auth/send-verification (sends 24h signed link via Resend)
+      GET  /api/auth/verify-email      (marks emailVerified: true, redirects to /account?verified=1)
+      GET/POST /api/admin/users, DELETE /api/admin/users/:id (admin only)
+  - Pages: /login, /signup (T1/T2 selector), /account (tier badge, email status, T1->T2 upgrade)
+  - Header/rail buttons swap automatically:
+      signed out -> SIGN IN / CREATE ACCOUNT
+      signed in  -> ACCOUNT (+ ADMIN only when role === "admin")
+  - Admin access: authorized by signed-in user with role === "admin" OR legacy admin passcode cookie.
 
 ================================================================================
 6. PLANNED / DISCUSSED FEATURES

@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 
 export default function SignupPage() {
+  const [tier, setTier] = useState<"t1" | "t2">("t1");
+  const [username, setUsername] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -13,8 +15,8 @@ export default function SignupPage() {
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setError(null);
-    if (password.length < 10) {
-      setError("Password must be at least 10 characters.");
+    if (password.length < 8) {
+      setError("Password must be at least 8 characters.");
       return;
     }
     if (password !== confirm) {
@@ -26,7 +28,12 @@ export default function SignupPage() {
       const res = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({
+          tier,
+          username,
+          email: tier === "t2" ? email : undefined,
+          password,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -56,7 +63,7 @@ export default function SignupPage() {
       <section
         style={{
           width: "100%",
-          maxWidth: "360px",
+          maxWidth: "390px",
           background: "#ece9d8",
           border: "2px solid #4a0f1c",
           borderRadius: "6px 6px 0 0",
@@ -83,14 +90,71 @@ export default function SignupPage() {
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: "18px", display: "grid", gap: "12px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "6px" }}>
+            <button
+              type="button"
+              onClick={() => setTier("t1")}
+              style={{
+                padding: "8px 6px",
+                border: "1px solid #4a0f1c",
+                background: tier === "t1" ? "#6d1a2c" : "#ffffff",
+                color: tier === "t1" ? "#ffffff" : "#000000",
+                fontWeight: "bold",
+                fontSize: "11px",
+                cursor: "pointer",
+              }}
+            >
+              T1 · Basic
+              <div style={{ fontWeight: "normal", fontSize: "10px", opacity: 0.9 }}>
+                Username only
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setTier("t2")}
+              style={{
+                padding: "8px 6px",
+                border: "1px solid #4a0f1c",
+                background: tier === "t2" ? "#6d1a2c" : "#ffffff",
+                color: tier === "t2" ? "#ffffff" : "#000000",
+                fontWeight: "bold",
+                fontSize: "11px",
+                cursor: "pointer",
+              }}
+            >
+              T2 · Full
+              <div style={{ fontWeight: "normal", fontSize: "10px", opacity: 0.9 }}>
+                Username + Email
+              </div>
+            </button>
+          </div>
+
+          <p
+            style={{
+              margin: 0,
+              padding: "7px 9px",
+              fontSize: "11px",
+              lineHeight: 1.35,
+              background: "#ffffff",
+              border: "1px solid #a87b86",
+              color: "#222222",
+            }}
+          >
+            <b>T1</b> users have restricted access to some site resources (the good ones).{" "}
+            <b>T2</b> has full access once your email is verified &mdash; an unverified email is
+            treated as <b>T1</b>.
+          </p>
+
           <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: "bold" }}>
-            Email
+            Username
             <input
-              type="email"
-              autoComplete="email"
+              type="text"
+              autoComplete="username"
               required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              minLength={3}
+              maxLength={24}
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
               style={{
                 height: "30px",
                 padding: "0 8px",
@@ -103,13 +167,35 @@ export default function SignupPage() {
             />
           </label>
 
+          {tier === "t2" && (
+            <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: "bold" }}>
+              Email
+              <input
+                type="email"
+                autoComplete="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                style={{
+                  height: "30px",
+                  padding: "0 8px",
+                  border: "1px solid #a87b86",
+                  background: "#ffffff",
+                  color: "#000000",
+                  fontSize: "12px",
+                  fontFamily: "inherit",
+                }}
+              />
+            </label>
+          )}
+
           <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: "bold" }}>
-            Password (10+ characters)
+            Password (8+ characters)
             <input
               type="password"
               autoComplete="new-password"
               required
-              minLength={10}
+              minLength={8}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               style={{
@@ -130,7 +216,7 @@ export default function SignupPage() {
               type="password"
               autoComplete="new-password"
               required
-              minLength={10}
+              minLength={8}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               style={{
@@ -166,7 +252,7 @@ export default function SignupPage() {
               cursor: submitting ? "wait" : "pointer",
             }}
           >
-            {submitting ? "Creating account..." : "Create Account"}
+            {submitting ? "Creating account..." : `Create ${tier.toUpperCase()} Account`}
           </button>
 
           <div style={{ fontSize: "11px", textAlign: "center" }}>

@@ -5,19 +5,12 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 
 type AccountUser = {
   id: string;
-  email: string;
+  tier: "t1" | "t2";
   username: string;
+  email: string | null;
   role: "admin" | "user";
-  emailVerified?: boolean;
-  mfaEnabled?: boolean;
-  recoveryCodesRemaining?: number;
+  emailVerified: boolean;
   createdAt?: string;
-};
-
-type MfaSetupState = {
-  secret: string;
-  otpauthUri: string;
-  recoveryCodes: string[];
 };
 
 export default function AccountPage() {
@@ -25,10 +18,7 @@ export default function AccountPage() {
   const [user, setUser] = useState<AccountUser | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-
-  const [mfaSetup, setMfaSetup] = useState<MfaSetupState | null>(null);
-  const [mfaCode, setMfaCode] = useState("");
-  const [disablePassword, setDisablePassword] = useState("");
+  const [upgradeEmail, setUpgradeEmail] = useState("");
   const [busy, setBusy] = useState(false);
 
   const loadSession = useCallback(async () => {
@@ -87,76 +77,33 @@ export default function AccountPage() {
     }
   }
 
-  async function startMfaSetup() {
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const res = await fetch("/api/auth/mfa/setup", { method: "POST" });
-      const data = (await res.json().catch(() => ({}))) as Partial<MfaSetupState> & { error?: string };
-      if (!res.ok || !data.secret || !data.otpauthUri) {
-        setError(data.error || "Could not start MFA setup.");
-        return;
-      }
-      setMfaSetup({
-        secret: data.secret,
-        otpauthUri: data.otpauthUri,
-        recoveryCodes: Array.isArray(data.recoveryCodes) ? data.recoveryCodes : [],
-      });
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function enableMfa(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    if (!mfaSetup) return;
-    setBusy(true);
-    setError(null);
-    setStatus(null);
-    try {
-      const res = await fetch("/api/auth/mfa/enable", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          secret: mfaSetup.secret,
-          code: mfaCode,
-          recoveryCodes: mfaSetup.recoveryCodes,
-        }),
-      });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; user?: AccountUser };
-      if (!res.ok) {
-        setError(data.error || "Could not enable MFA.");
-        return;
-      }
-      if (data.user) setUser(data.user);
-      setMfaSetup(null);
-      setMfaCode("");
-      setStatus("Two-factor authentication is now enabled.");
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function disableMfa(e: FormEvent<HTMLFormElement>) {
+  async function handleUpgrade(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     setBusy(true);
     setError(null);
     setStatus(null);
     try {
-      const res = await fetch("/api/auth/mfa/disable", {
+      const res = await fetch("/api/auth/upgrade-t2", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ password: disablePassword }),
+        body: JSON.stringify({ email: upgradeEmail }),
       });
-      const data = (await res.json().catch(() => ({}))) as { error?: string; user?: AccountUser };
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        emailSent?: boolean;
+        user?: AccountUser;
+      };
       if (!res.ok) {
-        setError(data.error || "Could not disable MFA.");
+        setError(data.error || "Could not upgrade account.");
         return;
       }
       if (data.user) setUser(data.user);
-      setDisablePassword("");
-      setStatus("Two-factor authentication has been disabled.");
+      setUpgradeEmail("");
+      setStatus(
+        data.emailSent
+          ? "Upgraded to T2! Check your email for the verification link."
+          : "Upgraded to T2! Click Send Link to verify your email.",
+      );
     } finally {
       setBusy(false);
     }
@@ -182,7 +129,7 @@ export default function AccountPage() {
       <section
         style={{
           width: "100%",
-          maxWidth: "480px",
+          maxWidth: "460px",
           background: "#ece9d8",
           border: "2px solid #4a0f1c",
           borderRadius: "6px 6px 0 0",
@@ -244,63 +191,78 @@ export default function AccountPage() {
                 }}
               >
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
-                  <b>Email:</b>
-                  <span>{user.email}</span>
+                  <b>Username:</b>
+                  <span>{user.username}</span>
                 </div>
+
                 <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
-                  <b>Email Status:</b>
-                  <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
-                    <span
-                      style={{
-                        padding: "2px 7px",
-                        fontSize: "10px",
-                        fontWeight: "bold",
-                        color: "#ffffff",
-                        background: user.emailVerified ? "#15803d" : "#b45309",
-                        borderRadius: "2px",
-                      }}
-                    >
-                      {user.emailVerified ? "VERIFIED" : "UNVERIFIED"}
-                    </span>
-                    {!user.emailVerified && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => void sendVerification()}
-                        style={{
-                          padding: "2px 7px",
-                          fontSize: "10px",
-                          fontWeight: "bold",
-                          cursor: "pointer",
-                          border: "1px solid #4a0f1c",
-                          background: "#ffffff",
-                          color: "#4a0f1c",
-                        }}
-                      >
-                        Send Link
-                      </button>
-                    )}
-                  </div>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
-                  <b>Role:</b>
-                  <span style={{ textTransform: "uppercase" }}>{user.role}</span>
-                </div>
-                <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
-                  <b>2FA / MFA:</b>
+                  <b>Account Tier:</b>
                   <span
                     style={{
                       padding: "2px 7px",
                       fontSize: "10px",
                       fontWeight: "bold",
                       color: "#ffffff",
-                      background: user.mfaEnabled ? "#15803d" : "#6b7280",
+                      background: user.tier === "t2" && user.emailVerified ? "#1d4ed8" : "#4b5563",
                       borderRadius: "2px",
                     }}
                   >
-                    {user.mfaEnabled ? "ENABLED" : "NOT ENABLED"}
+                    {user.tier === "t2" && user.emailVerified
+                      ? "T2 · FULL"
+                      : user.tier === "t2"
+                        ? "T2 (UNVERIFIED → TREATED AS T1)"
+                        : "T1 · BASIC"}
                   </span>
                 </div>
+
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                  <b>Email:</b>
+                  <span>{user.email || "None (T1 basic account)"}</span>
+                </div>
+
+                {user.tier === "t2" && user.email && (
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: "8px", alignItems: "center" }}>
+                    <b>Email Status:</b>
+                    <div style={{ display: "flex", alignItems: "center", gap: "6px" }}>
+                      <span
+                        style={{
+                          padding: "2px 7px",
+                          fontSize: "10px",
+                          fontWeight: "bold",
+                          color: "#ffffff",
+                          background: user.emailVerified ? "#15803d" : "#b45309",
+                          borderRadius: "2px",
+                        }}
+                      >
+                        {user.emailVerified ? "VERIFIED" : "UNVERIFIED"}
+                      </span>
+                      {!user.emailVerified && (
+                        <button
+                          type="button"
+                          disabled={busy}
+                          onClick={() => void sendVerification()}
+                          style={{
+                            padding: "2px 7px",
+                            fontSize: "10px",
+                            fontWeight: "bold",
+                            cursor: "pointer",
+                            border: "1px solid #4a0f1c",
+                            background: "#ffffff",
+                            color: "#4a0f1c",
+                          }}
+                        >
+                          Send Link
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                  <b>Role:</b>
+                  <span style={{ textTransform: "uppercase" }}>{user.role}</span>
+                </div>
+
                 {user.createdAt && (
                   <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
                     <b>Created:</b>
@@ -320,81 +282,33 @@ export default function AccountPage() {
                 </div>
               )}
 
-              {!user.mfaEnabled && !mfaSetup && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void startMfaSetup()}
-                  style={{
-                    height: "30px",
-                    border: "1px solid #4a0f1c",
-                    background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
-                    color: "#ffffff",
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                  }}
-                >
-                  Enable Two-Factor Auth (MFA)
-                </button>
-              )}
-
-              {mfaSetup && (
+              {user.tier === "t1" && (
                 <form
-                  onSubmit={enableMfa}
+                  onSubmit={handleUpgrade}
                   style={{
                     background: "#ffffff",
                     border: "1px solid #a87b86",
                     padding: "12px",
                     display: "grid",
-                    gap: "10px",
+                    gap: "8px",
                   }}
                 >
-                  <b>1. Add this key to your authenticator app:</b>
-                  <code style={{ background: "#f3f4f6", padding: "6px", wordBreak: "break-all", fontSize: "11px" }}>
-                    {mfaSetup.secret}
-                  </code>
-                  <div style={{ fontSize: "10px", color: "#555", wordBreak: "break-all" }}>
-                    URI: {mfaSetup.otpauthUri}
-                  </div>
-                  <b>2. Save these one-time recovery codes now:</b>
-                  <div
-                    style={{
-                      display: "grid",
-                      gridTemplateColumns: "1fr 1fr",
-                      gap: "4px",
-                      fontFamily: "monospace",
-                      fontSize: "11px",
-                      background: "#f3f4f6",
-                      padding: "6px",
-                    }}
-                  >
-                    {mfaSetup.recoveryCodes.map((c) => (
-                      <span key={c}>{c}</span>
-                    ))}
-                  </div>
-                  <label style={{ display: "grid", gap: "4px", fontWeight: "bold" }}>
-                    3. Confirm 6-digit code:
+                  <b>Upgrade to T2 (add &amp; verify your email)</b>
+                  <div style={{ display: "flex", gap: "6px" }}>
                     <input
-                      type="text"
+                      type="email"
                       required
-                      placeholder="123456"
-                      value={mfaCode}
-                      onChange={(e) => setMfaCode(e.target.value)}
-                      style={{
-                        height: "28px",
-                        padding: "0 6px",
-                        border: "1px solid #a87b86",
-                        fontFamily: "monospace",
-                      }}
+                      placeholder="you@example.com"
+                      value={upgradeEmail}
+                      onChange={(e) => setUpgradeEmail(e.target.value)}
+                      style={{ flex: 1, height: "28px", padding: "0 6px", border: "1px solid #a87b86" }}
                     />
-                  </label>
-                  <div style={{ display: "flex", gap: "8px" }}>
                     <button
                       type="submit"
                       disabled={busy}
                       style={{
-                        flex: 1,
                         height: "28px",
+                        padding: "0 12px",
                         background: "#6d1a2c",
                         color: "#ffffff",
                         border: "1px solid #4a0f1c",
@@ -402,56 +316,13 @@ export default function AccountPage() {
                         cursor: "pointer",
                       }}
                     >
-                      Verify &amp; Enable
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMfaSetup(null);
-                        setMfaCode("");
-                      }}
-                      style={{ height: "28px", padding: "0 10px", cursor: "pointer" }}
-                    >
-                      Cancel
+                      Upgrade
                     </button>
                   </div>
                 </form>
               )}
 
-              {user.mfaEnabled && (
-                <form
-                  onSubmit={disableMfa}
-                  style={{
-                    background: "#ffffff",
-                    border: "1px solid #a87b86",
-                    padding: "10px",
-                    display: "flex",
-                    gap: "6px",
-                    alignItems: "center",
-                  }}
-                >
-                  <input
-                    type="password"
-                    required
-                    placeholder="Current password to disable MFA"
-                    value={disablePassword}
-                    onChange={(e) => setDisablePassword(e.target.value)}
-                    style={{ flex: 1, height: "26px", padding: "0 6px", border: "1px solid #a87b86" }}
-                  />
-                  <button
-                    type="submit"
-                    disabled={busy}
-                    style={{ height: "26px", padding: "0 10px", cursor: "pointer", fontSize: "11px" }}
-                  >
-                    Disable MFA
-                  </button>
-                </form>
-              )}
-
-              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-                <span style={{ fontSize: "11px", color: "#555" }}>
-                  Recovery codes left: {user.recoveryCodesRemaining ?? 0}
-                </span>
+              <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button
                   type="button"
                   onClick={() => void signOut()}

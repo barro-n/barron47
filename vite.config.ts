@@ -11,11 +11,8 @@ import {
   handleAdminCreateUser,
   handleAdminDeleteUser,
   handleAdminListUsers,
-  handleMfaDisable,
-  handleMfaEnable,
-  handleMfaSetup,
-  handleMfaVerify,
   handleSendVerificationEmail,
+  handleUpgradeToT2,
   handleUserLogin,
   handleUserLogout,
   handleUserRegister,
@@ -507,17 +504,8 @@ function handleLocalContentRequest(
             case "/api/auth/register":
               sendAuth(handleUserRegister(reqHeaders, body));
               return;
-            case "/api/auth/mfa/verify":
-              sendAuth(handleMfaVerify(reqHeaders, body));
-              return;
-            case "/api/auth/mfa/setup":
-              sendAuth(handleMfaSetup(reqHeaders));
-              return;
-            case "/api/auth/mfa/enable":
-              sendAuth(handleMfaEnable(reqHeaders, body));
-              return;
-            case "/api/auth/mfa/disable":
-              sendAuth(handleMfaDisable(reqHeaders, body));
+            case "/api/auth/upgrade-t2":
+              void handleUpgradeToT2(reqHeaders, body).then(sendAuth);
               return;
             default:
               sendJson(res, 404, { error: "Not found." });
