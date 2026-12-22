@@ -27,7 +27,16 @@ import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getFlagUrl } from "@/app/lib/flags";
 import "./admin.css";
 
-type AdminTab = "upload" | "article" | "index" | "chat" | "leaderboard" | "users" | "preview";
+type AdminTab = "upload" | "article" | "index" | "chat" | "leaderboard" | "users" | "docs" | "preview";
+
+type ManagedDoc = {
+  slug: string;
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+  body: string;
+  updatedAt: string;
+};
 
 type ManagedUser = {
   id: string;
@@ -182,6 +191,16 @@ export default function AdminPage() {
   const [renamingUserId, setRenamingUserId] = useState<string | null>(null);
   const [renameDraft, setRenameDraft] = useState("");
   const [renameBusy, setRenameBusy] = useState(false);
+
+  // Docs editor state
+  const [managedDocs, setManagedDocs] = useState<ManagedDoc[]>([]);
+  const [activeDocSlug, setActiveDocSlug] = useState("privacy");
+  const [docEyebrow, setDocEyebrow] = useState("Whitepaper");
+  const [docTitle, setDocTitle] = useState("");
+  const [docSubtitle, setDocSubtitle] = useState("");
+  const [docBody, setDocBody] = useState("");
+  const [docLoading, setDocLoading] = useState(false);
+  const [docSaving, setDocSaving] = useState(false);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [storageMode, setStorageMode] = useState<"disk" | "local">("local");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -1092,6 +1111,33 @@ export default function AdminPage() {
             }}
           >
             Users
+          </button>
+          <button
+            type="button"
+            className={tab === "docs" ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              setTab("docs");
+              setDocLoading(true);
+              void fetch("/api/admin/docs", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as { docs?: ManagedDoc[] } | null;
+                  if (Array.isArray(data?.docs) && data.docs.length > 0) {
+                    setManagedDocs(data.docs);
+                    const picked =
+                      data.docs.find((d) => d.slug === activeDocSlug) ?? data.docs[0];
+                    setActiveDocSlug(picked.slug);
+                    setDocEyebrow(picked.eyebrow);
+                    setDocTitle(picked.title);
+                    setDocSubtitle(picked.subtitle);
+                    setDocBody(picked.body);
+                  }
+                })
+                .catch(() => {})
+                .finally(() => setDocLoading(false));
+            }}
+          >
+            Docs
           </button>
           <button
             type="button"
@@ -2509,6 +2555,127 @@ export default function AdminPage() {
               </div>
             );
           })()}
+
+          {tab === "docs" && (
+            <div className="admin-panel" style={{ display: "grid", gap: "12px" }}>
+              <div className="admin-panel-head">
+                <h2>Docs Editor</h2>
+                <span>/docs/{activeDocSlug}</span>
+              </div>
+
+              <div className="admin-subnav" role="tablist" aria-label="Documents">
+                {managedDocs.map((d) => (
+                  <button
+                    key={d.slug}
+                    type="button"
+                    role="tab"
+                    aria-selected={activeDocSlug === d.slug}
+                    className={activeDocSlug === d.slug ? "admin-subtab active" : "admin-subtab"}
+                    onClick={() => {
+                      setActiveDocSlug(d.slug);
+                      setDocEyebrow(d.eyebrow);
+                      setDocTitle(d.title);
+                      setDocSubtitle(d.subtitle);
+                      setDocBody(d.body);
+                    }}
+                  >
+                    {d.slug}
+                  </button>
+                ))}
+                <a
+                  href={`/docs/${encodeURIComponent(activeDocSlug)}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="admin-btn-ghost"
+                  style={{ marginLeft: "auto" }}
+                >
+                  Open Doc ↗
+                </a>
+              </div>
+
+              {docLoading ? (
+                <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading document…</p>
+              ) : (
+                <form
+                  style={{ display: "grid", gap: "10px" }}
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    setDocSaving(true);
+                    void fetch(`/api/admin/docs/${encodeURIComponent(activeDocSlug)}`, {
+                      method: "PUT",
+                      credentials: "same-origin",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({
+                        eyebrow: docEyebrow,
+                        title: docTitle,
+                        subtitle: docSubtitle,
+                        body: docBody,
+                      }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json().catch(() => ({}))) as {
+                          error?: string;
+                          docs?: ManagedDoc[];
+                        };
+                        if (!res.ok) throw new Error(data.error || "Could not save document.");
+                        if (Array.isArray(data.docs)) setManagedDocs(data.docs);
+                        setStatusMessage(`Saved /docs/${activeDocSlug}.`);
+                      })
+                      .catch((err) => {
+                        setStatusMessage(
+                          err instanceof Error ? err.message : "Could not save document.",
+                        );
+                      })
+                      .finally(() => setDocSaving(false));
+                  }}
+                >
+                  <div className="admin-form-grid">
+                    <label>
+                      <span>Eyebrow / Label</span>
+                      <input
+                        type="text"
+                        value={docEyebrow}
+                        onChange={(e) => setDocEyebrow(e.target.value)}
+                      />
+                    </label>
+                    <label>
+                      <span>Title</span>
+                      <input
+                        type="text"
+                        required
+                        value={docTitle}
+                        onChange={(e) => setDocTitle(e.target.value)}
+                      />
+                    </label>
+                    <label className="span-2">
+                      <span>Lead / Subtitle</span>
+                      <input
+                        type="text"
+                        value={docSubtitle}
+                        onChange={(e) => setDocSubtitle(e.target.value)}
+                      />
+                    </label>
+                    <label className="span-2">
+                      <span>Body (Markdown: ## heading, - bullet, **bold**, `code`, &gt; callout, --- divider)</span>
+                      <textarea
+                        required
+                        rows={20}
+                        value={docBody}
+                        onChange={(e) => setDocBody(e.target.value)}
+                        style={{ fontFamily: "ui-monospace, Menlo, Monaco, monospace", fontSize: "12px", lineHeight: 1.5 }}
+                      />
+                    </label>
+                  </div>
+
+                  <div className="admin-form-actions">
+                    <button type="submit" className="admin-btn-primary" disabled={docSaving}>
+                      {docSaving ? "Saving…" : "Save Document"}
+                    </button>
+                  </div>
+                </form>
+              )}
+            </div>
+          )}
 
           {tab === "preview" && (
             <div className="admin-panel" style={{ display: "grid", gap: "14px" }}>

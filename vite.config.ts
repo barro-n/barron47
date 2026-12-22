@@ -38,6 +38,7 @@ import {
   submitTypesiteScore,
   TYPESITE_LEADERBOARD_LIMIT,
 } from "./app/lib/typesite-leaderboard";
+import { getDocBySlug, loadDocs, saveDoc } from "./app/lib/docs-store";
 import {
   attachLeaderboardProfiles,
   clearTetrisLeaderboard,
@@ -1148,6 +1149,62 @@ function handleLocalContentRequest(
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
+  }
+
+  // 5g. Editable documentation pages (data/docs.json)
+  if (url.pathname === "/api/docs" && req.method === "GET") {
+    sendJson(res, 200, { docs: loadDocs() }, { "Cache-Control": "no-store" });
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/docs/") && req.method === "GET") {
+    const slug = decodeURIComponent(url.pathname.slice("/api/docs/".length));
+    const doc = getDocBySlug(slug);
+    if (!doc) {
+      sendJson(res, 404, { error: "Document not found." });
+      return;
+    }
+    sendJson(res, 200, { doc }, { "Cache-Control": "no-store" });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/docs" && req.method === "GET") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    sendJson(res, 200, { docs: loadDocs() }, { "Cache-Control": "no-store" });
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/admin/docs/") && req.method === "PUT") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    const slug = decodeURIComponent(url.pathname.slice("/api/admin/docs/".length));
+    void readRequestBody(req, 512 * 1024)
+      .then((buf) => {
+        const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+        const result = saveDoc({
+          slug,
+          eyebrow: body.eyebrow,
+          title: body.title,
+          subtitle: body.subtitle,
+          body: body.body,
+        });
+        if (!result.ok) {
+          sendJson(res, result.status, { error: result.error });
+          return;
+        }
+        sendJson(res, 200, { ok: true, doc: result.doc, docs: result.docs });
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+    return;
   }
 
   // 5. Admin shared content index (public GET, authenticated POST / DELETE)
