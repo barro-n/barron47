@@ -237,6 +237,9 @@ export default function CanvasApp() {
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
   const [bootProgress, setBootProgress] = useState(15);
   const [ready, setReady] = useState(false);
+  const [resizing, setResizing] = useState(false);
+  const readyRef = useRef(false);
+  const resizeTimerRef = useRef<number | null>(null);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState("");
   const [clearing, setClearing] = useState(false);
@@ -452,7 +455,10 @@ export default function CanvasApp() {
       } finally {
         if (active) {
           window.requestAnimationFrame(() => {
-            if (active) setReady(true);
+            if (active) {
+              readyRef.current = true;
+              setReady(true);
+            }
           });
         }
       }
@@ -463,7 +469,19 @@ export default function CanvasApp() {
     }, 0);
 
     const observer = new ResizeObserver(() => {
-      scheduleRender();
+      if (!readyRef.current) {
+        scheduleRender();
+        return;
+      }
+      setResizing(true);
+      if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
+      resizeTimerRef.current = window.setTimeout(() => {
+        resizeTimerRef.current = null;
+        renderViewport();
+        window.requestAnimationFrame(() => {
+          setResizing(false);
+        });
+      }, 160);
     });
     if (vp) observer.observe(vp);
 
@@ -476,6 +494,7 @@ export default function CanvasApp() {
     return () => {
       active = false;
       window.clearTimeout(initTimer);
+      if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
       window.clearInterval(pollId);
       observer.disconnect();
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
@@ -500,7 +519,7 @@ export default function CanvasApp() {
     };
   }, []);
 
-  const effectivePanMode = toolMode === "pan" || spaceHeld;
+  const effectivePanMode = !currentUser || toolMode === "pan" || spaceHeld;
 
   const clientToWorld = useCallback((clientX: number, clientY: number): CanvasPoint | null => {
     const vp = viewportRef.current;
@@ -565,7 +584,7 @@ export default function CanvasApp() {
       return;
     }
 
-    if (e.button !== 0) return;
+    if (e.button !== 0 || !currentUser) return;
     const pt = clientToWorld(e.clientX, e.clientY);
     if (!pt) return;
 
@@ -716,7 +735,7 @@ export default function CanvasApp() {
 
   return (
     <div className="canvas-app" style={{ position: "relative" }}>
-      {!ready && (
+      {(!ready || resizing) && (
         <div
           style={{
             position: "absolute",
@@ -727,7 +746,7 @@ export default function CanvasApp() {
             placeItems: "center",
           }}
         >
-          <AppLoadingBar name="Canvas" progress={bootProgress} />
+          <AppLoadingBar name="Canvas" progress={resizing ? undefined : bootProgress} />
         </div>
       )}
       <div className="canvas-toolbar" role="toolbar" aria-label="Canvas drawing tools">
@@ -735,7 +754,9 @@ export default function CanvasApp() {
           <span className="canvas-group-label">Mode</span>
           <button
             type="button"
-            className={`canvas-btn${toolMode === "draw" && !spaceHeld ? " active" : ""}`}
+            className={`canvas-btn${toolMode === "draw" && !spaceHeld && Boolean(currentUser) ? " active" : ""}`}
+            disabled={!currentUser}
+            title={!currentUser ? "Sign in to draw" : undefined}
             onClick={() => setToolMode("draw")}
           >
             Draw
@@ -886,6 +907,15 @@ export default function CanvasApp() {
 
       <div className="canvas-statusbar">
         <div className="canvas-status-group">
+          {!currentUser && (
+            <a
+              href="/login?next=/canvas"
+              className="canvas-btn"
+              style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+            >
+              Sign in to draw
+            </a>
+          )}
           <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
             <span className="canvas-live-dot" />
             <strong>LIVE</strong>

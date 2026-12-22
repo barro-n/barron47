@@ -28,6 +28,7 @@ export function AppLoadingBar({
             pct !== null
               ? {
                   animation: "none",
+                  left: 0,
                   transform: "none",
                   width: `${pct}%`,
                   transition: "width 180ms ease-out",

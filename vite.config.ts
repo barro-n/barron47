@@ -985,10 +985,12 @@ function handleLocalContentRequest(
         return;
       }
       const sessionRes = getAuthSession(reqHeaders);
-      const userObj =
-        sessionRes.status === 200 && sessionRes.body.authenticated
-          ? (sessionRes.body.user as { id?: string; username?: string } | undefined)
-          : undefined;
+      if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
+        req.resume();
+        sendJson(res, 401, { error: "Sign in with a T1 account to draw on the Canvas." });
+        return;
+      }
+      const userObj = sessionRes.body.user as { id?: string; username?: string } | undefined;
 
       void readRequestBody(req, 128 * 1024)
         .then((buf) => {
