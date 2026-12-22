@@ -1,8 +1,7 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- Renders local public/docslogos assets directly. */
+/* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages -- Uses local public/docslogos assets and full-page nav for Caddy docs subdomain rewrites. */
 
-import Link from "next/link";
 import { useEffect, useState } from "react";
 import type { DocRecord } from "@/app/lib/docs-store";
 import "./docs.css";
@@ -31,7 +30,7 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
     <div className="docsite-shell">
       <header className="docsite-header">
         <div className="docsite-header-inner">
-          <Link href="/docs" className="docsite-brand" aria-label="barron47 docs home">
+          <a href="/docs" className="docsite-brand" aria-label="barron47 docs home">
             <img
               src="/docslogos/barron47-wordmark-white.png"
               alt="barron47"
@@ -41,9 +40,9 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
               fetchPriority="high"
               className="docsite-wordmark"
             />
-          </Link>
+          </a>
           <nav className="docsite-nav" aria-label="Docs navigation">
-            <Link href="/docs/privacy">Privacy</Link>
+            <a href="/docs/privacy">Privacy</a>
             <a href="https://barron47.com">barron47.com ↗</a>
           </nav>
         </div>
@@ -73,10 +72,10 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
 
           <div className="docsite-grid">
             {(docs ?? []).map((doc) => (
-              <Link key={doc.slug} href={`/docs/${doc.slug}`} className="docsite-card">
+              <a key={doc.slug} href={`/docs/${doc.slug}`} className="docsite-card">
                 <strong>{doc.title}</strong>
                 <span>{doc.subtitle}</span>
-              </Link>
+              </a>
             ))}
           </div>
         </div>

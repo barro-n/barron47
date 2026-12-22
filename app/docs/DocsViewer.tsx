@@ -1,8 +1,7 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- Renders local public/docs-logo.png directly. */
+/* eslint-disable @next/next/no-img-element, @next/next/no-html-link-for-pages -- Uses local public/docslogos assets and full-page nav for Caddy docs subdomain rewrites. */
 
-import Link from "next/link";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DocRecord } from "@/app/lib/docs-store";
 import "./docs.css";
@@ -150,7 +149,7 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
     <div className="docsite-shell">
       <header className="docsite-header">
         <div className="docsite-header-inner">
-          <Link href="/docs" className="docsite-brand" aria-label="barron47 docs home">
+          <a href="/docs" className="docsite-brand" aria-label="barron47 docs home">
             <img
               src="/docslogos/barron47-wordmark-white.png"
               alt="barron47"
@@ -160,9 +159,9 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
               fetchPriority="high"
               className="docsite-wordmark"
             />
-          </Link>
+          </a>
           <nav className="docsite-nav" aria-label="Docs navigation">
-            <Link href="/docs">All Docs</Link>
+            <a href="/docs">All Docs</a>
             <a href="https://barron47.com/intercept">Intercept</a>
             <a href="https://barron47.com">barron47.com ↗</a>
           </nav>
@@ -234,7 +233,7 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
               <footer className="docsite-footer">
                 <span>barron47.com Documentation</span>
                 <span>
-                  <Link href="/docs">Docs Home</Link> · <a href="https://barron47.com">Return to site</a>
+                  <a href="/docs">Docs Home</a> · <a href="https://barron47.com">Return to site</a>
                 </span>
               </footer>
             </>
