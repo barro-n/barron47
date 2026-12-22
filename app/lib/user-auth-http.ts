@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
 import {
   extractClientIp,
   isHttpsRequest,
@@ -528,6 +530,85 @@ export function handleAdminCreateUser(body: {
   saveUsers(users);
 
   return { status: 201, body: { ok: true, user: sanitizeUser(user), users: users.map(sanitizeUser) } };
+}
+
+export function handleAdminRenameUser(
+  id: string,
+  body: { username?: unknown },
+): AuthHttpResult {
+  const rawUsername = typeof body.username === "string" ? body.username.trim() : "";
+  if (!isValidUsername(rawUsername)) {
+    return {
+      status: 400,
+      body: { error: "Username must be 3–24 characters (letters, numbers, ., _, -)." },
+    };
+  }
+  const nextUsername = normalizeUsername(rawUsername);
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === id);
+  if (idx < 0) {
+    return { status: 404, body: { error: "User not found." } };
+  }
+  const oldUsername = users[idx].username;
+  if (users.some((u, i) => i !== idx && (u.username || "").toLowerCase() === nextUsername)) {
+    return { status: 409, body: { error: "That username is already taken." } };
+  }
+
+  users[idx] = { ...users[idx], username: nextUsername };
+  saveUsers(users);
+
+  // Propagate rename to Tetris leaderboard and site chat (best-effort)
+  const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
+  try {
+    const lbFile = path.join(dataDir, "tetris-leaderboard.json");
+    const parsedLb = JSON.parse(readFileSync(lbFile, "utf8"));
+    if (Array.isArray(parsedLb)) {
+      let changed = false;
+      const updatedLb = parsedLb.map((entry: { userId?: string; username?: string }) => {
+        if (
+          entry &&
+          (entry.userId === id ||
+            (oldUsername && (entry.username || "").toLowerCase() === oldUsername.toLowerCase()))
+        ) {
+          changed = true;
+          return { ...entry, username: nextUsername };
+        }
+        return entry;
+      });
+      if (changed) {
+        writeFileSync(lbFile, JSON.stringify(updatedLb, null, 2) + "\n", "utf8");
+      }
+    }
+  } catch {
+    // Leaderboard file may not exist yet
+  }
+
+  if (oldUsername) {
+    try {
+      const chatFile = path.join(dataDir, "chat.json");
+      const parsedChat = JSON.parse(readFileSync(chatFile, "utf8"));
+      if (Array.isArray(parsedChat)) {
+        let changed = false;
+        const updatedChat = parsedChat.map((msg: { user?: string }) => {
+          if (msg && (msg.user || "").toLowerCase() === oldUsername.toLowerCase()) {
+            changed = true;
+            return { ...msg, user: nextUsername };
+          }
+          return msg;
+        });
+        if (changed) {
+          writeFileSync(chatFile, JSON.stringify(updatedChat, null, 2) + "\n", "utf8");
+        }
+      }
+    } catch {
+      // Chat file may not exist yet
+    }
+  }
+
+  return {
+    status: 200,
+    body: { ok: true, user: sanitizeUser(users[idx]), users: users.map(sanitizeUser) },
+  };
 }
 
 export function handleAdminDeleteUser(id: string): AuthHttpResult {

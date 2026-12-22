@@ -11,6 +11,7 @@ import {
   handleAdminCreateUser,
   handleAdminDeleteUser,
   handleAdminListUsers,
+  handleAdminRenameUser,
   handleAdminViewAs,
   handleSendVerificationEmail,
   handleUpdateProfile,
@@ -21,6 +22,8 @@ import {
   handleVerifyEmailToken,
 } from "./app/lib/user-auth-http";
 import { loadUsers } from "./app/lib/user-auth";
+import { censorProfanity } from "./app/lib/profanity";
+import { writeNonOverlappingChatBackup } from "./app/lib/chat-backup";
 import {
   attachLeaderboardProfiles,
   clearTetrisLeaderboard,
@@ -575,6 +578,17 @@ function handleLocalContentRequest(
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
+    if (url.pathname.startsWith("/api/admin/users/") && req.method === "PATCH") {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/users/".length));
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = handleAdminRenameUser(id, body);
+          sendJson(res, result.status, result.body);
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
     if (url.pathname.startsWith("/api/admin/users/") && req.method === "DELETE") {
       const id = decodeURIComponent(url.pathname.slice("/api/admin/users/".length));
       const result = handleAdminDeleteUser(id);
@@ -662,15 +676,18 @@ function handleLocalContentRequest(
           const backupDir = getWritableBackupDir();
           const messages = readChat();
           let backupFile: string | null = null;
+          let backedUpCount = 0;
+          let skippedDuplicates = 0;
 
           if (messages.length > 0) {
-            const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-            backupFile = `chat-backup-${stamp}.json`;
-            fs.writeFileSync(
-              path.join(backupDir, backupFile),
-              JSON.stringify(messages, null, 2) + "\n",
-              "utf8",
+            const result = writeNonOverlappingChatBackup(
+              backupDir,
+              messages as Array<{ id?: string; user?: string; text?: string; createdAt?: string }>,
+              "chat-backup-",
             );
+            backupFile = result.filename;
+            backedUpCount = result.backedUpCount;
+            skippedDuplicates = result.skippedDuplicates;
           }
 
           let clearedCount = 0;
@@ -686,6 +703,8 @@ function handleLocalContentRequest(
             action,
             count: remaining,
             clearedCount,
+            backedUpCount,
+            skippedDuplicates,
             backupFile,
             backupDir,
             backups: listBackups(backupDir),
@@ -747,12 +766,7 @@ function handleLocalContentRequest(
       if (expired.length > 0) {
         try {
           const backupDir = getWritableBackupDir();
-          const stamp = new Date().toISOString().replace(/[:.]/g, "-");
-          fs.writeFileSync(
-            path.join(backupDir, `chat-backup-auto-${stamp}.json`),
-            JSON.stringify(expired, null, 2) + "\n",
-            "utf8",
-          );
+          writeNonOverlappingChatBackup(backupDir, expired, "chat-backup-auto-");
         } catch {
           // keep expired messages rather than losing data if backup fails
           return messages;
@@ -780,6 +794,7 @@ function handleLocalContentRequest(
         const prof = m.user ? map.get(m.user.toLowerCase()) : undefined;
         return {
           ...m,
+          text: typeof m.text === "string" ? censorProfanity(m.text) : m.text,
           color: prof?.color || null,
           avatarUrl: prof?.avatarUrl || null,
           flag: prof?.flag || null,
@@ -817,7 +832,7 @@ function handleLocalContentRequest(
       void readRequestBody(req)
         .then((buf) => {
           const body = JSON.parse(buf.toString("utf8")) as { text?: unknown };
-          const text = (typeof body.text === "string" ? body.text.trim() : "").slice(0, 400);
+          const text = censorProfanity((typeof body.text === "string" ? body.text.trim() : "").slice(0, 400));
           if (!text) {
             sendJson(res, 400, { error: "Message cannot be empty." });
             return;

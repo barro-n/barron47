@@ -164,6 +164,9 @@ export default function AdminPage() {
   const [userFilter, setUserFilter] = useState<"all" | "t1" | "t2" | "admin">("all");
   const [usersLoading, setUsersLoading] = useState(false);
   const [userConfirmDeleteId, setUserConfirmDeleteId] = useState<string | null>(null);
+  const [renamingUserId, setRenamingUserId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState("");
+  const [renameBusy, setRenameBusy] = useState(false);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [storageMode, setStorageMode] = useState<"disk" | "local">("local");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -2195,8 +2198,65 @@ export default function AdminPage() {
                             </div>
                           </div>
 
-                          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
-                            {userConfirmDeleteId === u.id ? (
+                          <div style={{ display: "flex", gap: "6px", flexShrink: 0, alignItems: "center", flexWrap: "wrap" }}>
+                            {renamingUserId === u.id ? (
+                              <>
+                                <input
+                                  type="text"
+                                  value={renameDraft}
+                                  minLength={3}
+                                  maxLength={24}
+                                  placeholder="new_username"
+                                  onChange={(e) => setRenameDraft(e.target.value)}
+                                  style={{ width: "130px", padding: "4px 6px", fontSize: "12px" }}
+                                />
+                                <button
+                                  type="button"
+                                  className="admin-btn-primary"
+                                  disabled={renameBusy}
+                                  onClick={() => {
+                                    setRenameBusy(true);
+                                    void fetch(`/api/admin/users/${encodeURIComponent(u.id)}`, {
+                                      method: "PATCH",
+                                      credentials: "same-origin",
+                                      headers: { "Content-Type": "application/json" },
+                                      body: JSON.stringify({ username: renameDraft }),
+                                    })
+                                      .then(async (res) => {
+                                        const data = (await res.json().catch(() => ({}))) as {
+                                          error?: string;
+                                          users?: ManagedUser[];
+                                          user?: ManagedUser;
+                                        };
+                                        if (!res.ok) throw new Error(data.error || "Rename failed.");
+                                        if (Array.isArray(data.users)) setManagedUsers(data.users);
+                                        setRenamingUserId(null);
+                                        setRenameDraft("");
+                                        setStatusMessage(
+                                          `Renamed ${u.username} → ${data.user?.username ?? renameDraft}.`,
+                                        );
+                                      })
+                                      .catch((err) => {
+                                        setStatusMessage(err instanceof Error ? err.message : "Rename failed.");
+                                      })
+                                      .finally(() => setRenameBusy(false));
+                                  }}
+                                >
+                                  {renameBusy ? "Saving…" : "Save"}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  disabled={renameBusy}
+                                  onClick={() => {
+                                    setRenamingUserId(null);
+                                    setRenameDraft("");
+                                  }}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : userConfirmDeleteId === u.id ? (
                               <>
                                 <button
                                   type="button"
@@ -2232,19 +2292,32 @@ export default function AdminPage() {
                                 </button>
                               </>
                             ) : (
-                              <button
-                                type="button"
-                                className="admin-btn-ghost"
-                                disabled={u.role === "admin" && u.username === signedInUser}
-                                title={
-                                  u.role === "admin" && u.username === signedInUser
-                                    ? "You cannot delete your own active admin account"
-                                    : undefined
-                                }
-                                onClick={() => setUserConfirmDeleteId(u.id)}
-                              >
-                                Delete
-                              </button>
+                              <>
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  onClick={() => {
+                                    setUserConfirmDeleteId(null);
+                                    setRenamingUserId(u.id);
+                                    setRenameDraft(u.username);
+                                  }}
+                                >
+                                  Rename
+                                </button>
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  disabled={u.role === "admin" && u.username === signedInUser}
+                                  title={
+                                    u.role === "admin" && u.username === signedInUser
+                                      ? "You cannot delete your own active admin account"
+                                      : undefined
+                                  }
+                                  onClick={() => setUserConfirmDeleteId(u.id)}
+                                >
+                                  Delete
+                                </button>
+                              </>
                             )}
                           </div>
                         </article>

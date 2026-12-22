@@ -34,6 +34,19 @@ function sortLeaderboard(entries: TetrisScoreRecord[]): TetrisScoreRecord[] {
   });
 }
 
+function dedupeBestPerUser(entries: TetrisScoreRecord[]): TetrisScoreRecord[] {
+  const sorted = sortLeaderboard(entries);
+  const seen = new Set<string>();
+  const best: TetrisScoreRecord[] = [];
+  for (const entry of sorted) {
+    const key = entry.userId ? `id:${entry.userId}` : `u:${entry.username.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    best.push(entry);
+  }
+  return best;
+}
+
 export function loadTetrisLeaderboard(): TetrisScoreRecord[] {
   try {
     const raw = readFileSync(getTetrisLeaderboardFilePath(), "utf8");
@@ -49,14 +62,14 @@ export function loadTetrisLeaderboard(): TetrisScoreRecord[] {
         Number.isFinite(item.score) &&
         item.score > 0,
     );
-    return sortLeaderboard(valid).slice(0, TETRIS_LEADERBOARD_LIMIT);
+    return dedupeBestPerUser(valid).slice(0, TETRIS_LEADERBOARD_LIMIT);
   } catch {
     return [];
   }
 }
 
 export function saveTetrisLeaderboard(entries: TetrisScoreRecord[]): TetrisScoreRecord[] {
-  const sorted = sortLeaderboard(entries).slice(0, TETRIS_LEADERBOARD_LIMIT);
+  const sorted = dedupeBestPerUser(entries).slice(0, TETRIS_LEADERBOARD_LIMIT);
   const filePath = getTetrisLeaderboardFilePath();
   mkdirSync(path.dirname(filePath), { recursive: true });
   writeFileSync(filePath, JSON.stringify(sorted, null, 2) + "\n", "utf8");

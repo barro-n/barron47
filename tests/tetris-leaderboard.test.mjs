@@ -98,6 +98,37 @@ test("tetris leaderboard persists scores, sorts descending, and caps at 100", ()
       assert.equal(high.entries[0].rank, 1);
       assert.equal(high.entries[99].score, 700);
     }
+
+    // Duplicate user with lower score does NOT add a second entry or replace their best
+    const dupLow = submitTetrisScore({
+      userId: "uhigh",
+      username: "champ",
+      score: 50000,
+      lines: 40,
+      level: 8,
+    });
+    assert.equal(dupLow.ok, true);
+    if (dupLow.ok) {
+      assert.equal(dupLow.entries.filter((e) => e.userId === "uhigh").length, 1);
+      assert.equal(dupLow.entries[0].score, 99999);
+      assert.equal(dupLow.madeLeaderboard, false);
+    }
+
+    // Duplicate user with higher score replaces their previous best entry
+    const dupHigh = submitTetrisScore({
+      userId: "uhigh",
+      username: "champ",
+      score: 150000,
+      lines: 120,
+      level: 15,
+    });
+    assert.equal(dupHigh.ok, true);
+    if (dupHigh.ok) {
+      assert.equal(dupHigh.entries.filter((e) => e.userId === "uhigh").length, 1);
+      assert.equal(dupHigh.entries[0].score, 150000);
+      assert.equal(dupHigh.rank, 1);
+      assert.equal(dupHigh.madeLeaderboard, true);
+    }
   } finally {
     if (prevDataDir === undefined) delete process.env.DATA_DIR;
     else process.env.DATA_DIR = prevDataDir;

@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { extractClientIp, isSameOriginRequest, parseCookieValue } from "@/app/lib/admin-auth";
 import { normalizeWebRequestHeaders } from "@/app/lib/admin-http";
 import { USER_SESSION_COOKIE, verifyUserSessionToken } from "@/app/lib/user-auth";
+import { censorProfanity } from "@/app/lib/profanity";
 
 export type ChatMessage = {
   id: string;
@@ -51,7 +52,9 @@ function checkRateLimit(ip: string): boolean {
 }
 
 export async function GET() {
-  const messages = readMessages().slice(-100);
+  const messages = readMessages()
+    .slice(-100)
+    .map((m) => ({ ...m, text: censorProfanity(m.text) }));
   return NextResponse.json({ messages });
 }
 
@@ -78,7 +81,7 @@ export async function POST(request: Request) {
 
   const rawUser = typeof body.user === "string" ? body.user.trim() : "";
   const user = (session?.username || rawUser || "guest").slice(0, 20);
-  const text = typeof body.text === "string" ? body.text.trim().slice(0, 400) : "";
+  const text = censorProfanity(typeof body.text === "string" ? body.text.trim().slice(0, 400) : "");
 
   if (!text) {
     return NextResponse.json({ error: "Message cannot be empty." }, { status: 400 });
