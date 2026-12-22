@@ -234,14 +234,14 @@
 .tci-scroll {
   min-height: 0;
   overflow-y: auto;
-  padding: 18px 22px 32px;
+  padding: 26px 24px 44px;
   scrollbar-width: thin;
 }
 
 /* Broadsheet Front Page Grid */
 .tci-broadsheet {
   display: grid;
-  gap: 24px;
+  gap: 28px;
   grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
   margin: 0 auto;
   max-width: 1040px;
@@ -250,16 +250,16 @@
 .tci-main-col {
   display: grid;
   align-content: start;
-  gap: 18px;
+  gap: 26px;
 }
 
 .tci-lead-story {
   border-bottom: 1px solid var(--tci-ink);
   cursor: pointer;
   display: grid;
-  gap: 18px;
+  gap: 20px;
   grid-template-columns: minmax(0, 1fr) auto;
-  padding-bottom: 20px;
+  padding-bottom: 28px;
 }
 
 .tci-lead-story:hover h2,
@@ -271,7 +271,7 @@
 .tci-lead-copy {
   display: grid;
   align-content: start;
-  gap: 8px;
+  gap: 12px;
 }
 
 .tci-lead-copy h2 {
@@ -328,8 +328,8 @@
   border-bottom: 1px solid var(--tci-rule);
   cursor: pointer;
   display: grid;
-  gap: 6px;
-  padding-bottom: 16px;
+  gap: 10px;
+  padding-bottom: 24px;
 }
 
 .tci-story-row h3,
@@ -348,8 +348,8 @@
   border-left: 1px solid var(--tci-rule);
   display: grid;
   align-content: start;
-  gap: 16px;
-  padding-left: 22px;
+  gap: 22px;
+  padding-left: 24px;
 }
 
 .tci-side-heading {
@@ -359,7 +359,7 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.08em;
-  padding-bottom: 6px;
+  padding-bottom: 8px;
   text-transform: uppercase;
 }
 
@@ -367,8 +367,8 @@
   border-bottom: 1px solid var(--tci-rule);
   cursor: pointer;
   display: grid;
-  gap: 5px;
-  padding-bottom: 14px;
+  gap: 8px;
+  padding-bottom: 22px;
 }
 
 .tci-side-card:last-child {

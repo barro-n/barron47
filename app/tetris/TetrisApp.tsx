@@ -205,7 +205,13 @@ type AuthUser = {
   flag?: string | null;
 };
 
-export default function TetrisApp({ startPaused = false }: { startPaused?: boolean } = {}) {
+export default function TetrisApp({
+  startPaused = false,
+  openLeaderboardSignal = 0,
+}: {
+  startPaused?: boolean;
+  openLeaderboardSignal?: number;
+} = {}) {
   const rootRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
 
@@ -378,6 +384,17 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     }
     void loadLeaderboard();
   }, [loadLeaderboard]);
+
+  const lastLeaderboardSignalRef = useRef(0);
+  useEffect(() => {
+    if (openLeaderboardSignal > 0 && openLeaderboardSignal !== lastLeaderboardSignalRef.current) {
+      lastLeaderboardSignalRef.current = openLeaderboardSignal;
+      const t = window.setTimeout(() => {
+        openLeaderboard();
+      }, 0);
+      return () => window.clearTimeout(t);
+    }
+  }, [openLeaderboardSignal, openLeaderboard]);
 
   const closeLeaderboard = useCallback(() => {
     showLeaderboardRef.current = false;
@@ -1151,16 +1168,6 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                             width={15}
                             height={10}
                             className="tetris-lb-flag"
-                          />
-                        )}
-                        {entry.avatarUrl && (
-                          /* eslint-disable-next-line @next/next/no-img-element */
-                          <img
-                            src={entry.avatarUrl}
-                            alt=""
-                            width={13}
-                            height={13}
-                            className="tetris-lb-avatar"
                           />
                         )}
                         <span

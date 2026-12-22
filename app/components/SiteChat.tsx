@@ -114,8 +114,8 @@ export function SiteChat() {
     const r = resizeRef.current;
     if (!r) return;
     // Anchored bottom-right: dragging left/up increases width/height
-    const nextW = Math.max(220, Math.min(window.innerWidth - 32, r.origW + (r.startX - e.clientX)));
-    const nextH = Math.max(140, Math.min(window.innerHeight - 100, r.origH + (r.startY - e.clientY)));
+    const nextW = Math.max(280, Math.min(window.innerWidth - 32, r.origW + (r.startX - e.clientX)));
+    const nextH = Math.max(160, Math.min(window.innerHeight - 100, r.origH + (r.startY - e.clientY)));
     setSize({ w: Math.round(nextW), h: Math.round(nextH) });
   }
 
@@ -199,44 +199,22 @@ export function SiteChat() {
               const flagUrl = getFlagUrl(m.flag);
               return (
                 <div key={m.id} className="win-chat-msg">
-                  <span className="win-chat-time">[{formatTime(m.createdAt)}]</span>{" "}
-                  {flagUrl && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={flagUrl}
-                      alt=""
-                      title={m.flag ? m.flag.toUpperCase() : undefined}
-                      width={15}
-                      height={10}
-                      style={{
-                        width: 15,
-                        height: 10,
-                        imageRendering: "pixelated",
-                        verticalAlign: "middle",
-                        marginRight: 3,
-                        border: "1px solid rgba(0,0,0,0.22)",
-                      }}
-                    />
-                  )}
-                  {m.avatarUrl && (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={m.avatarUrl}
-                      alt=""
-                      width={14}
-                      height={14}
-                      style={{
-                        width: 14,
-                        height: 14,
-                        borderRadius: "50%",
-                        objectFit: "cover",
-                        verticalAlign: "text-bottom",
-                        marginRight: 3,
-                        border: "1px solid rgba(0,0,0,0.2)",
-                      }}
-                    />
-                  )}
-                  <b style={m.color ? { color: m.color } : undefined}>&lt;{m.user}&gt;</b> {m.text}
+                  <span className="win-chat-meta">
+                    <span className="win-chat-time">[{formatTime(m.createdAt)}]</span>
+                    {flagUrl && (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={flagUrl}
+                        alt=""
+                        title={m.flag ? m.flag.toUpperCase() : undefined}
+                        width={15}
+                        height={10}
+                        className="win-chat-flag"
+                      />
+                    )}
+                    <b style={m.color ? { color: m.color } : undefined}>&lt;{m.user}&gt;</b>
+                  </span>
+                  <span className="win-chat-text">{m.text}</span>
                 </div>
               );
             })}

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
+import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, type AppId } from "@/app/workspace/apps";
 
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
@@ -63,12 +64,14 @@ function AppBody({
   active,
   visible,
   initialLink,
+  openLeaderboardSignal,
   onRoute,
 }: {
   id: AppId;
   active: boolean;
   visible: boolean;
   initialLink?: DeepLinkState & { key: number };
+  openLeaderboardSignal?: number;
   onRoute: (state: DeepLinkState) => void;
 }) {
   switch (id) {
@@ -101,7 +104,7 @@ function AppBody({
         />
       );
     case "tetris":
-      return <TetrisApp startPaused />;
+      return <TetrisApp startPaused openLeaderboardSignal={openLeaderboardSignal} />;
   }
 }
 
@@ -111,7 +114,14 @@ export function PortalWorkspace() {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
-  const [sessionUser, setSessionUser] = useState<{ email?: string; role?: "admin" | "user" } | null>(null);
+  const [openLeaderboardSignal, setOpenLeaderboardSignal] = useState(0);
+  const [sessionUser, setSessionUser] = useState<{
+    username?: string;
+    email?: string;
+    role?: "admin" | "user";
+    flag?: string | null;
+    color?: string | null;
+  } | null>(null);
   const dragRef = useRef<{
     id: AppId;
     mode: "move" | "resize";
@@ -197,7 +207,16 @@ export function PortalWorkspace() {
     fetch("/api/auth/session", { cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((raw) => {
-        const data = raw as { authenticated?: boolean; user?: { email?: string; role?: "admin" | "user" } } | null;
+        const data = raw as {
+          authenticated?: boolean;
+          user?: {
+            username?: string;
+            email?: string;
+            role?: "admin" | "user";
+            flag?: string | null;
+            color?: string | null;
+          };
+        } | null;
         if (data?.authenticated && data.user) setSessionUser(data.user);
       })
       .catch(() => {});
@@ -289,9 +308,33 @@ export function PortalWorkspace() {
           />
         </div>
         <div className="portal-header-links">
+          <button
+            type="button"
+            onClick={() => {
+              openApp("tetris");
+              setOpenLeaderboardSignal((n) => n + 1);
+            }}
+          >
+            LEADERBOARD
+          </button>
+          <span>|</span>
           {sessionUser ? (
             <>
-              <Link href="/account">ACCOUNT</Link>
+              <Link href="/account">
+                {getFlagUrl(sessionUser.flag) && (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={getFlagUrl(sessionUser.flag)!}
+                    alt=""
+                    width={15}
+                    height={10}
+                    className="portal-header-flag"
+                  />
+                )}
+                <span style={sessionUser.color ? { color: sessionUser.color } : undefined}>
+                  {sessionUser.username || "ACCOUNT"}
+                </span>
+              </Link>
               {sessionUser.role === "admin" && (
                 <>
                   <span>|</span>
@@ -435,6 +478,7 @@ export function PortalWorkspace() {
                   active={isFocused}
                   visible={!win.minimized}
                   initialLink={initialLinks[win.id]}
+                  openLeaderboardSignal={win.id === "tetris" ? openLeaderboardSignal : undefined}
                   onRoute={handleRoute}
                 />
               </Suspense>

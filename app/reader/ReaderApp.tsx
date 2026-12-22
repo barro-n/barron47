@@ -15,7 +15,7 @@ import { formatFileSize } from "@/app/shelf/catalog";
 import { buildDeepLinkUrl } from "@/app/deep-link";
 import "./reader.css";
 
-type ReaderFilter = "all" | "article" | "pdf" | "document";
+type ReaderFilter = "article" | "pdf" | "document";
 
 export type ReaderDeepLink = {
   item?: string;
@@ -35,7 +35,7 @@ export default function ReaderApp({
 } = {}) {
   const [items, setItems] = useState<ContentItem[]>(() => [...STARTER_READER_ITEMS]);
   const [openArticleId, setOpenArticleId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ReaderFilter>("all");
+  const [filter, setFilter] = useState<ReaderFilter>("article");
   const [query, setQuery] = useState("");
   const [fontSize, setFontSize] = useState(17);
   const [loading, setLoading] = useState(false);
@@ -97,7 +97,7 @@ export default function ReaderApp({
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
-      if (filter !== "all" && item.kind !== filter) return false;
+      if (item.kind !== filter) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -245,9 +245,8 @@ export default function ReaderApp({
           <div className="tci-section-links">
             {(
               [
-                ["all", "Front Page"],
-                ["article", "Web Articles"],
-                ["pdf", "White Papers & PDFs"],
+                ["article", "Front Page"],
+                ["pdf", "White Papers"],
                 ["document", "Documents"],
               ] as const
             ).map(([id, label]) => (
@@ -457,7 +456,7 @@ export default function ReaderApp({
               type="button"
               className="tci-util-btn"
               onClick={() => {
-                setFilter("all");
+                setFilter("article");
                 setQuery("");
               }}
             >
@@ -539,14 +538,26 @@ export default function ReaderApp({
             </div>
 
             <aside className="tci-side-col" aria-label="Additional selections">
-              <div className="tci-side-heading">Selected Papers</div>
+              <div className="tci-side-heading">
+                {filter === "pdf"
+                  ? "White Papers"
+                  : filter === "document"
+                    ? "Documents"
+                    : "More Articles"}
+              </div>
               {sideColumnStories.length === 0 ? (
                 <p className="tci-side-empty">
-                  Import additional web articles or PDF white papers from{" "}
+                  Import additional{" "}
+                  {filter === "pdf"
+                    ? "white papers"
+                    : filter === "document"
+                      ? "documents"
+                      : "web articles"}{" "}
+                  from{" "}
                   <a href="/admin" target="_blank" rel="noopener noreferrer">
                     /admin
                   </a>{" "}
-                  to fill out this edition.
+                  to fill out this section.
                 </p>
               ) : (
                 sideColumnStories.map((story) => (

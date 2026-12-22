@@ -85,8 +85,11 @@
   flex-wrap: wrap;
 }
 
-.portal-header-links a {
+.portal-header-links a,
+.portal-header-links button {
   color: #000000;
+  font-family: inherit;
+  font-size: 11px;
   font-weight: bold;
   text-decoration: none;
   background: linear-gradient(180deg, #f4f1ea 0%, #d4d0c8 100%);
@@ -95,12 +98,27 @@
   border-right: 1px solid #404040;
   border-bottom: 1px solid #404040;
   padding: 2px 8px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
 }
 
-.portal-header-links a:hover {
+.portal-header-links a:hover,
+.portal-header-links button:hover {
   background: #6d1a2c;
   color: #ffffff;
   border-color: #a23049;
+}
+
+.portal-header-flag {
+  display: inline-block;
+  width: 15px;
+  height: 10px;
+  image-rendering: pixelated;
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  flex-shrink: 0;
 }
 
 .portal-marquee {
@@ -466,16 +484,46 @@
 }
 
 .win-chat-msg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: 4px;
+  row-gap: 1px;
+  min-width: 0;
+}
+
+.win-chat-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.win-chat-flag {
+  display: inline-block;
+  width: 15px;
+  height: 10px;
+  image-rendering: pixelated;
+  border: 1px solid rgba(0, 0, 0, 0.22);
+  flex-shrink: 0;
+}
+
+.win-chat-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
 .win-chat-msg b {
   color: #6d1a2c;
+  white-space: nowrap;
 }
 
 .win-chat-time {
   color: #777777;
   font-size: 10px;
+  white-space: nowrap;
 }
 
 .win-chat-form {
