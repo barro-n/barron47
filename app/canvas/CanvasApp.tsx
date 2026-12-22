@@ -236,7 +236,6 @@ export default function CanvasApp() {
   const [canUndo, setCanUndo] = useState(false);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
   const [bootProgress, setBootProgress] = useState(15);
-  const [bootStatus, setBootStatus] = useState("Connecting to canvas…");
   const [ready, setReady] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState("");
@@ -430,7 +429,6 @@ export default function CanvasApp() {
     const boot = async () => {
       try {
         setBootProgress(25);
-        setBootStatus("Checking session…");
         const sessionTask = fetch("/api/auth/session", { cache: "no-store" })
           .then((r) => (r.ok ? r.json() : null))
           .then((raw) => {
@@ -441,19 +439,16 @@ export default function CanvasApp() {
           .catch(() => {});
 
         setBootProgress(50);
-        setBootStatus("Downloading strokes…");
         await fetchDelta(true);
         if (!active) return;
 
         setBootProgress(82);
-        setBootStatus("Rendering canvas…");
         await sessionTask;
         if (!active) return;
 
         centerView();
         renderViewport();
         setBootProgress(100);
-        setBootStatus("Ready");
       } finally {
         if (active) {
           window.requestAnimationFrame(() => {
@@ -732,7 +727,7 @@ export default function CanvasApp() {
             placeItems: "center",
           }}
         >
-          <AppLoadingBar name="Canvas" status={bootStatus} progress={bootProgress} />
+          <AppLoadingBar name="Canvas" progress={bootProgress} />
         </div>
       )}
       <div className="canvas-toolbar" role="toolbar" aria-label="Canvas drawing tools">

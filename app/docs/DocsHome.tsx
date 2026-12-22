@@ -59,7 +59,7 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
           />
 
           <p className="docsite-lead">
-            Plain-English notes, architecture writeups, and transparency papers on how{" "}
+            Documentation detailing how{" "}
             <strong>barron47.com</strong> is built and run.
           </p>
 

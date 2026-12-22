@@ -2,11 +2,9 @@
 
 export function AppLoadingBar({
   name,
-  status = "Loading assets…",
   progress,
 }: {
   name: string;
-  status?: string;
   progress?: number;
 }) {
   const pct =
@@ -37,17 +35,6 @@ export function AppLoadingBar({
               : undefined
           }
         />
-      </div>
-      <div
-        style={{
-          fontFamily: "var(--font-mono-ui, monospace)",
-          fontSize: "10px",
-          letterSpacing: "0.06em",
-          opacity: 0.72,
-          textTransform: "uppercase",
-        }}
-      >
-        {status}
       </div>
     </div>
   );

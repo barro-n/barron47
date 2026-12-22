@@ -1021,7 +1021,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
             placeItems: "center",
           }}
         >
-          <AppLoadingBar name="Tetris" status="Loading leaderboard & account…" progress={tetrisBootProgress} />
+          <AppLoadingBar name="Tetris" progress={tetrisBootProgress} />
         </div>
       )}
       <div className="tetris-layout">

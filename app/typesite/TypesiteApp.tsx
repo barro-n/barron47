@@ -599,11 +599,7 @@ export default function TypesiteApp() {
           </div>
         ) : !authChecked ? (
           <div className="ts-gate">
-            <AppLoadingBar
-              name="TypeSite"
-              status="Loading leaderboard & account…"
-              progress={bootProgress}
-            />
+            <AppLoadingBar name="TypeSite" progress={bootProgress} />
           </div>
         ) : !currentUser ? (
           <div className="ts-gate">
