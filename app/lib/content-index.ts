@@ -280,6 +280,17 @@ export const STARTER_READER_ITEMS: readonly ContentItem[] = [
     sizeBytes: 184_292,
   },
   {
+    id: "whitepaper-privacy-2026",
+    title: "How barron47.com Handles Your Information",
+    kind: "pdf",
+    targetApp: "reader",
+    createdAt: "2026-12-22T16:00:00.000Z",
+    tags: ["whitepaper", "privacy", "security"],
+    summary:
+      "A plain-English walkthrough of how accounts, passwords, sessions, self-hosted storage, chat logs, and leaderboards are handled on barron47.com.",
+    sourceUrl: "https://docs.barron47.com/privacy",
+  },
+  {
     id: "whitepaper-attention-2017",
     title: "Attention Is All You Need",
     kind: "pdf",

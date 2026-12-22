@@ -191,3 +191,18 @@ export function submitTypesiteScore(input: {
     entries: enriched,
   };
 }
+
+export function deleteTypesiteScore(id: string): { ok: boolean; entries: TypesiteLeaderboardEntry[] } {
+  const current = loadTypesiteLeaderboard();
+  const filtered = current.filter((item) => item.id !== id);
+  if (filtered.length === current.length) {
+    return { ok: false, entries: attachTypesiteProfiles(current) };
+  }
+  const saved = saveTypesiteLeaderboard(filtered);
+  return { ok: true, entries: attachTypesiteProfiles(saved) };
+}
+
+export function clearTypesiteLeaderboard(): TypesiteLeaderboardEntry[] {
+  const saved = saveTypesiteLeaderboard([]);
+  return attachTypesiteProfiles(saved);
+}

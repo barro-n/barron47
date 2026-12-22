@@ -32,6 +32,8 @@ import {
 } from "./app/lib/canvas-store";
 import {
   attachTypesiteProfiles,
+  clearTypesiteLeaderboard,
+  deleteTypesiteScore,
   loadTypesiteLeaderboard,
   submitTypesiteScore,
   TYPESITE_LEADERBOARD_LIMIT,
@@ -1041,6 +1043,47 @@ function handleLocalContentRequest(
         return;
       }
       sendJson(res, 200, { ok: true, deleted: id });
+      return;
+    }
+  }
+
+  // 5f-admin. Admin TypeSite leaderboard management — requires signed-in admin role
+  if (
+    url.pathname === "/api/admin/typesite-leaderboard" ||
+    url.pathname.startsWith("/api/admin/typesite-leaderboard/")
+  ) {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+
+    if (url.pathname === "/api/admin/typesite-leaderboard" && req.method === "GET") {
+      const entries = attachTypesiteProfiles(loadTypesiteLeaderboard());
+      sendJson(
+        res,
+        200,
+        { entries, limit: TYPESITE_LEADERBOARD_LIMIT },
+        { "Cache-Control": "no-store" },
+      );
+      return;
+    }
+
+    if (url.pathname === "/api/admin/typesite-leaderboard" && req.method === "DELETE") {
+      const entries = clearTypesiteLeaderboard();
+      sendJson(res, 200, { ok: true, entries, limit: TYPESITE_LEADERBOARD_LIMIT });
+      return;
+    }
+
+    if (url.pathname.startsWith("/api/admin/typesite-leaderboard/") && req.method === "DELETE") {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/typesite-leaderboard/".length));
+      const result = deleteTypesiteScore(id);
+      if (!result.ok) {
+        sendJson(res, 404, { error: "Leaderboard entry not found." });
+        return;
+      }
+      sendJson(res, 200, { ok: true, entries: result.entries, limit: TYPESITE_LEADERBOARD_LIMIT });
       return;
     }
   }

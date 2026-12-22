@@ -56,6 +56,21 @@ type ManagedLeaderboardEntry = {
   flag: string | null;
 };
 
+type ManagedTypesiteEntry = {
+  id: string;
+  userId: string;
+  username: string;
+  wpm: number;
+  rawWpm: number;
+  accuracy: number;
+  elapsedSec: number;
+  createdAt: string;
+  rank: number;
+  avatarUrl: string | null;
+  color: string | null;
+  flag: string | null;
+};
+
 type PreviewSessionUser = {
   id: string;
   tier: "t1" | "t2";
@@ -150,7 +165,9 @@ export default function AdminPage() {
   const [previewBusy, setPreviewBusy] = useState<boolean>(false);
 
   // Leaderboard management state
+  const [lbApp, setLbApp] = useState<"tetris" | "typesite">("tetris");
   const [lbEntries, setLbEntries] = useState<ManagedLeaderboardEntry[]>([]);
+  const [tsEntries, setTsEntries] = useState<ManagedTypesiteEntry[]>([]);
   const [lbQuery, setLbQuery] = useState("");
   const [lbLoading, setLbLoading] = useState(false);
   const [lbConfirmDeleteId, setLbConfirmDeleteId] = useState<string | null>(null);
@@ -1836,9 +1853,57 @@ export default function AdminPage() {
 
           {tab === "leaderboard" && (
             <div className="admin-panel" style={{ display: "grid", gap: "12px" }}>
+              <div className="admin-subnav" role="tablist" aria-label="Leaderboard games">
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lbApp === "tetris"}
+                  className={lbApp === "tetris" ? "admin-subtab active" : "admin-subtab"}
+                  onClick={() => {
+                    setLbApp("tetris");
+                    setLbConfirmDeleteId(null);
+                    setLbConfirmClearAll(false);
+                    setLbLoading(true);
+                    void fetch("/api/admin/leaderboard", { credentials: "same-origin", cache: "no-store" })
+                      .then((res) => (res.ok ? res.json() : null))
+                      .then((raw) => {
+                        const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
+                        if (Array.isArray(data?.entries)) setLbEntries(data.entries);
+                      })
+                      .finally(() => setLbLoading(false));
+                  }}
+                >
+                  Tetris ({lbEntries.length})
+                </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lbApp === "typesite"}
+                  className={lbApp === "typesite" ? "admin-subtab active" : "admin-subtab"}
+                  onClick={() => {
+                    setLbApp("typesite");
+                    setLbConfirmDeleteId(null);
+                    setLbConfirmClearAll(false);
+                    setLbLoading(true);
+                    void fetch("/api/admin/typesite-leaderboard", {
+                      credentials: "same-origin",
+                      cache: "no-store",
+                    })
+                      .then((res) => (res.ok ? res.json() : null))
+                      .then((raw) => {
+                        const data = raw as { entries?: ManagedTypesiteEntry[] } | null;
+                        if (Array.isArray(data?.entries)) setTsEntries(data.entries);
+                      })
+                      .finally(() => setLbLoading(false));
+                  }}
+                >
+                  TypeSite ({tsEntries.length})
+                </button>
+              </div>
+
               <div className="admin-panel-head">
-                <h2>Tetris Leaderboard Management</h2>
-                <span>{lbEntries.length} / 100</span>
+                <h2>{lbApp === "typesite" ? "TypeSite" : "Tetris"} Leaderboard Management</h2>
+                <span>{lbApp === "typesite" ? tsEntries.length : lbEntries.length} / 100</span>
               </div>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
@@ -1855,11 +1920,18 @@ export default function AdminPage() {
                   disabled={lbLoading}
                   onClick={() => {
                     setLbLoading(true);
-                    void fetch("/api/admin/leaderboard", { credentials: "same-origin", cache: "no-store" })
+                    const endpoint =
+                      lbApp === "typesite" ? "/api/admin/typesite-leaderboard" : "/api/admin/leaderboard";
+                    void fetch(endpoint, { credentials: "same-origin", cache: "no-store" })
                       .then((res) => (res.ok ? res.json() : null))
                       .then((raw) => {
-                        const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
-                        if (Array.isArray(data?.entries)) setLbEntries(data.entries);
+                        if (lbApp === "typesite") {
+                          const data = raw as { entries?: ManagedTypesiteEntry[] } | null;
+                          if (Array.isArray(data?.entries)) setTsEntries(data.entries);
+                        } else {
+                          const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
+                          if (Array.isArray(data?.entries)) setLbEntries(data.entries);
+                        }
                       })
                       .finally(() => setLbLoading(false));
                   }}
@@ -1872,19 +1944,35 @@ export default function AdminPage() {
                       type="button"
                       className="admin-btn-danger"
                       onClick={() => {
-                        void fetch("/api/admin/leaderboard", {
+                        const endpoint =
+                          lbApp === "typesite"
+                            ? "/api/admin/typesite-leaderboard"
+                            : "/api/admin/leaderboard";
+                        void fetch(endpoint, {
                           method: "DELETE",
                           credentials: "same-origin",
                         })
                           .then(async (res) => {
                             const data = (await res.json().catch(() => ({}))) as {
                               error?: string;
-                              entries?: ManagedLeaderboardEntry[];
+                              entries?: unknown[];
                             };
                             if (!res.ok) throw new Error(data.error || "Clear failed.");
-                            setLbEntries(Array.isArray(data.entries) ? data.entries : []);
+                            if (lbApp === "typesite") {
+                              setTsEntries(
+                                Array.isArray(data.entries) ? (data.entries as ManagedTypesiteEntry[]) : [],
+                              );
+                            } else {
+                              setLbEntries(
+                                Array.isArray(data.entries)
+                                  ? (data.entries as ManagedLeaderboardEntry[])
+                                  : [],
+                              );
+                            }
                             setLbConfirmClearAll(false);
-                            setStatusMessage("Cleared Tetris leaderboard.");
+                            setStatusMessage(
+                              `Cleared ${lbApp === "typesite" ? "TypeSite" : "Tetris"} leaderboard.`,
+                            );
                           })
                           .catch((err) => {
                             setStatusMessage(err instanceof Error ? err.message : "Clear failed.");
@@ -1905,7 +1993,7 @@ export default function AdminPage() {
                   <button
                     type="button"
                     className="admin-btn-danger"
-                    disabled={lbEntries.length === 0}
+                    disabled={(lbApp === "typesite" ? tsEntries.length : lbEntries.length) === 0}
                     onClick={() => setLbConfirmClearAll(true)}
                   >
                     Clear All
@@ -1913,7 +2001,119 @@ export default function AdminPage() {
                 )}
               </div>
 
-              {lbLoading && lbEntries.length === 0 ? (
+              {lbApp === "typesite" ? (
+                lbLoading && tsEntries.length === 0 ? (
+                  <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading leaderboard…</p>
+                ) : tsEntries.length === 0 ? (
+                  <p style={{ fontSize: "13px", opacity: 0.75 }}>TypeSite leaderboard is currently empty.</p>
+                ) : (
+                  <div className="admin-index-list">
+                    {tsEntries
+                      .filter((entry) => {
+                        const q = lbQuery.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          entry.username.toLowerCase().includes(q) ||
+                          entry.userId.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((entry) => {
+                        const flagUrl = getFlagUrl(entry.flag);
+                        return (
+                          <article
+                            key={entry.id}
+                            className="admin-index-card"
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "10px",
+                            }}
+                          >
+                            <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                <strong>#{entry.rank}</strong>
+                                {flagUrl && (
+                                  <img
+                                    src={flagUrl}
+                                    alt=""
+                                    width={15}
+                                    height={10}
+                                    style={{
+                                      width: 15,
+                                      height: 10,
+                                      imageRendering: "pixelated",
+                                      border: "1px solid rgba(0,0,0,0.25)",
+                                    }}
+                                  />
+                                )}
+                                <strong style={entry.color ? { color: entry.color } : undefined}>
+                                  {entry.username}
+                                </strong>
+                                <span style={{ fontWeight: 700 }}>{entry.wpm} wpm</span>
+                              </div>
+                              <div style={{ fontSize: "12px", opacity: 0.75 }}>
+                                {entry.accuracy}% acc · raw {entry.rawWpm} · {entry.elapsedSec}s ·{" "}
+                                {new Date(entry.createdAt).toLocaleString()}
+                              </div>
+                            </div>
+
+                            <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                              {lbConfirmDeleteId === entry.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="admin-btn-danger"
+                                    onClick={() => {
+                                      void fetch(
+                                        `/api/admin/typesite-leaderboard/${encodeURIComponent(entry.id)}`,
+                                        { method: "DELETE", credentials: "same-origin" },
+                                      )
+                                        .then(async (res) => {
+                                          const data = (await res.json().catch(() => ({}))) as {
+                                            error?: string;
+                                            entries?: ManagedTypesiteEntry[];
+                                          };
+                                          if (!res.ok) throw new Error(data.error || "Delete failed.");
+                                          if (Array.isArray(data.entries)) setTsEntries(data.entries);
+                                          setLbConfirmDeleteId(null);
+                                          setStatusMessage(
+                                            `Removed ${entry.username}'s score (${entry.wpm} wpm).`,
+                                          );
+                                        })
+                                        .catch((err) => {
+                                          setStatusMessage(
+                                            err instanceof Error ? err.message : "Delete failed.",
+                                          );
+                                        });
+                                    }}
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="admin-btn-ghost"
+                                    onClick={() => setLbConfirmDeleteId(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  onClick={() => setLbConfirmDeleteId(entry.id)}
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                  </div>
+                )
+              ) : lbLoading && lbEntries.length === 0 ? (
                 <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading leaderboard…</p>
               ) : lbEntries.length === 0 ? (
                 <p style={{ fontSize: "13px", opacity: 0.75 }}>Leaderboard is currently empty.</p>

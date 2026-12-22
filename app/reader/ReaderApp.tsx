@@ -113,12 +113,22 @@ export default function ReaderApp({
     [items, openArticleId],
   );
 
-  const openArticle = useCallback((id: string | null) => {
-    setOpenArticleId(id);
-    setScrolledDown(false);
-    scrollRef.current?.scrollTo({ top: 0 });
-    scrollRef.current?.closest(".pane-body")?.scrollTo({ top: 0 });
-  }, []);
+  const openArticle = useCallback(
+    (id: string | null) => {
+      if (id) {
+        const target = items.find((item) => item.id === id);
+        if (target && !target.fileUrl && target.sourceUrl?.startsWith("https://docs.barron47.com")) {
+          window.open(target.sourceUrl, "_blank", "noopener,noreferrer");
+          return;
+        }
+      }
+      setOpenArticleId(id);
+      setScrolledDown(false);
+      scrollRef.current?.scrollTo({ top: 0 });
+      scrollRef.current?.closest(".pane-body")?.scrollTo({ top: 0 });
+    },
+    [items],
+  );
 
   useEffect(() => {
     if (initialLink?.item) {
@@ -522,7 +532,11 @@ export default function ReaderApp({
                 >
                   <span className="tci-kicker">
                     {story.article?.siteName ??
-                      (story.kind === "pdf" ? "WHITE PAPER · PDF" : story.kind.toUpperCase())}
+                      (story.kind === "pdf"
+                        ? story.sourceUrl?.startsWith("https://docs.barron47.com")
+                          ? "WHITE PAPER · DOCS ↗"
+                          : "WHITE PAPER · PDF"
+                        : story.kind.toUpperCase())}
                   </span>
                   <h3>{story.title}</h3>
                   <p>{story.summary}</p>
@@ -576,7 +590,9 @@ export default function ReaderApp({
                   >
                     <span className="tci-kicker">
                       {story.kind === "pdf"
-                        ? "WHITE PAPER · PDF"
+                        ? story.sourceUrl?.startsWith("https://docs.barron47.com")
+                          ? "WHITE PAPER · DOCS ↗"
+                          : "WHITE PAPER · PDF"
                         : (story.article?.siteName ?? story.kind.toUpperCase())}
                     </span>
                     <h3>{story.title}</h3>

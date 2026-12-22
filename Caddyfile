@@ -37,3 +37,30 @@ barron47.example.com {
 		format console
 	}
 }
+
+docs.barron47.com {
+	encode zstd gzip
+
+	# Route clean root/slug paths on docs.barron47.com to /docs/* on the Node server.
+	@root path /
+	rewrite @root /docs
+
+	@privacy path /privacy /privacy/
+	rewrite @privacy /docs/privacy
+
+	reverse_proxy 127.0.0.1:3000 {
+		header_up X-Real-IP {remote_host}
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options SAMEORIGIN
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
