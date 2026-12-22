@@ -1,5 +1,6 @@
-import { Entry, type PageProps } from "@/app/workspace/Entry";
+import { PortalWorkspace } from "@/app/components/PortalWorkspace";
+import "../portal.css";
 
-export default function Page(props: PageProps) {
-  return <Entry {...props} app="news" />;
+export default function Page() {
+  return <PortalWorkspace initialApp="news" />;
 }

@@ -112,7 +112,7 @@ function AppBody({
   }
 }
 
-export function PortalWorkspace() {
+export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [windows, setWindows] = useState<WinState[]>([]);
   const [focusId, setFocusId] = useState<AppId | null>(null);
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
@@ -227,21 +227,28 @@ export function PortalWorkspace() {
       .catch(() => {});
   }, []);
 
-  // Read incoming deep link query params on mount
+  // Read incoming deep link query params (or initialApp route) on mount
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       const parsed = parseDeepLink(window.location.search);
-      if (parsed.app && ids.includes(parsed.app as AppId)) {
-        const targetId = parsed.app as AppId;
-        setInitialLinks({ [targetId]: { ...parsed, key: 1 } });
-        setSelections({ [targetId]: parsed });
+      const targetId =
+        parsed.app && ids.includes(parsed.app as AppId)
+          ? (parsed.app as AppId)
+          : initialApp && ids.includes(initialApp)
+            ? initialApp
+            : null;
+      if (targetId) {
+        const effectiveLink: DeepLinkState =
+          parsed.app === targetId ? parsed : { ...parsed, app: targetId };
+        setInitialLinks({ [targetId]: { ...effectiveLink, key: 1 } });
+        setSelections({ [targetId]: effectiveLink });
         setWindows([{ id: targetId, ...defaultRect(targetId, 0), minimized: false, maximized: false }]);
         setFocusId(targetId);
       }
       setHydrated(true);
     });
     return () => cancelAnimationFrame(frame);
-  }, []);
+  }, [initialApp]);
 
   // Keep address bar in sync with the focused open window & its live selection
   useEffect(() => {

@@ -56,19 +56,21 @@ test("server-renders the barron47 portal home page with no initial windows", asy
   assert.doesNotMatch(html, /self-host command surface|bareen/i);
 });
 
-test("server-renders dedicated routes for intercept, shelf, wire, and tetris", async () => {
+test("server-renders dedicated routes inside the new PortalWorkspace", async () => {
   const checks = [
-    ["/intercept", /class="tci-paper"/],
-    ["/shelf", /class="shelf-app"/],
-    ["/wire", /class="news-deck"/],
-    ["/tetris", /id="tetris-root"/],
+    ["/intercept", /"initialApp\\":\\"reader\\"/],
+    ["/shelf", /"initialApp\\":\\"shelf\\"/],
+    ["/wire", /"initialApp\\":\\"news\\"/],
+    ["/tetris", /"initialApp\\":\\"tetris\\"/],
+    ["/canvas", /"initialApp\\":\\"canvas\\"/],
+    ["/typesite", /"initialApp\\":\\"typesite\\"/],
   ];
   for (const [path, pattern] of checks) {
     const response = await render(path);
     assert.equal(response.status, 200, `Expected 200 for ${path}`);
     const html = await response.text();
-    assert.match(html, path === "/tetris" ? /class="pane focused"/ : /class="pane focused maximized"/);
-    assert.equal((html.match(/class="titlebar"/g) ?? []).length, 1);
+    assert.match(html, /class="portal-root"/);
+    assert.doesNotMatch(html, /class="pane focused/);
     assert.match(html, pattern);
   }
 });
@@ -94,6 +96,10 @@ test("removes starter preview and legacy game artifacts", async () => {
   for (const removed of [
     "../app/game",
     "../app/ShelfApp.tsx",
+    "../app/workspace/Workspace.tsx",
+    "../app/workspace/Entry.tsx",
+    "../app/workspace/workspace.css",
+    "../app/components/ChristmasVillage.tsx",
     "../public/shelf",
     "../public/game",
     "../public/models",
