@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export const CANVAS_WIDTH = 100000;
-export const CANVAS_HEIGHT = 100000;
-export const CANVAS_MIN_COORD = -50000;
-export const CANVAS_MAX_COORD = 50000;
+export const CANVAS_WIDTH = 6000;
+export const CANVAS_HEIGHT = 4000;
+export const CANVAS_MIN_COORD = 0;
+export const CANVAS_MAX_X = 6000;
+export const CANVAS_MAX_Y = 4000;
 export const MAX_CANVAS_STROKES = 5000;
 export const MAX_POINTS_PER_STROKE = 600;
 
@@ -111,8 +112,8 @@ export function addCanvasStroke(input: {
   const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : "#000000";
 
   const rawSize = typeof input.size === "number" ? input.size : NaN;
-  if (!Number.isFinite(rawSize) || rawSize < 1 || rawSize > 80) {
-    return { ok: false, status: 400, error: "Brush size must be between 1 and 80." };
+  if (!Number.isFinite(rawSize) || rawSize < 1 || rawSize > 500) {
+    return { ok: false, status: 400, error: "Brush size must be between 1 and 500." };
   }
   const size = Math.round(rawSize * 10) / 10;
 
@@ -129,8 +130,8 @@ export function addCanvasStroke(input: {
     const y = Number(pt[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     points.push([
-      Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(x * 10) / 10)),
-      Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(y * 10) / 10)),
+      Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_X, Math.round(x * 10) / 10)),
+      Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_Y, Math.round(y * 10) / 10)),
     ]);
   }
   // Always include final point for accurate stroke endpoints
@@ -140,8 +141,8 @@ export function addCanvasStroke(input: {
     const ly = Number(lastRaw[1]);
     if (Number.isFinite(lx) && Number.isFinite(ly)) {
       const clamped: CanvasPoint = [
-        Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(lx * 10) / 10)),
-        Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(ly * 10) / 10)),
+        Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_X, Math.round(lx * 10) / 10)),
+        Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_Y, Math.round(ly * 10) / 10)),
       ];
       const prev = points[points.length - 1];
       if (!prev || prev[0] !== clamped[0] || prev[1] !== clamped[1]) {

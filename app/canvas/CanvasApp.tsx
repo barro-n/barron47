@@ -10,10 +10,9 @@ import {
 } from "react";
 import "./canvas.css";
 
-const WORLD_MIN = -50000;
-const WORLD_MAX = 50000;
-const MIN_ZOOM = 0.08;
-const MAX_ZOOM = 8;
+const WORLD_WIDTH = 6000;
+const WORLD_HEIGHT = 4000;
+const MAX_ZOOM = 6;
 const POLL_INTERVAL_MS = 1200;
 
 type CanvasBrush = "pen" | "marker" | "spray" | "calligraphy" | "neon" | "eraser";
@@ -46,7 +45,7 @@ const BRUSHES: Array<{ id: CanvasBrush; label: string }> = [
   { id: "eraser", label: "Eraser" },
 ];
 
-const SIZE_PRESETS = [2, 6, 12, 24, 48];
+const SIZE_PRESETS = [2, 8, 24, 64, 160, 320];
 
 const PALETTE = [
   "#000000", "#374151", "#6b7280", "#9ca3af", "#d1d5db", "#ffffff",
@@ -244,19 +243,30 @@ export default function CanvasApp() {
   const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const rafRef = useRef<number | null>(null);
 
+  const getMinZoom = useCallback(() => {
+    const vp = viewportRef.current;
+    const vw = vp?.clientWidth ?? 800;
+    const vh = vp?.clientHeight ?? 600;
+    // Max zoom out covers the entire viewport with the full 6000x4000 canvas (pure white only)
+    return Math.max(0.05, Math.min(vw / WORLD_WIDTH, vh / WORLD_HEIGHT));
+  }, []);
+
   const clampPan = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
     const vp = viewportRef.current;
     const vw = vp?.clientWidth ?? 800;
     const vh = vp?.clientHeight ?? 600;
-    // Keep camera inside the huge [WORLD_MIN, WORLD_MAX] drawable space
-    const minPanX = vw - WORLD_MAX * nextZoom;
-    const maxPanX = -WORLD_MIN * nextZoom;
-    const minPanY = vh - WORLD_MAX * nextZoom;
-    const maxPanY = -WORLD_MIN * nextZoom;
-    return {
-      x: Math.max(minPanX, Math.min(maxPanX, nextPan.x)),
-      y: Math.max(minPanY, Math.min(maxPanY, nextPan.y)),
-    };
+    const scaledW = WORLD_WIDTH * nextZoom;
+    const scaledH = WORLD_HEIGHT * nextZoom;
+
+    let x = nextPan.x;
+    if (scaledW <= vw) x = (vw - scaledW) / 2;
+    else x = Math.max(vw - scaledW, Math.min(0, x));
+
+    let y = nextPan.y;
+    if (scaledH <= vh) y = (vh - scaledH) / 2;
+    else y = Math.max(vh - scaledH, Math.min(0, y));
+
+    return { x, y };
   }, []);
 
   const renderViewport = useCallback(() => {
@@ -313,53 +323,32 @@ export default function CanvasApp() {
 
   const applyView = useCallback(
     (nextZoom: number, nextPan: { x: number; y: number }) => {
-      const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
+      const minZoom = getMinZoom();
+      const clampedZoom = Math.max(minZoom, Math.min(MAX_ZOOM, nextZoom));
       const clampedPan = clampPan(clampedZoom, nextPan);
       zoomRef.current = clampedZoom;
       panRef.current = clampedPan;
       setZoom(clampedZoom);
 
       const vp = viewportRef.current;
-      const cx = vp ? Math.round(((vp.clientWidth / 2 - clampedPan.x) / clampedZoom)) : 0;
-      const cy = vp ? Math.round(((vp.clientHeight / 2 - clampedPan.y) / clampedZoom)) : 0;
+      const cx = vp ? Math.round((vp.clientWidth / 2 - clampedPan.x) / clampedZoom) : WORLD_WIDTH / 2;
+      const cy = vp ? Math.round((vp.clientHeight / 2 - clampedPan.y) / clampedZoom) : WORLD_HEIGHT / 2;
       setCamCoord({ x: cx, y: cy });
       scheduleRender();
     },
-    [clampPan, scheduleRender],
+    [clampPan, getMinZoom, scheduleRender],
   );
 
   const centerView = useCallback(() => {
     const vp = viewportRef.current;
     const vw = vp?.clientWidth ?? 800;
     const vh = vp?.clientHeight ?? 600;
-    const targetZoom = 1;
-    // Center on existing artwork if present, otherwise origin (0, 0)
-    const strokes = strokesRef.current;
-    let cx = 0;
-    let cy = 0;
-    if (strokes.length > 0) {
-      let minX = Infinity;
-      let maxX = -Infinity;
-      let minY = Infinity;
-      let maxY = -Infinity;
-      for (const s of strokes) {
-        for (const [px, py] of s.points) {
-          if (px < minX) minX = px;
-          if (px > maxX) maxX = px;
-          if (py < minY) minY = py;
-          if (py > maxY) maxY = py;
-        }
-      }
-      if (Number.isFinite(minX)) {
-        cx = (minX + maxX) / 2;
-        cy = (minY + maxY) / 2;
-      }
-    }
+    const targetZoom = getMinZoom();
     applyView(targetZoom, {
-      x: vw / 2 - cx * targetZoom,
-      y: vh / 2 - cy * targetZoom,
+      x: (vw - WORLD_WIDTH * targetZoom) / 2,
+      y: (vh - WORLD_HEIGHT * targetZoom) / 2,
     });
-  }, [applyView]);
+  }, [applyView, getMinZoom]);
 
   const fetchDelta = useCallback(
     async (forceFull = false) => {
@@ -500,7 +489,7 @@ export default function CanvasApp() {
       const focalY = clientY !== undefined ? clientY - rect.top : rect.height / 2;
 
       const oldZoom = zoomRef.current;
-      const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldZoom * factor));
+      const newZoom = Math.max(getMinZoom(), Math.min(MAX_ZOOM, oldZoom * factor));
       if (newZoom === oldZoom) return;
 
       const worldX = (focalX - panRef.current.x) / oldZoom;
@@ -510,7 +499,7 @@ export default function CanvasApp() {
         y: focalY - worldY * newZoom,
       });
     },
-    [applyView],
+    [applyView, getMinZoom],
   );
 
   // Wheel: Ctrl/Cmd+wheel (pinch) zooms at cursor, normal wheel pans smoothly in all directions!
@@ -560,8 +549,8 @@ export default function CanvasApp() {
       size,
       points: [
         [
-          Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[0] * 10) / 10)),
-          Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[1] * 10) / 10)),
+          Math.max(0, Math.min(WORLD_WIDTH, Math.round(pt[0] * 10) / 10)),
+          Math.max(0, Math.min(WORLD_HEIGHT, Math.round(pt[1] * 10) / 10)),
         ],
       ],
       author: currentUser?.username || "guest",
@@ -592,8 +581,8 @@ export default function CanvasApp() {
     const pt = clientToWorld(e.clientX, e.clientY);
     if (!pt) return;
     const clamped: CanvasPoint = [
-      Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[0] * 10) / 10)),
-      Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[1] * 10) / 10)),
+      Math.max(0, Math.min(WORLD_WIDTH, Math.round(pt[0] * 10) / 10)),
+      Math.max(0, Math.min(WORLD_HEIGHT, Math.round(pt[1] * 10) / 10)),
     ];
     const prev = active.points[active.points.length - 1];
     if (prev && Math.hypot(clamped[0] - prev[0], clamped[1] - prev[1]) < 1.5 / zoomRef.current) return;
@@ -731,7 +720,7 @@ export default function CanvasApp() {
           <input
             type="range"
             min={1}
-            max={64}
+            max={400}
             value={size}
             aria-label="Brush size"
             className="canvas-size-slider"
@@ -790,7 +779,7 @@ export default function CanvasApp() {
             +
           </button>
           <button type="button" className="canvas-btn" onClick={centerView}>
-            Center
+            Fit All
           </button>
           <button type="button" className="canvas-btn" disabled={!canUndo} onClick={() => void handleUndo()}>
             Undo
@@ -852,7 +841,7 @@ export default function CanvasApp() {
         </div>
         <div className="canvas-status-group">
           <span>Scroll to pan · Ctrl/Pinch to zoom · Hold Space to drag</span>
-          <span>({camCoord.x}, {camCoord.y})</span>
+          <span>{WORLD_WIDTH}×{WORLD_HEIGHT} · ({camCoord.x}, {camCoord.y})</span>
         </div>
       </div>
     </div>
