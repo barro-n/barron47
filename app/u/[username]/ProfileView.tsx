@@ -12,10 +12,24 @@ type PublicProfile = {
   color: string | null;
   flag: string | null;
   bio: string | null;
+  lastSeenAt: string | null;
   createdAt: string;
   tetrisBest: { score: number; rank: number; lines: number; level: number } | null;
   typesiteBest: { wpm: number; accuracy: number; rank: number } | null;
 };
+
+function formatLastOnline(iso: string | null): { text: string; online: boolean } | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+  if (diffSec < 300) return { text: "Online now", online: true };
+  if (diffSec < 3600) return { text: `Last online ${Math.floor(diffSec / 60)}m ago`, online: false };
+  if (diffSec < 86400) return { text: `Last online ${Math.floor(diffSec / 3600)}h ago`, online: false };
+  const days = Math.floor(diffSec / 86400);
+  if (days < 7) return { text: `Last online ${days}d ago`, online: false };
+  return { text: `Last online ${new Date(ms).toLocaleDateString()}`, online: false };
+}
 
 export function ProfileView({ username }: { username: string }) {
   const [loading, setLoading] = useState(true);
@@ -69,6 +83,7 @@ export function ProfileView({ username }: { username: string }) {
 
   const flagUrl = getFlagUrl(profile?.flag);
   const flagLabel = getFlagLabel(profile?.flag);
+  const lastOnline = formatLastOnline(profile?.lastSeenAt ?? null);
 
   return (
     <main
@@ -187,6 +202,32 @@ export function ProfileView({ username }: { username: string }) {
                     Joined {new Date(profile.createdAt).toLocaleDateString()}
                     {flagLabel ? ` · ${flagLabel}` : ""}
                   </div>
+                  {lastOnline && (
+                    <div
+                      style={{
+                        display: "inline-flex",
+                        alignItems: "center",
+                        gap: "5px",
+                        fontSize: "10px",
+                        color: lastOnline.online ? "#065f46" : "#666666",
+                        fontWeight: lastOnline.online ? "bold" : "normal",
+                      }}
+                    >
+                      {lastOnline.online && (
+                        <span
+                          aria-hidden="true"
+                          style={{
+                            width: 6,
+                            height: 6,
+                            borderRadius: "50%",
+                            background: "#16a34a",
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      {lastOnline.text}
+                    </div>
+                  )}
                 </div>
               </div>
 

@@ -31,6 +31,7 @@ import {
   normalizeUsername,
   recordFailedUserLogin,
   saveUsers,
+  touchUserLastSeen,
   verifyEmailVerifyToken,
   verifyPassword,
   verifyUserSessionToken,
@@ -59,6 +60,7 @@ function sanitizeUser(u: UserRecord) {
     color: u.color || null,
     flag: u.flag || null,
     bio: u.bio || null,
+    lastSeenAt: u.lastSeenAt || null,
     createdAt: u.createdAt,
   };
 }
@@ -76,6 +78,10 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
     return { status: 401, body: { authenticated: false } };
   }
   const user = findUserById(session.sub);
+  if (user) {
+    const updatedLastSeen = touchUserLastSeen(user.id);
+    if (updatedLastSeen) user.lastSeenAt = updatedLastSeen;
+  }
   return {
     status: 200,
     body: {
@@ -141,6 +147,8 @@ export function handleUserLogin(
   }
 
   clearUserLoginFailures(clientIp);
+  const updatedLastSeen = touchUserLastSeen(user.id, 0);
+  if (updatedLastSeen) user.lastSeenAt = updatedLastSeen;
   const secure = isHttpsRequest(headers);
   return {
     status: 200,
@@ -511,6 +519,7 @@ export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
         color: user.color || null,
         flag: user.flag || null,
         bio: user.bio || null,
+        lastSeenAt: user.lastSeenAt || null,
         createdAt: user.createdAt,
         tetrisBest:
           tetrisIdx >= 0

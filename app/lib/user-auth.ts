@@ -22,6 +22,7 @@ export type UserRecord = {
   color?: string | null;
   flag?: string | null;
   bio?: string | null;
+  lastSeenAt?: string | null;
 };
 
 export type SessionPayload = {
@@ -46,6 +47,29 @@ const LOGIN_MAX_ATTEMPTS = 8;
 
 let ephemeralDevSecret: string | null = null;
 const loginAttempts = new Map<string, number[]>();
+const lastSeenWriteCache = new Map<string, number>();
+
+export function touchUserLastSeen(userId: string, minIntervalMs = 5 * 60 * 1000): string | null {
+  if (!userId || userId.startsWith("preview-")) return null;
+  const now = Date.now();
+  const cached = lastSeenWriteCache.get(userId);
+  if (minIntervalMs > 0 && cached && now - cached < minIntervalMs) {
+    return null;
+  }
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === userId);
+  if (idx < 0) return null;
+  const prevMs = users[idx].lastSeenAt ? Date.parse(users[idx].lastSeenAt) : NaN;
+  if (minIntervalMs > 0 && Number.isFinite(prevMs) && now - prevMs < minIntervalMs) {
+    lastSeenWriteCache.set(userId, prevMs);
+    return users[idx].lastSeenAt ?? null;
+  }
+  const iso = new Date(now).toISOString();
+  users[idx] = { ...users[idx], lastSeenAt: iso };
+  saveUsers(users);
+  lastSeenWriteCache.set(userId, now);
+  return iso;
+}
 
 function isProductionEnv(): boolean {
   return process.env.NODE_ENV === "production";
