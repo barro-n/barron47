@@ -8,7 +8,7 @@ import type { DocRecord } from "@/app/lib/docs-store";
 import "./docs.css";
 
 export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
-  const [docs, setDocs] = useState<DocRecord[]>(initialDocs);
+  const [docs, setDocs] = useState<DocRecord[] | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -17,15 +17,15 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
       .then((raw) => {
         if (!active) return;
         const data = raw as { docs?: DocRecord[] } | null;
-        if (Array.isArray(data?.docs) && data.docs.length > 0) {
-          setDocs(data.docs);
-        }
+        setDocs(Array.isArray(data?.docs) && data.docs.length > 0 ? data.docs : initialDocs);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setDocs(initialDocs);
+      });
     return () => {
       active = false;
     };
-  }, []);
+  }, [initialDocs]);
 
   return (
     <div className="docsite-shell">
@@ -49,7 +49,7 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
         <div className="docsite-article">
           <div className="docsite-eyebrow">
             <span className="docsite-pill">Documentation</span>
-            <span className="docsite-meta">{docs.length} published</span>
+            <span className="docsite-meta">{docs ? `${docs.length} published` : "Loading…"}</span>
           </div>
 
           <img
@@ -59,12 +59,12 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
           />
 
           <p className="docsite-lead">
-            Documentation detailing how{" "}
+            Plain-English notes, architecture writeups, and transparency papers on how{" "}
             <strong>barron47.com</strong> is built and run.
           </p>
 
           <div className="docsite-grid">
-            {docs.map((doc) => (
+            {(docs ?? []).map((doc) => (
               <Link key={doc.slug} href={`/docs/${doc.slug}`} className="docsite-card">
                 <strong>{doc.title}</strong>
                 <span>{doc.subtitle}</span>

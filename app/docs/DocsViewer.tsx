@@ -119,7 +119,7 @@ function parseMarkdown(body: string): { blocks: ParsedBlock[]; toc: Array<{ id: 
 }
 
 export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
-  const [doc, setDoc] = useState<DocRecord>(initialDoc);
+  const [doc, setDoc] = useState<DocRecord | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -128,22 +128,23 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
       .then((raw) => {
         if (!active) return;
         const data = raw as { doc?: DocRecord } | null;
-        if (data?.doc && data.doc.body) {
-          setDoc(data.doc);
-        }
+        setDoc(data?.doc && data.doc.body ? data.doc : initialDoc);
       })
-      .catch(() => {});
+      .catch(() => {
+        if (active) setDoc(initialDoc);
+      });
     return () => {
       active = false;
     };
-  }, [initialDoc.slug]);
+  }, [initialDoc]);
 
-  const { blocks, toc } = useMemo(() => parseMarkdown(doc.body), [doc.body]);
+  const { blocks, toc } = useMemo(() => (doc ? parseMarkdown(doc.body) : { blocks: [], toc: [] }), [doc]);
   const updatedLabel = useMemo(() => {
+    if (!doc) return "";
     const d = new Date(doc.updatedAt);
     if (Number.isNaN(d.getTime())) return "Updated recently";
     return `Updated ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
-  }, [doc.updatedAt]);
+  }, [doc]);
 
   return (
     <div className="docsite-shell">
@@ -166,64 +167,74 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
 
       <div className="docsite-layout">
         <aside className="docsite-toc" aria-label="Table of contents">
-          <p className="docsite-toc-title">On this page</p>
-          <ul>
-            {toc.map((item) => (
-              <li key={item.id}>
-                <a href={`#${item.id}`}>{item.label}</a>
-              </li>
-            ))}
-          </ul>
+          {doc && (
+            <>
+              <p className="docsite-toc-title">On this page</p>
+              <ul>
+                {toc.map((item) => (
+                  <li key={item.id}>
+                    <a href={`#${item.id}`}>{item.label}</a>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
         </aside>
 
         <article className="docsite-article">
-          <div className="docsite-eyebrow">
-            <span className="docsite-pill">{doc.eyebrow || "Document"}</span>
-            <span className="docsite-meta">{updatedLabel}</span>
-          </div>
+          {!doc ? (
+            <p className="docsite-meta">Loading…</p>
+          ) : (
+            <>
+              <div className="docsite-eyebrow">
+                <span className="docsite-pill">{doc.eyebrow || "Document"}</span>
+                <span className="docsite-meta">{updatedLabel}</span>
+              </div>
 
-          <h1>{doc.title}</h1>
-          {doc.subtitle && <p className="docsite-lead">{doc.subtitle}</p>}
+              <h1>{doc.title}</h1>
+              {doc.subtitle && <p className="docsite-lead">{doc.subtitle}</p>}
 
-          {blocks.map((block, idx) => {
-            if (block.type === "h2") {
-              return (
-                <h2 key={idx} id={block.id}>
-                  {block.text}
-                </h2>
-              );
-            }
-            if (block.type === "h3") {
-              return <h3 key={idx}>{block.text}</h3>;
-            }
-            if (block.type === "hr") {
-              return <hr key={idx} className="docsite-divider" />;
-            }
-            if (block.type === "quote") {
-              return (
-                <div key={idx} className="docsite-callout">
-                  <p>{renderInline(block.text)}</p>
-                </div>
-              );
-            }
-            if (block.type === "ul") {
-              return (
-                <ul key={idx}>
-                  {block.items.map((item, i) => (
-                    <li key={i}>{renderInline(item)}</li>
-                  ))}
-                </ul>
-              );
-            }
-            return <p key={idx}>{renderInline(block.text)}</p>;
-          })}
+              {blocks.map((block, idx) => {
+                if (block.type === "h2") {
+                  return (
+                    <h2 key={idx} id={block.id}>
+                      {block.text}
+                    </h2>
+                  );
+                }
+                if (block.type === "h3") {
+                  return <h3 key={idx}>{block.text}</h3>;
+                }
+                if (block.type === "hr") {
+                  return <hr key={idx} className="docsite-divider" />;
+                }
+                if (block.type === "quote") {
+                  return (
+                    <div key={idx} className="docsite-callout">
+                      <p>{renderInline(block.text)}</p>
+                    </div>
+                  );
+                }
+                if (block.type === "ul") {
+                  return (
+                    <ul key={idx}>
+                      {block.items.map((item, i) => (
+                        <li key={i}>{renderInline(item)}</li>
+                      ))}
+                    </ul>
+                  );
+                }
+                return <p key={idx}>{renderInline(block.text)}</p>;
+              })}
 
-          <footer className="docsite-footer">
-            <span>barron47.com Documentation</span>
-            <span>
-              <Link href="/docs">Docs Home</Link> · <a href="https://barron47.com">Return to site</a>
-            </span>
-          </footer>
+              <footer className="docsite-footer">
+                <span>barron47.com Documentation</span>
+                <span>
+                  <Link href="/docs">Docs Home</Link> · <a href="https://barron47.com">Return to site</a>
+                </span>
+              </footer>
+            </>
+          )}
         </article>
       </div>
     </div>
