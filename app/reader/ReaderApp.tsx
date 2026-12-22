@@ -3,12 +3,12 @@
 /* eslint-disable @next/next/no-img-element -- Reader displays extracted web article images directly. */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import {
   loadLocalContentIndex,
   mergeReaderItems,
   sanitizeContentIndex,
   saveLocalContentIndex,
-  STARTER_READER_ITEMS,
   type ContentItem,
 } from "@/app/lib/content-index";
 import { formatFileSize } from "@/app/shelf/catalog";
@@ -33,7 +33,8 @@ export default function ReaderApp({
   initialLink?: ReaderDeepLink | null;
   onRouteChange?: (route: ReaderRouteState) => void;
 } = {}) {
-  const [items, setItems] = useState<ContentItem[]>(() => [...STARTER_READER_ITEMS]);
+  const [items, setItems] = useState<ContentItem[]>([]);
+  const [initialLoaded, setInitialLoaded] = useState(false);
   const [openArticleId, setOpenArticleId] = useState<string | null>(null);
   const [filter, setFilter] = useState<ReaderFilter>("article");
   const [query, setQuery] = useState("");
@@ -70,7 +71,7 @@ export default function ReaderApp({
     const localItems = loadLocalContentIndex().filter((i) => i.targetApp === "reader");
     let serverItems: ContentItem[] = [];
     try {
-      const response = await fetch("/api/admin/index");
+      const response = await fetch("/api/admin/index", { cache: "no-store" });
       if (response.ok) {
         const data = (await response.json()) as { items?: unknown; storage?: string };
         const all = sanitizeContentIndex(data.items);
@@ -84,6 +85,7 @@ export default function ReaderApp({
     }
 
     setItems(mergeReaderItems(serverItems, localItems));
+    setInitialLoaded(true);
     setLoading(false);
   }, []);
 
@@ -206,6 +208,10 @@ export default function ReaderApp({
   const remainingStories = filtered.slice(1);
   const mainColumnStories = remainingStories.filter((_, idx) => idx % 2 === 1);
   const sideColumnStories = remainingStories.filter((_, idx) => idx % 2 === 0);
+
+  if (!initialLoaded) {
+    return <AppLoadingBar name="Intercept" />;
+  }
 
   return (
     <div className="tci-paper">

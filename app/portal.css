@@ -504,6 +504,115 @@
   background: #ece9d8;
 }
 
+.win-chat-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #d9d5c6;
+  border-bottom: 1px solid #a87b86;
+  flex: none;
+}
+
+.win-chat-tab {
+  appearance: none;
+  border: 0;
+  border-right: 1px solid #bfb9a7;
+  background: transparent;
+  color: #222222;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 11px;
+  font-weight: bold;
+  padding: 4px 6px;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+
+.win-chat-tab:last-child {
+  border-right: 0;
+}
+
+.win-chat-tab.active {
+  background: #ece9d8;
+  color: #6d1a2c;
+}
+
+.win-chat-unread-pill {
+  background: #ef4444;
+  color: #ffffff;
+  border: 1px solid #ffffff;
+  border-radius: 999px;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1;
+  padding: 2px 5px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.win-chat-tab-badge {
+  background: #6d1a2c;
+  color: #ffffff;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: bold;
+  line-height: 1;
+  padding: 2px 5px;
+  flex-shrink: 0;
+}
+
+.win-dm-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  min-width: 0;
+}
+
+.win-dm-back {
+  background: linear-gradient(180deg, #ffffff 0%, #e4e1d4 100%);
+  border: 1px solid #4a0f1c;
+  border-radius: 2px;
+  color: #000000;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 10px;
+  font-weight: bold;
+  padding: 2px 6px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.win-dm-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 5px;
+  background: #f8f8fa;
+  border: 1px solid #d4d4d8;
+  color: #111111;
+  font-family: Tahoma, Arial, sans-serif;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.win-dm-row:hover {
+  background: #eceef2;
+  border-color: #6d1a2c;
+}
+
+.win-dm-snippet {
+  color: #555555;
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 185px;
+}
+
 .win-chat-log {
   flex: 1;
   min-height: 0;

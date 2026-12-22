@@ -27,6 +27,12 @@ import { loadUsers } from "./app/lib/user-auth";
 import { censorProfanity } from "./app/lib/profanity";
 import { writeNonOverlappingChatBackup } from "./app/lib/chat-backup";
 import {
+  getThreadMessages,
+  listUserConversations,
+  searchPublicUsers,
+  sendDirectMessage,
+} from "./app/lib/messages-store";
+import {
   addCanvasStroke,
   clearCanvasDoc,
   deleteCanvasStroke,
@@ -1241,6 +1247,76 @@ function handleLocalContentRequest(
     }
     sendJson(res, 200, { ok: true, deleted: slug, docs: result.docs });
     return;
+  }
+
+  // 5g-ii. Authenticated user search for direct messaging (never exposes email, passwordHash, or tier)
+  if (url.pathname === "/api/users/search" && req.method === "GET") {
+    const sessionRes = getAuthSession(reqHeaders);
+    const sessionUser =
+      sessionRes.status === 200 && sessionRes.body.authenticated
+        ? (sessionRes.body.user as { id?: string } | undefined)
+        : undefined;
+    if (!sessionUser?.id) {
+      sendJson(res, 401, { error: "Sign in to search users." });
+      return;
+    }
+    const q = url.searchParams.get("q") || "";
+    sendJson(
+      res,
+      200,
+      { users: searchPublicUsers(q, sessionUser.id) },
+      { "Cache-Control": "no-store" },
+    );
+    return;
+  }
+
+  // 5g-iii. Direct messages API (GET list or ?with=<userId> thread, POST send)
+  if (url.pathname === "/api/messages") {
+    const sessionRes = getAuthSession(reqHeaders);
+    const sessionUser =
+      sessionRes.status === 200 && sessionRes.body.authenticated
+        ? (sessionRes.body.user as { id?: string } | undefined)
+        : undefined;
+    if (!sessionUser?.id) {
+      req.resume();
+      sendJson(res, 401, { error: "Sign in to use messages." });
+      return;
+    }
+    if (req.method === "GET") {
+      const peerId = (url.searchParams.get("with") || "").trim();
+      if (peerId) {
+        const thread = getThreadMessages(sessionUser.id, peerId);
+        if (!thread) {
+          sendJson(res, 404, { error: "User not found." });
+          return;
+        }
+        sendJson(res, 200, thread, { "Cache-Control": "no-store" });
+        return;
+      }
+      sendJson(res, 200, listUserConversations(sessionUser.id), { "Cache-Control": "no-store" });
+      return;
+    }
+    if (req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+        return;
+      }
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const toUserId = typeof body.toUserId === "string" ? body.toUserId.trim() : "";
+          const text = typeof body.text === "string" ? body.text : "";
+          const result = sendDirectMessage(sessionUser.id!, toUserId, text);
+          if (!result.ok) {
+            sendJson(res, result.status, { error: result.error });
+            return;
+          }
+          sendJson(res, 201, { ok: true, message: result.message });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
   }
 
   // 5h. Public user profile API (never exposes email, passwordHash, or tier)

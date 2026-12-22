@@ -579,19 +579,10 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       <SiteChat />
 
       <footer className="portal-footer">
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
-          <b>barron47.com</b>
-          <button
-            type="button"
-            className="portal-footer-btn"
-            onClick={() => {
-              setFrError(null);
-              setFrSent(false);
-              setFrOpen(true);
-            }}
-          >
-            Feature Request
-          </button>
+        <div>
+          <Link href="/u/barron" style={{ textDecoration: "none", fontWeight: "bold" }}>
+            made by barron
+          </Link>
         </div>
         <div>
           <Link href="/">Home</Link> |{" "}
@@ -607,6 +598,18 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
               </button>
             </span>
           ))}
+          {" "}|{" "}
+          <button
+            type="button"
+            className="portal-footer-btn"
+            onClick={() => {
+              setFrError(null);
+              setFrSent(false);
+              setFrOpen(true);
+            }}
+          >
+            Feature Request
+          </button>
           {sessionUser?.role === "admin" && (
             <>
               {" "}| <Link href="/admin">Admin</Link>
