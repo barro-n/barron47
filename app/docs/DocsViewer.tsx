@@ -154,6 +154,10 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
             <img
               src="/docslogos/barron47-wordmark-white.png"
               alt="barron47"
+              width={450}
+              height={88}
+              decoding="async"
+              fetchPriority="high"
               className="docsite-wordmark"
             />
           </Link>

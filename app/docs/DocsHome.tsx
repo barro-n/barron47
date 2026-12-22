@@ -35,6 +35,10 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
             <img
               src="/docslogos/barron47-wordmark-white.png"
               alt="barron47"
+              width={450}
+              height={88}
+              decoding="async"
+              fetchPriority="high"
               className="docsite-wordmark"
             />
           </Link>
@@ -55,6 +59,10 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
           <img
             src="/docslogos/barron47-stacked-white.png"
             alt="barron47"
+            width={780}
+            height={347}
+            decoding="async"
+            fetchPriority="high"
             className="docsite-hero-logo"
           />
 
