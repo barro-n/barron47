@@ -1209,12 +1209,13 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                             className="tetris-lb-flag"
                           />
                         )}
-                        <span
+                        <a
+                          href={`/u/${encodeURIComponent(entry.username)}`}
                           className="tetris-lb-name"
                           style={entry.color ? { color: entry.color } : undefined}
                         >
                           {entry.username}
-                        </span>
+                        </a>
                       </span>
                       <span className="tetris-lb-score">{entry.score.toLocaleString()}</span>
                     </div>

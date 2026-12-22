@@ -243,6 +243,7 @@ export default function CanvasApp() {
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState("");
   const [clearing, setClearing] = useState(false);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   const strokesRef = useRef<CanvasStroke[]>([]);
   const lastSeqRef = useRef(0);
@@ -755,9 +756,13 @@ export default function CanvasApp() {
           <button
             type="button"
             className={`canvas-btn${toolMode === "draw" && !spaceHeld && Boolean(currentUser) ? " active" : ""}`}
-            disabled={!currentUser}
-            title={!currentUser ? "Sign in to draw" : undefined}
-            onClick={() => setToolMode("draw")}
+            onClick={() => {
+              if (!currentUser) {
+                setAuthPromptOpen(true);
+                return;
+              }
+              setToolMode("draw");
+            }}
           >
             Draw
           </button>
@@ -779,6 +784,10 @@ export default function CanvasApp() {
               type="button"
               className={`canvas-btn${brush === b.id && !effectivePanMode ? " active" : ""}`}
               onClick={() => {
+                if (!currentUser) {
+                  setAuthPromptOpen(true);
+                  return;
+                }
                 setBrush(b.id);
                 setToolMode("draw");
               }}
@@ -929,6 +938,90 @@ export default function CanvasApp() {
           <span>{WORLD_WIDTH}×{WORLD_HEIGHT} · ({camCoord.x}, {camCoord.y})</span>
         </div>
       </div>
+
+      {authPromptOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Sign in required to draw"
+          onClick={() => setAuthPromptOpen(false)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            background: "rgba(0, 0, 0, 0.55)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "320px",
+              background: "#f8f8fa",
+              border: "2px solid #4a0f1c",
+              boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+              overflow: "hidden",
+              fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+            }}
+          >
+            <div
+              style={{
+                background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                color: "#ffffff",
+                fontWeight: "bold",
+                fontSize: "12px",
+                padding: "7px 10px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Account Required</span>
+              <button
+                type="button"
+                onClick={() => setAuthPromptOpen(false)}
+                aria-label="Close"
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  color: "#ffffff",
+                  fontWeight: "bold",
+                  fontSize: "14px",
+                  cursor: "pointer",
+                  lineHeight: 1,
+                  padding: 0,
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ padding: "14px", display: "grid", gap: "12px", fontSize: "12px" }}>
+              <p style={{ margin: 0, color: "#111111" }}>
+                Sign in or create an account to draw on Canvas.
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "flex-end" }}>
+                <a
+                  href="/login?next=/canvas"
+                  className="canvas-btn"
+                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                >
+                  Sign In
+                </a>
+                <a
+                  href="/signup?next=/canvas"
+                  className="canvas-btn active"
+                  style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                >
+                  Create Account
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {clearModalOpen && (
         <div

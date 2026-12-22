@@ -21,6 +21,7 @@ export type UserRecord = {
   avatarUrl?: string | null;
   color?: string | null;
   flag?: string | null;
+  bio?: string | null;
 };
 
 export type SessionPayload = {

@@ -212,7 +212,12 @@ export function SiteChat() {
                         className="win-chat-flag"
                       />
                     )}
-                    <b style={m.color ? { color: m.color } : undefined}>&lt;{m.user}&gt;</b>
+                    <Link
+                      href={`/u/${encodeURIComponent(m.user)}`}
+                      style={{ textDecoration: "none", color: m.color || undefined }}
+                    >
+                      <b style={m.color ? { color: m.color } : undefined}>&lt;{m.user}&gt;</b>
+                    </Link>
                   </span>
                   <span className="win-chat-text">{m.text}</span>
                 </div>

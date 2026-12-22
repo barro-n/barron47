@@ -14,6 +14,7 @@ type AccountUser = {
   avatarUrl?: string | null;
   color?: string | null;
   flag?: string | null;
+  bio?: string | null;
   createdAt?: string;
 };
 
@@ -70,6 +71,7 @@ export default function AccountPage() {
   const [draftColor, setDraftColor] = useState("#6d1a2c");
   const [draftAvatar, setDraftAvatar] = useState<string | null>(null);
   const [draftFlag, setDraftFlag] = useState<string | null>(null);
+  const [draftBio, setDraftBio] = useState("");
   const [busy, setBusy] = useState(false);
 
   const flagOptions = useMemo(() => getFlagOptions(), []);
@@ -90,6 +92,7 @@ export default function AccountPage() {
         setDraftColor(data.user.color || "#6d1a2c");
         setDraftAvatar(data.user.avatarUrl || null);
         setDraftFlag(data.user.flag || null);
+        setDraftBio(data.user.bio || "");
       }
     } catch {
       setUser(null);
@@ -189,7 +192,12 @@ export default function AccountPage() {
       const res = await fetch("/api/auth/profile", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ color: draftColor, avatarUrl: draftAvatar, flag: draftFlag }),
+        body: JSON.stringify({
+          color: draftColor,
+          avatarUrl: draftAvatar,
+          flag: draftFlag,
+          bio: draftBio,
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; user?: AccountUser };
       if (!res.ok) {
@@ -201,6 +209,7 @@ export default function AccountPage() {
         setDraftColor(data.user.color || "#6d1a2c");
         setDraftAvatar(data.user.avatarUrl || null);
         setDraftFlag(data.user.flag || null);
+        setDraftBio(data.user.bio || "");
       }
       setStatus("Profile saved!");
     } finally {
@@ -606,20 +615,65 @@ export default function AccountPage() {
                   />
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={busy}
-                  style={{
-                    height: "28px",
-                    background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
-                    color: "#ffffff",
-                    border: "1px solid #4a0f1c",
-                    fontWeight: "bold",
-                    cursor: "pointer",
-                  }}
-                >
-                  {busy ? "Saving..." : "Save Profile"}
-                </button>
+                <label style={{ display: "grid", gap: "4px" }}>
+                  <div style={{ display: "flex", justifyContent: "space-between", fontSize: "11px" }}>
+                    <b>Description / Bio:</b>
+                    <span style={{ color: "#666666" }}>{draftBio.length}/300</span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    maxLength={300}
+                    placeholder="Write a short bio for your public profile…"
+                    value={draftBio}
+                    onChange={(e) => setDraftBio(e.target.value)}
+                    style={{
+                      width: "100%",
+                      padding: "6px 8px",
+                      border: "1px solid #a87b86",
+                      background: "#ffffff",
+                      color: "#000000",
+                      fontSize: "12px",
+                      fontFamily: "inherit",
+                      resize: "vertical",
+                    }}
+                  />
+                </label>
+
+                <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
+                  <button
+                    type="submit"
+                    disabled={busy}
+                    style={{
+                      flex: 1,
+                      height: "28px",
+                      background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                      color: "#ffffff",
+                      border: "1px solid #4a0f1c",
+                      fontWeight: "bold",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {busy ? "Saving..." : "Save Profile"}
+                  </button>
+                  <Link
+                    href={`/u/${encodeURIComponent(user.username)}`}
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      height: "28px",
+                      padding: "0 10px",
+                      border: "1px solid #404040",
+                      background: "linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%)",
+                      color: "#000000",
+                      fontSize: "11px",
+                      fontWeight: "bold",
+                      textDecoration: "none",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
+                    Preview Profile ↗
+                  </Link>
+                </div>
               </form>
 
               <div style={{ display: "flex", justifyContent: "flex-end" }}>

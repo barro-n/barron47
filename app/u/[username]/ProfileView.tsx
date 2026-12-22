@@ -1,0 +1,289 @@
+"use client";
+
+/* eslint-disable @next/next/no-img-element -- Renders user-uploaded data URL avatar and local flag PNGs. */
+
+import Link from "next/link";
+import { useEffect, useState } from "react";
+import { getFlagLabel, getFlagUrl } from "@/app/lib/flags";
+
+type PublicProfile = {
+  username: string;
+  avatarUrl: string | null;
+  color: string | null;
+  flag: string | null;
+  bio: string | null;
+  createdAt: string;
+  tetrisBest: { score: number; rank: number; lines: number; level: number } | null;
+  typesiteBest: { wpm: number; accuracy: number; rank: number } | null;
+};
+
+export function ProfileView({ username }: { username: string }) {
+  const [loading, setLoading] = useState(true);
+  const [profile, setProfile] = useState<PublicProfile | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+
+    const load = async () => {
+      try {
+        const [profRes, sessRes] = await Promise.all([
+          fetch(`/api/users/${encodeURIComponent(username)}`, { cache: "no-store" }),
+          fetch("/api/auth/session", { cache: "no-store" }),
+        ]);
+
+        if (!active) return;
+
+        if (!profRes.ok) {
+          setProfile(null);
+          setError("User not found.");
+        } else {
+          const data = (await profRes.json()) as { profile?: PublicProfile };
+          setProfile(data.profile ?? null);
+          setError(null);
+        }
+
+        if (sessRes.ok) {
+          const sess = (await sessRes.json()) as { authenticated?: boolean; user?: { username?: string } };
+          setIsOwner(
+            Boolean(
+              sess.authenticated &&
+                sess.user?.username &&
+                sess.user.username.toLowerCase() === username.toLowerCase(),
+            ),
+          );
+        }
+      } catch {
+        if (active) setError("Could not load profile.");
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+
+    void load();
+    return () => {
+      active = false;
+    };
+  }, [username]);
+
+  const flagUrl = getFlagUrl(profile?.flag);
+  const flagLabel = getFlagLabel(profile?.flag);
+
+  return (
+    <main
+      style={{
+        minHeight: "100dvh",
+        display: "grid",
+        placeItems: "center",
+        padding: "24px",
+        background: "#e8e8ec",
+        color: "#000000",
+        fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+      }}
+    >
+      <section
+        style={{
+          width: "100%",
+          maxWidth: "460px",
+          background: "#f8f8fa",
+          border: "2px solid #4a0f1c",
+          borderRadius: "6px 6px 0 0",
+          boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            background: "linear-gradient(180deg, #a23049 0%, #7d1d32 18%, #6d1a2c 82%, #4a0f1c 100%)",
+            color: "#ffffff",
+            fontWeight: "bold",
+            fontSize: "12px",
+            padding: "6px 10px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span>barron47.com &mdash; Profile</span>
+          <Link href="/" style={{ color: "#ffffff", fontSize: "11px" }}>
+            Home
+          </Link>
+        </div>
+
+        <div style={{ padding: "18px", display: "grid", gap: "14px", fontSize: "12px" }}>
+          {loading && <div>Loading profile…</div>}
+
+          {!loading && error && (
+            <div style={{ display: "grid", gap: "10px" }}>
+              <p style={{ margin: 0 }}>{error}</p>
+              <Link href="/" style={{ color: "#6d1a2c", fontWeight: "bold" }}>
+                ← Back to barron47
+              </Link>
+            </div>
+          )}
+
+          {!loading && profile && (
+            <>
+              <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
+                <div
+                  style={{
+                    width: 68,
+                    height: 68,
+                    borderRadius: "50%",
+                    overflow: "hidden",
+                    border: "2px solid #4a0f1c",
+                    background: "#e8e8ec",
+                    display: "grid",
+                    placeItems: "center",
+                    flexShrink: 0,
+                    fontWeight: "bold",
+                    fontSize: "24px",
+                    color: profile.color || "#6d1a2c",
+                  }}
+                >
+                  {profile.avatarUrl ? (
+                    <img
+                      src={profile.avatarUrl}
+                      alt={`${profile.username}'s avatar`}
+                      style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                    />
+                  ) : (
+                    profile.username.slice(0, 1).toUpperCase()
+                  )}
+                </div>
+
+                <div style={{ display: "grid", gap: "4px", minWidth: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                    {flagUrl && (
+                      <img
+                        src={flagUrl}
+                        alt={flagLabel || ""}
+                        title={flagLabel || undefined}
+                        width={21}
+                        height={14}
+                        style={{
+                          width: 21,
+                          height: 14,
+                          imageRendering: "pixelated",
+                          border: "1px solid rgba(0,0,0,0.28)",
+                          flexShrink: 0,
+                        }}
+                      />
+                    )}
+                    <h1
+                      style={{
+                        margin: 0,
+                        fontSize: "20px",
+                        lineHeight: 1.15,
+                        color: profile.color || "#111111",
+                        overflowWrap: "anywhere",
+                      }}
+                    >
+                      {profile.username}
+                    </h1>
+                  </div>
+                  <div style={{ fontSize: "11px", color: "#555555" }}>
+                    Joined {new Date(profile.createdAt).toLocaleDateString()}
+                    {flagLabel ? ` · ${flagLabel}` : ""}
+                  </div>
+                </div>
+              </div>
+
+              {profile.bio && (
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #a87b86",
+                    padding: "10px 12px",
+                    fontSize: "12px",
+                    lineHeight: 1.45,
+                    color: "#222222",
+                    whiteSpace: "pre-wrap",
+                    overflowWrap: "anywhere",
+                  }}
+                >
+                  {profile.bio}
+                </div>
+              )}
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #a87b86",
+                    padding: "10px 12px",
+                    display: "grid",
+                    gap: "3px",
+                  }}
+                >
+                  <span style={{ fontSize: "10px", fontWeight: "bold", color: "#6d1a2c", textTransform: "uppercase" }}>
+                    Tetris Best
+                  </span>
+                  {profile.tetrisBest ? (
+                    <>
+                      <strong style={{ fontSize: "16px" }}>
+                        {profile.tetrisBest.score.toLocaleString()}
+                      </strong>
+                      <span style={{ fontSize: "10px", color: "#555555" }}>
+                        Rank #{profile.tetrisBest.rank}
+                      </span>
+                    </>
+                  ) : (
+                    <span style={{ fontSize: "11px", color: "#777777" }}>Unranked</span>
+                  )}
+                </div>
+
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #a87b86",
+                    padding: "10px 12px",
+                    display: "grid",
+                    gap: "3px",
+                  }}
+                >
+                  <span style={{ fontSize: "10px", fontWeight: "bold", color: "#6d1a2c", textTransform: "uppercase" }}>
+                    TypeSite Best
+                  </span>
+                  {profile.typesiteBest ? (
+                    <>
+                      <strong style={{ fontSize: "16px" }}>{profile.typesiteBest.wpm} wpm</strong>
+                      <span style={{ fontSize: "10px", color: "#555555" }}>
+                        Rank #{profile.typesiteBest.rank} · {profile.typesiteBest.accuracy}% acc
+                      </span>
+                    </>
+                  ) : (
+                    <span style={{ fontSize: "11px", color: "#777777" }}>Unranked</span>
+                  )}
+                </div>
+              </div>
+
+              {isOwner && (
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <Link
+                    href="/account"
+                    style={{
+                      display: "inline-flex",
+                      alignItems: "center",
+                      height: "28px",
+                      padding: "0 14px",
+                      background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                      color: "#ffffff",
+                      border: "1px solid #4a0f1c",
+                      fontWeight: "bold",
+                      textDecoration: "none",
+                      fontSize: "11px",
+                    }}
+                  >
+                    Edit Profile
+                  </Link>
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+    </main>
+  );
+}

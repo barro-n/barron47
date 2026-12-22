@@ -181,24 +181,30 @@
   text-decoration: none;
 }
 
-.ts-btn-primary {
+.ts-btn-primary,
+.portal-root .win-app-body a.ts-btn-primary {
   background: var(--ts-scarlet);
   border: 1px solid #ff3333;
   color: #ffffff;
 }
 
-.ts-btn-primary:hover {
+.ts-btn-primary:hover,
+.portal-root .win-app-body a.ts-btn-primary:hover {
   background: var(--ts-accent);
+  color: #ffffff;
 }
 
-.ts-btn-ghost {
+.ts-btn-ghost,
+.portal-root .win-app-body a.ts-btn-ghost {
   background: var(--ts-bg-elevated);
   border: 1px solid var(--ts-border);
   color: var(--ts-text);
 }
 
-.ts-btn-ghost:hover {
+.ts-btn-ghost:hover,
+.portal-root .win-app-body a.ts-btn-ghost:hover {
   border-color: var(--ts-subtle);
+  color: #ffffff;
 }
 
 /* Typing Arena */

@@ -21,6 +21,16 @@
   text-decoration: underline;
 }
 
+.portal-root .win-app-body a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.portal-root .win-app-body a:hover {
+  background: transparent;
+  color: inherit;
+}
+
 .portal-root a:hover {
   background: #e0e8ff;
   color: #cc0000;

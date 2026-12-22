@@ -13,6 +13,7 @@ import {
   handleAdminListUsers,
   handleAdminRenameUser,
   handleAdminViewAs,
+  handleGetPublicProfile,
   handleSendVerificationEmail,
   handleUpdateProfile,
   handleUpgradeToT2,
@@ -1223,6 +1224,14 @@ function handleLocalContentRequest(
       return;
     }
     sendJson(res, 200, { ok: true, deleted: slug, docs: result.docs });
+    return;
+  }
+
+  // 5h. Public user profile API (never exposes email, passwordHash, or tier)
+  if (url.pathname.startsWith("/api/users/") && req.method === "GET") {
+    const username = decodeURIComponent(url.pathname.slice("/api/users/".length));
+    const result = handleGetPublicProfile(username);
+    sendJson(res, result.status, result.body, { "Cache-Control": "no-store" });
     return;
   }
 

@@ -335,7 +335,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     className="portal-header-avatar"
                   />
                 )}
-                <Link href="/account">
+                <Link href={sessionUser.username ? `/u/${encodeURIComponent(sessionUser.username)}` : "/account"}>
                   {getFlagUrl(sessionUser.flag) && (
                     /* eslint-disable-next-line @next/next/no-img-element */
                     <img

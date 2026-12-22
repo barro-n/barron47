@@ -582,12 +582,13 @@ export default function TypesiteApp() {
                             className="ts-lb-flag"
                           />
                         )}
-                        <span
+                        <a
+                          href={`/u/${encodeURIComponent(entry.username)}`}
                           className="ts-lb-name"
                           style={entry.color ? { color: entry.color } : undefined}
                         >
                           {entry.username}
-                        </span>
+                        </a>
                       </span>
                       <span className="ts-lb-acc">{entry.accuracy}%</span>
                       <span className="ts-lb-wpm">{entry.wpm} wpm</span>

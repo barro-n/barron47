@@ -9,6 +9,8 @@ import {
 import type { NormalizedAdminHeaders } from "./admin-http";
 import { sendVerificationEmail } from "./email";
 import { isValidFlagCode } from "./flags";
+import { loadTetrisLeaderboard } from "./tetris-leaderboard";
+import { loadTypesiteLeaderboard } from "./typesite-leaderboard";
 import {
   USER_SESSION_COOKIE,
   buildClearUserSessionCookie,
@@ -56,6 +58,7 @@ function sanitizeUser(u: UserRecord) {
     avatarUrl: u.avatarUrl || null,
     color: u.color || null,
     flag: u.flag || null,
+    bio: u.bio || null,
     createdAt: u.createdAt,
   };
 }
@@ -351,7 +354,7 @@ export function handleVerifyEmailToken(token: string | null | undefined): {
 
 export function handleUpdateProfile(
   headers: NormalizedAdminHeaders,
-  body: { avatarUrl?: unknown; color?: unknown; flag?: unknown },
+  body: { avatarUrl?: unknown; color?: unknown; flag?: unknown; bio?: unknown },
 ): AuthHttpResult {
   if (!isSameOriginRequest(headers)) {
     return { status: 403, body: { error: "Cross-origin requests are not allowed." } };
@@ -402,6 +405,16 @@ export function handleUpdateProfile(
       updates.flag = body.flag.trim().toLowerCase();
     } else {
       return { status: 400, body: { error: "Invalid flag code." } };
+    }
+  }
+
+  if ("bio" in body) {
+    if (body.bio === null || body.bio === "") {
+      updates.bio = null;
+    } else if (typeof body.bio === "string") {
+      updates.bio = body.bio.trim().slice(0, 300) || null;
+    } else {
+      return { status: 400, body: { error: "Description must be text (max 300 characters)." } };
     }
   }
 
@@ -471,6 +484,53 @@ export function handleAdminViewAs(
       },
     },
     setCookies: [buildUserSessionCookie(token, secure)],
+  };
+}
+
+export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
+  const target = rawUsername.trim().toLowerCase();
+  if (!target) return { status: 400, body: { error: "Invalid username." } };
+  const user = loadUsers().find((u) => (u.username || "").toLowerCase() === target);
+  if (!user) return { status: 404, body: { error: "User not found." } };
+
+  const tetrisBoard = loadTetrisLeaderboard();
+  const tetrisIdx = tetrisBoard.findIndex(
+    (e) => e.userId === user.id || e.username.toLowerCase() === user.username.toLowerCase(),
+  );
+  const typesiteBoard = loadTypesiteLeaderboard();
+  const typesiteIdx = typesiteBoard.findIndex(
+    (e) => e.userId === user.id || e.username.toLowerCase() === user.username.toLowerCase(),
+  );
+
+  return {
+    status: 200,
+    body: {
+      profile: {
+        username: user.username,
+        avatarUrl: user.avatarUrl || null,
+        color: user.color || null,
+        flag: user.flag || null,
+        bio: user.bio || null,
+        createdAt: user.createdAt,
+        tetrisBest:
+          tetrisIdx >= 0
+            ? {
+                score: tetrisBoard[tetrisIdx].score,
+                rank: tetrisIdx + 1,
+                lines: tetrisBoard[tetrisIdx].lines,
+                level: tetrisBoard[tetrisIdx].level,
+              }
+            : null,
+        typesiteBest:
+          typesiteIdx >= 0
+            ? {
+                wpm: typesiteBoard[typesiteIdx].wpm,
+                accuracy: typesiteBoard[typesiteIdx].accuracy,
+                rank: typesiteIdx + 1,
+              }
+            : null,
+      },
+    },
   };
 }
 
