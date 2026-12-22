@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { getFlagLabel, getFlagUrl } from "@/app/lib/flags";
 
 type PublicProfile = {
@@ -81,6 +82,42 @@ export function ProfileView({ username }: { username: string }) {
     };
   }, [username]);
 
+  const [ready, setReady] = useState(false);
+
+  // Wait for profile avatar/flag images to decode before lifting the full-screen loader
+  useEffect(() => {
+    if (loading) return;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      setReady(true);
+    };
+    const timer = window.setTimeout(finish, 1200);
+    const frame = window.requestAnimationFrame(() => {
+      const imgs = Array.from(document.querySelectorAll("main img"));
+      const pending = imgs.filter((img) => !(img as HTMLImageElement).complete);
+      if (pending.length === 0) {
+        finish();
+        return;
+      }
+      let remaining = pending.length;
+      const onSettled = () => {
+        remaining -= 1;
+        if (remaining <= 0) finish();
+      };
+      for (const img of pending) {
+        img.addEventListener("load", onSettled, { once: true });
+        img.addEventListener("error", onSettled, { once: true });
+      }
+    });
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [loading]);
+
   const flagUrl = getFlagUrl(profile?.flag);
   const flagLabel = getFlagLabel(profile?.flag);
   const lastOnline = formatLastOnline(profile?.lastSeenAt ?? null);
@@ -97,6 +134,18 @@ export function ProfileView({ username }: { username: string }) {
         fontFamily: "Tahoma, Verdana, Arial, sans-serif",
       }}
     >
+      {!ready && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 200,
+            background: "#ffffff",
+          }}
+        >
+          <AppLoadingBar name={username} />
+        </div>
+      )}
       <section
         style={{
           width: "100%",

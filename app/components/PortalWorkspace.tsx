@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
@@ -119,6 +120,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const [assetsReady, setAssetsReady] = useState(false);
   const [frOpen, setFrOpen] = useState(false);
   const [frEmail, setFrEmail] = useState("");
   const [frMessage, setFrMessage] = useState("");
@@ -235,6 +237,40 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       .finally(() => setSessionChecked(true));
   }, []);
 
+  // Wait until session state and initial home images are loaded before revealing the page
+  useEffect(() => {
+    if (!sessionChecked || assetsReady) return;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      setAssetsReady(true);
+    };
+    const timer = window.setTimeout(finish, 1200);
+    const frame = window.requestAnimationFrame(() => {
+      const imgs = Array.from(document.querySelectorAll(".portal-root img"));
+      const pending = imgs.filter((img) => !(img as HTMLImageElement).complete);
+      if (pending.length === 0) {
+        finish();
+        return;
+      }
+      let remaining = pending.length;
+      const onSettled = () => {
+        remaining -= 1;
+        if (remaining <= 0) finish();
+      };
+      for (const img of pending) {
+        img.addEventListener("load", onSettled, { once: true });
+        img.addEventListener("error", onSettled, { once: true });
+      }
+    });
+    return () => {
+      done = true;
+      window.clearTimeout(timer);
+      window.cancelAnimationFrame(frame);
+    };
+  }, [sessionChecked, assetsReady]);
+
   // Read incoming deep link query params (or initialApp route) on mount
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
@@ -317,6 +353,18 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
   return (
     <div className="portal-root">
+      {!assetsReady && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 200,
+            background: "#ffffff",
+          }}
+        >
+          <AppLoadingBar name="barron47" />
+        </div>
+      )}
       <header className="portal-header">
         <div className="portal-brand-wrap">
           <PortalBrand />
@@ -367,8 +415,11 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           ) : (
             <>
               <Link href="/login">SIGN IN</Link>
-              <span>|</span>
-              <Link href="/signup">CREATE ACCOUNT</Link>
+              <span className="portal-header-sep" aria-hidden="true">|</span>
+              <Link href="/signup">
+                <span className="portal-auth-full">CREATE ACCOUNT</span>
+                <span className="portal-auth-short">SIGN UP</span>
+              </Link>
             </>
           )}
         </div>

@@ -415,3 +415,50 @@ button {
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   color: var(--ink);
 }
+
+/* Shared full-screen / in-app loading bar */
+.app-loading {
+  height: 100%;
+  width: 100%;
+  min-height: 220px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  color: #141514;
+  background: #ffffff;
+}
+
+.app-loading-track {
+  width: 112px;
+  height: 2px;
+  background: rgba(20, 21, 20, 0.14);
+  overflow: hidden;
+  position: relative;
+}
+
+.app-loading-track span {
+  position: absolute;
+  inset: 0 auto 0 -42%;
+  width: 42%;
+  background: #6d1a2c;
+  animation: portal-app-loading-sweep 1s ease-in-out infinite;
+}
+
+@keyframes portal-app-loading-sweep {
+  from {
+    transform: translateX(0);
+  }
+  to {
+    transform: translateX(340%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-loading-track span {
+    left: 0;
+    width: 100%;
+    animation: none;
+  }
+}

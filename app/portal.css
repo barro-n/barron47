@@ -43,8 +43,9 @@
   background: #000000;
   color: #ffffff;
   border-top: 1px solid #000000;
-  border-bottom: 1px solid #1f1f1f;
+  border-bottom: 3px solid #6d1a2c;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  overflow: hidden;
   padding: 7px 16px;
   display: flex;
   align-items: center;
@@ -790,9 +791,194 @@
   background: linear-gradient(135deg, transparent 50%, #4a0f1c 50%, #4a0f1c 65%, transparent 65%, transparent 78%, #4a0f1c 78%);
 }
 
+.portal-auth-short {
+  display: none;
+}
+
 @media (max-width: 780px) {
+  .portal-header {
+    flex-wrap: nowrap;
+    padding: 7px 10px;
+    gap: 8px;
+  }
+
+  .portal-brand-wrap {
+    min-width: 0;
+    flex-shrink: 1;
+  }
+
+  .portal-brand-logo {
+    height: 17px;
+    max-width: 148px;
+  }
+
+  .portal-header-links {
+    flex-wrap: nowrap;
+    flex-shrink: 0;
+    gap: 5px;
+    min-width: 0;
+  }
+
+  .portal-header-sep {
+    display: none;
+  }
+
+  .portal-auth-full {
+    display: none;
+  }
+
+  .portal-auth-short {
+    display: inline;
+  }
+
+  .portal-header-links a,
+  .portal-header-links button {
+    font-size: 10px;
+    padding: 3px 7px;
+    line-height: 1.2;
+  }
+
+  .portal-header-account {
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .portal-header-account a span {
+    max-width: 88px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .portal-header-avatar {
+    width: 20px;
+    height: 20px;
+  }
+
   .portal-page {
     grid-template-columns: 1fr;
-    padding: 0 12px 16px;
+    padding: 10px 10px 64px;
+    gap: 10px;
+  }
+
+  .portal-rail {
+    padding: 6px;
+  }
+
+  .portal-rail ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 12px;
+    margin-bottom: 8px;
+  }
+
+  .portal-rail li {
+    border-bottom: 0;
+    padding: 3px 0;
+    font-size: 12px;
+  }
+
+  .portal-main {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .portal-card {
+    width: 100%;
+    height: 100%;
+  }
+
+  .portal-footer {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
+    font-size: 11px;
+  }
+
+  /* Full-screen app windows on mobile for comfortable touch use */
+  .win-app {
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100dvh !important;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 60 !important;
+  }
+
+  .win-app-title {
+    cursor: default;
+    padding: 8px 8px 8px 12px;
+    font-size: 13px;
+    padding-top: max(8px, env(safe-area-inset-top));
+  }
+
+  .win-app-controls {
+    gap: 6px;
+  }
+
+  .win-app-controls button {
+    width: 28px;
+    height: 26px;
+    font-size: 14px;
+    line-height: 22px;
+  }
+
+  .win-app-resize {
+    display: none;
+  }
+
+  /* Mobile-friendly Site Chat dock */
+  .win-chat {
+    right: 8px;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: 8px;
+    width: auto !important;
+    max-height: 58dvh;
+  }
+
+  .win-chat.minimized {
+    left: auto;
+    right: 8px;
+    width: auto !important;
+    min-width: 132px;
+  }
+
+  .win-chat-resize-tl {
+    display: none;
+  }
+
+  .win-chat-controls button {
+    width: 26px;
+    height: 22px;
+    font-size: 13px;
+  }
+
+  /* Prevent iOS Safari auto-zoom on chat inputs */
+  .win-chat-nick-row input,
+  .win-chat-input-row input {
+    height: 30px;
+    font-size: 16px;
+  }
+
+  .win-chat-input-row button {
+    height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 420px) {
+  .portal-brand-logo {
+    height: 15px;
+    max-width: 126px;
+  }
+
+  .portal-main {
+    grid-template-columns: 1fr;
   }
 }
