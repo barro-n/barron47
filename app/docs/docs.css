@@ -264,9 +264,11 @@
   display: grid;
   font-size: 15px;
   gap: 10px;
+  list-style-position: outside;
+  list-style-type: disc;
   margin: 0 0 22px;
   max-width: 65ch;
-  padding-left: 18px;
+  padding-left: 22px;
 }
 
 .docsite-article li::marker {
