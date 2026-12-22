@@ -25,6 +25,12 @@ import { loadUsers } from "./app/lib/user-auth";
 import { censorProfanity } from "./app/lib/profanity";
 import { writeNonOverlappingChatBackup } from "./app/lib/chat-backup";
 import {
+  addCanvasStroke,
+  clearCanvasDoc,
+  deleteCanvasStroke,
+  getCanvasDelta,
+} from "./app/lib/canvas-store";
+import {
   attachLeaderboardProfiles,
   clearTetrisLeaderboard,
   deleteTetrisScore,
@@ -951,6 +957,84 @@ function handleLocalContentRequest(
         .catch(() => {
           sendJson(res, 400, { error: "Invalid JSON body." });
         });
+      return;
+    }
+  }
+
+  // 5e. Live shared interactive Canvas (data/canvas.json)
+  if (url.pathname === "/api/canvas" || url.pathname.startsWith("/api/canvas/")) {
+    if (url.pathname === "/api/canvas" && req.method === "GET") {
+      const since = Number(url.searchParams.get("since") ?? "0");
+      sendJson(res, 200, getCanvasDelta(since), { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (url.pathname === "/api/canvas" && req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin canvas requests are not allowed." });
+        return;
+      }
+      const sessionRes = getAuthSession(reqHeaders);
+      const userObj =
+        sessionRes.status === 200 && sessionRes.body.authenticated
+          ? (sessionRes.body.user as { id?: string; username?: string } | undefined)
+          : undefined;
+
+      void readRequestBody(req, 128 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = addCanvasStroke({
+            brush: body.brush,
+            color: body.color,
+            size: body.size,
+            points: body.points,
+            author: userObj?.username || "guest",
+            userId: userObj?.id || null,
+          });
+          if (!result.ok) {
+            sendJson(res, result.status, { error: result.error });
+            return;
+          }
+          sendJson(res, 201, { ok: true, stroke: result.stroke });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+
+    if (url.pathname === "/api/canvas" && req.method === "DELETE") {
+      const auth = authorizeAdminRole(reqHeaders);
+      if (!auth.ok) {
+        req.resume();
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      const cleared = clearCanvasDoc();
+      sendJson(res, 200, { ok: true, resetAt: cleared.resetAt });
+      return;
+    }
+
+    if (url.pathname.startsWith("/api/canvas/") && req.method === "DELETE") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin canvas requests are not allowed." });
+        return;
+      }
+      const id = decodeURIComponent(url.pathname.slice("/api/canvas/".length));
+      const sessionRes = getAuthSession(reqHeaders);
+      const userObj =
+        sessionRes.status === 200 && sessionRes.body.authenticated
+          ? (sessionRes.body.user as { id?: string; role?: string } | undefined)
+          : undefined;
+      const result = deleteCanvasStroke(id, {
+        userId: userObj?.id || null,
+        isAdmin: userObj?.role === "admin",
+      });
+      if (!result.ok) {
+        sendJson(res, result.status, { error: result.error || "Could not delete stroke." });
+        return;
+      }
+      sendJson(res, 200, { ok: true, deleted: id });
       return;
     }
   }

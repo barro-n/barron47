@@ -138,11 +138,9 @@ export default function AdminPage() {
   const [signedInUser, setSignedInUser] = useState<string | null>(null);
   const [authConfigured, setAuthConfigured] = useState(true);
   const [devBypassAllowed, setDevBypassAllowed] = useState(false);
-  const [unlocking, setUnlocking] = useState(false);
-  const [passcode, setPasscode] = useState("");
-  const [authError, setAuthError] = useState("");
 
   const [tab, setTab] = useState<AdminTab>("upload");
+  const isContentTab = tab === "upload" || tab === "article" || tab === "index";
   const [chatCount, setChatCount] = useState<number>(0);
   const [chatBackupDir, setChatBackupDir] = useState<string>("/var/lib/barron47/chat-backups");
   const [chatBackups, setChatBackups] = useState<ChatBackupEntry[]>([]);
@@ -309,8 +307,7 @@ export default function AdminPage() {
 
   const handleAuthExpired = useCallback((message: string) => {
     setUnlocked(false);
-    setPasscode("");
-    setAuthError(message);
+    setStatusMessage(message);
   }, []);
 
   const builtinItems = useMemo(
@@ -532,42 +529,6 @@ export default function AdminPage() {
     } finally {
       setSavingEdit(false);
     }
-  };
-
-  const submitLogin = async (secret: string) => {
-    setUnlocking(true);
-    setAuthError("");
-    try {
-      const res = await fetch("/api/admin/login", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ passcode: secret }),
-      });
-      const data = (await res.json().catch(() => ({}))) as {
-        ok?: boolean;
-        error?: string;
-      };
-      if (!res.ok || !data.ok) {
-        setAuthError(data.error || `Login failed (HTTP ${res.status}).`);
-        return;
-      }
-      setUnlocked(true);
-      setPasscode("");
-    } catch {
-      setAuthError("Could not reach admin login endpoint.");
-    } finally {
-      setUnlocking(false);
-    }
-  };
-
-  const handleUnlock = (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!passcode.trim()) {
-      setAuthError("Enter admin passcode.");
-      return;
-    }
-    void submitLogin(passcode);
   };
 
   const applySelectedFile = (file: File) => {
@@ -1036,6 +997,7 @@ export default function AdminPage() {
     <main className="admin-shell">
       <header className="admin-topbar">
         <div className="admin-brand">
+          <strong>barron47.com &mdash; Admin</strong>
           <span className="admin-storage-pill">
             {storageMode === "disk" ? "DISK" : "LOCAL"}
           </span>
@@ -1044,24 +1006,12 @@ export default function AdminPage() {
         <nav className="admin-nav" aria-label="Admin sections">
           <button
             type="button"
-            className={tab === "upload" ? "admin-tab active" : "admin-tab"}
-            onClick={() => setTab("upload")}
+            className={isContentTab ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              if (!isContentTab) setTab("upload");
+            }}
           >
-            Upload
-          </button>
-          <button
-            type="button"
-            className={tab === "article" ? "admin-tab active" : "admin-tab"}
-            onClick={() => setTab("article")}
-          >
-            Article
-          </button>
-          <button
-            type="button"
-            className={tab === "index" ? "admin-tab active" : "admin-tab"}
-            onClick={() => setTab("index")}
-          >
-            Index ({activeManagedEntries.length})
+            Content ({activeManagedEntries.length})
           </button>
           <button
             type="button"
@@ -1157,7 +1107,6 @@ export default function AdminPage() {
                 credentials: "same-origin",
               }).finally(() => {
                 setUnlocked(false);
-                setPasscode("");
               });
             }}
           >
@@ -1199,7 +1148,39 @@ export default function AdminPage() {
           </div>
         </aside>
 
-        <section className="admin-main">
+        <section className="admin-main" style={{ display: "grid", gap: "10px", alignContent: "start" }}>
+          {isContentTab && (
+            <div className="admin-subnav" role="tablist" aria-label="Content tools">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "upload"}
+                className={tab === "upload" ? "admin-subtab active" : "admin-subtab"}
+                onClick={() => setTab("upload")}
+              >
+                Upload File
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "article"}
+                className={tab === "article" ? "admin-subtab active" : "admin-subtab"}
+                onClick={() => setTab("article")}
+              >
+                Web Article
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={tab === "index"}
+                className={tab === "index" ? "admin-subtab active" : "admin-subtab"}
+                onClick={() => setTab("index")}
+              >
+                Index ({activeManagedEntries.length})
+              </button>
+            </div>
+          )}
+
           {tab === "upload" && (
             <form className="admin-panel" onSubmit={handleUploadSubmit}>
               <div className="admin-panel-head">

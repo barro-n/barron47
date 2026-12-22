@@ -1,0 +1,206 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+export const CANVAS_WIDTH = 2400;
+export const CANVAS_HEIGHT = 1600;
+export const MAX_CANVAS_STROKES = 5000;
+export const MAX_POINTS_PER_STROKE = 600;
+
+export type CanvasBrush = "pen" | "marker" | "spray" | "calligraphy" | "neon" | "eraser";
+
+export const VALID_BRUSHES = new Set<CanvasBrush>([
+  "pen",
+  "marker",
+  "spray",
+  "calligraphy",
+  "neon",
+  "eraser",
+]);
+
+export type CanvasPoint = [number, number];
+
+export type CanvasStroke = {
+  id: string;
+  seq: number;
+  brush: CanvasBrush;
+  color: string;
+  size: number;
+  points: CanvasPoint[];
+  author: string;
+  userId: string | null;
+  createdAt: string;
+};
+
+type CanvasDocument = {
+  version: number;
+  nextSeq: number;
+  resetAt: string | null;
+  strokes: CanvasStroke[];
+};
+
+const EMPTY_DOC: CanvasDocument = {
+  version: 1,
+  nextSeq: 1,
+  resetAt: null,
+  strokes: [],
+};
+
+export function getCanvasFilePath(): string {
+  const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
+  return path.join(dataDir, "canvas.json");
+}
+
+function loadCanvasDoc(): CanvasDocument {
+  try {
+    const raw = readFileSync(getCanvasFilePath(), "utf8");
+    const parsed = JSON.parse(raw) as Partial<CanvasDocument>;
+    const strokes = Array.isArray(parsed.strokes) ? (parsed.strokes as CanvasStroke[]) : [];
+    const maxSeq = strokes.reduce((m, s) => (typeof s.seq === "number" && s.seq > m ? s.seq : m), 0);
+    return {
+      version: 1,
+      nextSeq: typeof parsed.nextSeq === "number" && parsed.nextSeq > maxSeq ? parsed.nextSeq : maxSeq + 1,
+      resetAt: typeof parsed.resetAt === "string" ? parsed.resetAt : null,
+      strokes,
+    };
+  } catch {
+    return { ...EMPTY_DOC, strokes: [] };
+  }
+}
+
+function saveCanvasDoc(doc: CanvasDocument): void {
+  const filePath = getCanvasFilePath();
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, JSON.stringify(doc) + "\n", "utf8");
+}
+
+export function getCanvasDelta(sinceSeq: number): {
+  width: number;
+  height: number;
+  nextSeq: number;
+  resetAt: string | null;
+  strokes: CanvasStroke[];
+} {
+  const doc = loadCanvasDoc();
+  const safeSince = Number.isFinite(sinceSeq) && sinceSeq > 0 ? Math.floor(sinceSeq) : 0;
+  const strokes = safeSince > 0 ? doc.strokes.filter((s) => s.seq > safeSince) : doc.strokes;
+  return {
+    width: CANVAS_WIDTH,
+    height: CANVAS_HEIGHT,
+    nextSeq: doc.nextSeq,
+    resetAt: doc.resetAt,
+    strokes,
+  };
+}
+
+export function addCanvasStroke(input: {
+  brush: unknown;
+  color: unknown;
+  size: unknown;
+  points: unknown;
+  author: string;
+  userId: string | null;
+}): { ok: true; stroke: CanvasStroke } | { ok: false; status: number; error: string } {
+  const brush = typeof input.brush === "string" ? input.brush.trim().toLowerCase() : "pen";
+  if (!VALID_BRUSHES.has(brush as CanvasBrush)) {
+    return { ok: false, status: 400, error: "Invalid brush type." };
+  }
+
+  const rawColor = typeof input.color === "string" ? input.color.trim() : "#000000";
+  const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor.toLowerCase() : "#000000";
+
+  const rawSize = typeof input.size === "number" ? input.size : NaN;
+  if (!Number.isFinite(rawSize) || rawSize < 1 || rawSize > 80) {
+    return { ok: false, status: 400, error: "Brush size must be between 1 and 80." };
+  }
+  const size = Math.round(rawSize * 10) / 10;
+
+  if (!Array.isArray(input.points) || input.points.length === 0) {
+    return { ok: false, status: 400, error: "Stroke must contain at least one point." };
+  }
+
+  const points: CanvasPoint[] = [];
+  const step = Math.max(1, Math.ceil(input.points.length / MAX_POINTS_PER_STROKE));
+  for (let i = 0; i < input.points.length; i += step) {
+    const pt = input.points[i];
+    if (!Array.isArray(pt) || pt.length < 2) continue;
+    const x = Number(pt[0]);
+    const y = Number(pt[1]);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    points.push([
+      Math.max(0, Math.min(CANVAS_WIDTH, Math.round(x * 10) / 10)),
+      Math.max(0, Math.min(CANVAS_HEIGHT, Math.round(y * 10) / 10)),
+    ]);
+  }
+  // Always include final point for accurate stroke endpoints
+  const lastRaw = input.points[input.points.length - 1];
+  if (Array.isArray(lastRaw) && lastRaw.length >= 2) {
+    const lx = Number(lastRaw[0]);
+    const ly = Number(lastRaw[1]);
+    if (Number.isFinite(lx) && Number.isFinite(ly)) {
+      const clamped: CanvasPoint = [
+        Math.max(0, Math.min(CANVAS_WIDTH, Math.round(lx * 10) / 10)),
+        Math.max(0, Math.min(CANVAS_HEIGHT, Math.round(ly * 10) / 10)),
+      ];
+      const prev = points[points.length - 1];
+      if (!prev || prev[0] !== clamped[0] || prev[1] !== clamped[1]) {
+        points.push(clamped);
+      }
+    }
+  }
+
+  if (points.length === 0) {
+    return { ok: false, status: 400, error: "No valid points in stroke." };
+  }
+
+  const doc = loadCanvasDoc();
+  const seq = doc.nextSeq;
+  const stroke: CanvasStroke = {
+    id: `${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 6)}`,
+    seq,
+    brush: brush as CanvasBrush,
+    color,
+    size,
+    points,
+    author: input.author.slice(0, 24) || "guest",
+    userId: input.userId,
+    createdAt: new Date().toISOString(),
+  };
+
+  doc.nextSeq = seq + 1;
+  doc.strokes.push(stroke);
+  if (doc.strokes.length > MAX_CANVAS_STROKES) {
+    doc.strokes = doc.strokes.slice(-MAX_CANVAS_STROKES);
+  }
+  saveCanvasDoc(doc);
+
+  return { ok: true, stroke };
+}
+
+export function deleteCanvasStroke(
+  id: string,
+  requester: { userId: string | null; isAdmin: boolean },
+): { ok: boolean; status: number; error?: string } {
+  const doc = loadCanvasDoc();
+  const idx = doc.strokes.findIndex((s) => s.id === id);
+  if (idx < 0) return { ok: false, status: 404, error: "Stroke not found." };
+  const target = doc.strokes[idx];
+  const isOwner = Boolean(requester.userId && target.userId === requester.userId);
+  if (!requester.isAdmin && !isOwner) {
+    return { ok: false, status: 403, error: "You can only undo your own strokes." };
+  }
+  doc.strokes.splice(idx, 1);
+  doc.resetAt = new Date().toISOString();
+  saveCanvasDoc(doc);
+  return { ok: true, status: 200 };
+}
+
+export function clearCanvasDoc(): { resetAt: string } {
+  const resetAt = new Date().toISOString();
+  saveCanvasDoc({
+    version: 1,
+    nextSeq: 1,
+    resetAt,
+    strokes: [],
+  });
+  return { resetAt };
+}

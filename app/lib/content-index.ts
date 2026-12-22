@@ -423,13 +423,16 @@ function extractBlocksFromContainer(
   const tokenRegex =
     /<(h2|h3|h4|p|blockquote|li)\b[^>]*>([\s\S]*?)<\/\1>|<img\b([^>]*?)>/gi;
 
+  const NOISE_TEXT = /^(share|tweet|pin|email|copy link|subscribe|sign up|sign in|log in|read more|continue reading|advertisement|sponsored|comments?|leave a reply|back to top)$/i;
+
   for (const match of containerHtml.matchAll(tokenRegex)) {
-    if (blocks.length >= 220) break;
+    if (blocks.length >= 260) break;
 
     if (match[1]) {
       const tag = match[1].toLowerCase();
       const text = stripTags(match[2]);
-      if (!text || text.length < (tag === "p" || tag === "li" ? 28 : 4)) continue;
+      if (!text || text.length < (tag === "p" || tag === "li" ? 15 : 4)) continue;
+      if (NOISE_TEXT.test(text)) continue;
       if (seenText.has(text)) continue;
       seenText.add(text);
 
@@ -444,11 +447,25 @@ function extractBlocksFromContainer(
       }
     } else if (match[3]) {
       const attrs = match[3];
-      const srcMatch = /\b(?:src|data-src)=["']([^"']+)["']/i.exec(attrs);
+      // Skip explicit 1x1 tracking pixels
+      if (/\b(?:width|height)=["']?1["']?(?:\s|$)/i.test(attrs)) continue;
+      const srcMatch =
+        /\b(?:data-lazy-src|data-original|data-src|data-url|src)=["']([^"']+)["']/i.exec(attrs);
+      let rawSrc = srcMatch?.[1];
+      if (!rawSrc || rawSrc.startsWith("data:")) {
+        const srcsetMatch = /\b(?:data-srcset|srcset)=["']([^"']+)["']/i.exec(attrs);
+        if (srcsetMatch?.[1]) {
+          const candidates = srcsetMatch[1]
+            .split(",")
+            .map((part) => part.trim().split(/\s+/)[0])
+            .filter(Boolean);
+          rawSrc = candidates[candidates.length - 1] ?? candidates[0];
+        }
+      }
       const altMatch = /\balt=["']([^"']*)["']/i.exec(attrs);
-      const src = resolveUrl(srcMatch?.[1], sourceUrl);
+      const src = resolveUrl(rawSrc, sourceUrl);
       if (!src || seenImages.has(src)) continue;
-      if (/icon|logo|avatar|sprite|pixel|spacer/i.test(src)) continue;
+      if (/icon|logo|avatar|sprite|pixel|spacer|badge|emoji|1x1/i.test(src)) continue;
       const alt = altMatch?.[1] ? decodeHtmlEntities(altMatch[1]) : "";
       seenImages.add(src);
       images.push({ src, alt });
@@ -479,7 +496,14 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Extract
     fallbackSite;
 
   const byline =
-    readMetaContent(html, ["author", "article:author", "parsely-author", "dc.creator"]) ??
+    readMetaContent(html, [
+      "author",
+      "article:author",
+      "parsely-author",
+      "dc.creator",
+      "byl",
+      "twitter:creator",
+    ]) ??
     jsonLd.author ??
     null;
   const siteName = readMetaContent(html, ["og:site_name", "application-name"]) ?? fallbackSite;
@@ -490,36 +514,47 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Extract
       "publish-date",
       "date",
       "dc.date.issued",
+      "parsely-pub-date",
     ]) ??
     jsonLd.publishedAt ??
     null;
   const description = readMetaContent(html, ["og:description", "description", "twitter:description"]);
   const leadImage = resolveUrl(
-    readMetaContent(html, ["og:image", "twitter:image", "twitter:image:src"]),
+    readMetaContent(html, ["og:image:secure_url", "og:image", "twitter:image", "twitter:image:src"]),
     sourceUrl,
   );
 
   // Strip non-content elements before extracting body blocks.
   const cleaned = html
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(script|style|noscript|svg|iframe|form|nav|footer|aside)\b[\s\S]*?<\/\1>/gi, " ");
+    .replace(/<(script|style|noscript|svg|iframe|form|nav|footer|aside|header|button)\b[\s\S]*?<\/\1>/gi, " ");
 
-  // Evaluate all <article> tags, <main>, and <body> so small promo <article> cards never win.
+  // Evaluate semantic containers (<article>, <main>, itemprop="articleBody", known CMS classes)
+  // plus <body> fallback so teaser cards & promo widgets never shadow the real story.
   const candidates: Array<{ priority: number; html: string }> = [];
   for (const m of cleaned.matchAll(/<article\b[^>]*>([\s\S]*?)<\/article>/gi)) {
     if (m[1]) candidates.push({ priority: 2, html: m[1] });
   }
   const mainMatch = /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(cleaned);
   if (mainMatch?.[1]) candidates.push({ priority: 2, html: mainMatch[1] });
+  const roleMainMatch = /<div\b[^>]*\brole=["']main["'][^>]*>([\s\S]*?)<\/div>/i.exec(cleaned);
+  if (roleMainMatch?.[1]) candidates.push({ priority: 1.8, html: roleMainMatch[1] });
+  const articleBodyProp = /<div\b[^>]*\bitemprop=["']articleBody["'][^>]*>([\s\S]*?)<\/div>/i.exec(cleaned);
+  if (articleBodyProp?.[1]) candidates.push({ priority: 2.3, html: articleBodyProp[1] });
+  for (const m of cleaned.matchAll(
+    /<(?:div|section)\b[^>]*\bclass=["'][^"']*\b(?:available-content|post-content|entry-content|article-body|story-body|rich-text)\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:div|section)>/gi,
+  )) {
+    if (m[1]) candidates.push({ priority: 2.1, html: m[1] });
+  }
   const bodyMatch = /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(cleaned);
   candidates.push({ priority: 1, html: bodyMatch?.[1] ?? cleaned });
 
   let best = extractBlocksFromContainer(candidates[0].html, sourceUrl, leadImage, title);
-  let bestScore = best.proseWords * (candidates[0].priority === 2 ? 1.25 : 1);
+  let bestScore = best.proseWords * candidates[0].priority;
 
   for (let i = 1; i < candidates.length; i += 1) {
     const extracted = extractBlocksFromContainer(candidates[i].html, sourceUrl, leadImage, title);
-    const score = extracted.proseWords * (candidates[i].priority === 2 ? 1.25 : 1);
+    const score = extracted.proseWords * candidates[i].priority;
     if (score > bestScore) {
       best = extracted;
       bestScore = score;
@@ -531,9 +566,9 @@ export function extractArticleFromHtml(html: string, sourceUrl: string): Extract
 
   // Fallback to JSON-LD articleBody if HTML extraction returned very little text.
   if (best.proseWords < 80 && jsonLd.articleBody) {
-    const paragraphs = jsonLd.articleBody
-      .split(/(?:\r?\n){2,}/)
-      .map((p) => p.trim())
+    const rawBody = jsonLd.articleBody;
+    const paragraphs = (rawBody.includes("\n\n") ? rawBody.split(/(?:\r?\n){2,}/) : rawBody.split(/\r?\n/))
+      .map((p) => stripTags(p))
       .filter((p) => p.length > 20);
     if (paragraphs.length) {
       blocks = paragraphs.map((text) => ({ type: "paragraph", text }));

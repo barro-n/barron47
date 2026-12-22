@@ -1,0 +1,209 @@
+.canvas-app {
+  background: #d4d0c8;
+  color: #000000;
+  display: grid;
+  font-family: Tahoma, Verdana, Arial, sans-serif;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  user-select: none;
+}
+
+.canvas-toolbar {
+  align-items: center;
+  background: #ece9d8;
+  border-bottom: 2px solid #4a0f1c;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 6px 10px;
+}
+
+.canvas-tool-group {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.canvas-group-label {
+  color: #4a0f1c;
+  font-size: 10px;
+  font-weight: bold;
+  letter-spacing: 0.04em;
+  margin-right: 2px;
+  text-transform: uppercase;
+}
+
+.canvas-btn {
+  background: linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%);
+  border-top: 1px solid #ffffff;
+  border-left: 1px solid #ffffff;
+  border-right: 1px solid #404040;
+  border-bottom: 1px solid #404040;
+  color: #111111;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: bold;
+  min-height: 24px;
+  padding: 2px 7px;
+  white-space: nowrap;
+}
+
+.canvas-btn:hover {
+  background: #f9f7f2;
+  color: #6d1a2c;
+}
+
+.canvas-btn.active {
+  background: linear-gradient(180deg, #a23049 0%, #6d1a2c 100%);
+  border-color: #4a0f1c;
+  color: #ffffff;
+}
+
+.canvas-btn:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
+
+.canvas-btn-danger {
+  background: #fef2f2;
+  border: 1px solid #b91c1c;
+  color: #991b1b;
+}
+
+.canvas-btn-danger:hover {
+  background: #fee2e2;
+  color: #7f1d1d;
+}
+
+.canvas-swatches {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  max-width: 268px;
+}
+
+.canvas-swatch {
+  border: 1px solid #444444;
+  cursor: pointer;
+  height: 15px;
+  padding: 0;
+  width: 15px;
+}
+
+.canvas-swatch.active {
+  outline: 2px solid #000000;
+  outline-offset: 1px;
+  z-index: 1;
+}
+
+.canvas-color-picker {
+  border: 1px solid #404040;
+  cursor: pointer;
+  height: 22px;
+  padding: 0;
+  width: 24px;
+}
+
+.canvas-size-slider {
+  accent-color: #6d1a2c;
+  cursor: pointer;
+  width: 76px;
+}
+
+.canvas-size-readout {
+  color: #111111;
+  font-family: var(--font-mono-ui, monospace);
+  font-size: 10px;
+  font-weight: bold;
+  min-width: 30px;
+  text-align: right;
+}
+
+.canvas-viewport {
+  background-color: #b8b3a8;
+  background-image:
+    linear-gradient(45deg, rgba(255, 255, 255, 0.22) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(255, 255, 255, 0.22) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.22) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.22) 75%);
+  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
+  background-size: 20px 20px;
+  min-height: 0;
+  overflow: hidden;
+  position: relative;
+  touch-action: none;
+}
+
+.canvas-viewport.mode-draw {
+  cursor: crosshair;
+}
+
+.canvas-viewport.mode-pan {
+  cursor: grab;
+}
+
+.canvas-viewport.mode-pan.panning {
+  cursor: grabbing;
+}
+
+.canvas-stage {
+  background: #ffffff;
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px #4a0f1c;
+  left: 0;
+  position: absolute;
+  top: 0;
+  transform-origin: 0 0;
+  will-change: transform;
+}
+
+.canvas-surface {
+  display: block;
+}
+
+.canvas-cursor-ring {
+  border: 1.5px solid rgba(0, 0, 0, 0.7);
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.8);
+  pointer-events: none;
+  position: absolute;
+  transform: translate(-50%, -50%);
+  z-index: 3;
+}
+
+.canvas-statusbar {
+  align-items: center;
+  background: #ece9d8;
+  border-top: 1px solid #a87b86;
+  color: #333333;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 8px 14px;
+  justify-content: space-between;
+  padding: 4px 10px;
+}
+
+.canvas-status-group {
+  align-items: center;
+  display: flex;
+  gap: 10px;
+}
+
+.canvas-live-dot {
+  background: #16a34a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.25);
+  display: inline-block;
+  height: 7px;
+  width: 7px;
+}
+
+.canvas-status-err {
+  color: #991b1b;
+  font-weight: bold;
+}
