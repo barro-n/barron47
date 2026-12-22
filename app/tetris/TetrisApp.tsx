@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { getFlagUrl } from "@/app/lib/flags";
 import {
   clearPendingScore,
@@ -261,6 +262,8 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
   });
   const [lastSavedRunScore, setLastSavedRunScore] = useState<boolean>(false);
   const autoSubmittedRunRef = useRef<boolean>(false);
+  const [tetrisReady, setTetrisReady] = useState(false);
+  const [tetrisBootProgress, setTetrisBootProgress] = useState(20);
 
   const loadLeaderboard = useCallback(async () => {
     setLeaderboardLoading(true);
@@ -320,49 +323,58 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
 
     const init = window.setTimeout(() => {
       if (!active) return;
-      void loadLeaderboard();
+      const lbTask = loadLeaderboard().then(() => {
+        if (active) setTetrisBootProgress((p) => Math.max(p, 65));
+      });
       if (storedPending) {
         setPendingScore(storedPending);
       }
-    }, 0);
 
-    fetch("/api/auth/session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then(async (raw) => {
-        if (!active) return;
-        const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
-        const user = data?.authenticated && data.user?.username ? data.user : null;
-        setCurrentUser(user);
-
-        if (user && storedPending) {
-          const result = await submitScoreToServer({
-            score: storedPending.score,
-            lines: storedPending.lines,
-            level: storedPending.level,
-          });
+      const sessionTask = fetch("/api/auth/session", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then(async (raw) => {
           if (!active) return;
-          if (result.ok) {
-            clearPendingScore();
-            setPendingScore(null);
-            setSaveStatus({
-              kind: "saved",
-              message: result.madeLeaderboard
-                ? `Saved ${storedPending.score.toLocaleString()} pts — Rank #${result.rank}!`
-                : `Submitted ${storedPending.score.toLocaleString()} pts (outside Top 100).`,
+          const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
+          const user = data?.authenticated && data.user?.username ? data.user : null;
+          setCurrentUser(user);
+          setTetrisBootProgress((p) => Math.max(p, 85));
+
+          if (user && storedPending) {
+            const result = await submitScoreToServer({
+              score: storedPending.score,
+              lines: storedPending.lines,
+              level: storedPending.level,
             });
-            setShowLeaderboard(true);
-            showLeaderboardRef.current = true;
-            pausedRef.current = true;
-            setPaused(true);
-          } else if (result.status === 400) {
-            clearPendingScore();
-            setPendingScore(null);
+            if (!active) return;
+            if (result.ok) {
+              clearPendingScore();
+              setPendingScore(null);
+              setSaveStatus({
+                kind: "saved",
+                message: result.madeLeaderboard
+                  ? `Saved ${storedPending.score.toLocaleString()} pts — Rank #${result.rank}!`
+                  : `Submitted ${storedPending.score.toLocaleString()} pts (outside Top 100).`,
+              });
+              setShowLeaderboard(true);
+              showLeaderboardRef.current = true;
+              pausedRef.current = true;
+              setPaused(true);
+            } else if (result.status === 400) {
+              clearPendingScore();
+              setPendingScore(null);
+            }
           }
-        }
-      })
-      .catch(() => {
-        if (active) setCurrentUser(null);
+        })
+        .catch(() => {
+          if (active) setCurrentUser(null);
+        });
+
+      void Promise.all([lbTask, sessionTask]).finally(() => {
+        if (!active) return;
+        setTetrisBootProgress(100);
+        setTetrisReady(true);
       });
+    }, 0);
 
     return () => {
       active = false;
@@ -998,6 +1010,20 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
       }}
     >
       <div ref={controlsRef} className="tetris-controls">
+      {!tetrisReady && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 40,
+            background: "var(--paper, #d4d0c8)",
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <AppLoadingBar name="Tetris" status="Loading leaderboard & account…" progress={tetrisBootProgress} />
+        </div>
+      )}
       <div className="tetris-layout">
         <aside className="tetris-col tetris-left">
           <div className="tetris-panel">

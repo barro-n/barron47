@@ -46,8 +46,8 @@ test("server-renders the barron47 portal home page with no initial windows", asy
   assert.match(html, /Shelf/);
   assert.match(html, /Wire/);
   assert.match(html, /Tetris/);
-  assert.match(html, /href="\/login"/);
-  assert.match(html, /href="\/signup"/);
+  assert.match(html, /href="https:\/\/docs\.barron47\.com"/);
+  assert.doesNotMatch(html, /Your data is safe\./);
   assert.doesNotMatch(html, /<iframe/);
   assert.doesNotMatch(html, /Sunmeadow/i);
   assert.doesNotMatch(html, /Your site is taking shape/);

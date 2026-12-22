@@ -8,6 +8,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type WheelEvent as ReactWheelEvent,
 } from "react";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import "./canvas.css";
 
 const WORLD_WIDTH = 6000;
@@ -234,6 +235,9 @@ export default function CanvasApp() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
+  const [bootProgress, setBootProgress] = useState(15);
+  const [bootStatus, setBootStatus] = useState("Connecting to canvas…");
+  const [ready, setReady] = useState(false);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState("");
   const [clearing, setClearing] = useState(false);
@@ -420,25 +424,53 @@ export default function CanvasApp() {
 
   // Initial load, resize observer, auth check, and live polling
   useEffect(() => {
+    let active = true;
     const vp = viewportRef.current;
-    const initTimer = window.setTimeout(() => {
-      void fetchDelta(true).then(() => {
+
+    const boot = async () => {
+      try {
+        setBootProgress(25);
+        setBootStatus("Checking session…");
+        const sessionTask = fetch("/api/auth/session", { cache: "no-store" })
+          .then((r) => (r.ok ? r.json() : null))
+          .then((raw) => {
+            if (!active) return;
+            const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
+            if (data?.authenticated && data.user) setCurrentUser(data.user);
+          })
+          .catch(() => {});
+
+        setBootProgress(50);
+        setBootStatus("Downloading strokes…");
+        await fetchDelta(true);
+        if (!active) return;
+
+        setBootProgress(82);
+        setBootStatus("Rendering canvas…");
+        await sessionTask;
+        if (!active) return;
+
         centerView();
-      });
+        renderViewport();
+        setBootProgress(100);
+        setBootStatus("Ready");
+      } finally {
+        if (active) {
+          window.requestAnimationFrame(() => {
+            if (active) setReady(true);
+          });
+        }
+      }
+    };
+
+    const initTimer = window.setTimeout(() => {
+      void boot();
     }, 0);
 
     const observer = new ResizeObserver(() => {
       scheduleRender();
     });
     if (vp) observer.observe(vp);
-
-    fetch("/api/auth/session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((raw) => {
-        const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
-        if (data?.authenticated && data.user) setCurrentUser(data.user);
-      })
-      .catch(() => {});
 
     const pollId = window.setInterval(() => {
       if (!document.hidden && !activeStrokeRef.current) {
@@ -447,12 +479,13 @@ export default function CanvasApp() {
     }, POLL_INTERVAL_MS);
 
     return () => {
+      active = false;
       window.clearTimeout(initTimer);
       window.clearInterval(pollId);
       observer.disconnect();
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
-  }, [centerView, fetchDelta, scheduleRender]);
+  }, [centerView, fetchDelta, renderViewport, scheduleRender]);
 
   // Spacebar temporary pan mode
   useEffect(() => {
@@ -687,7 +720,21 @@ export default function CanvasApp() {
   const cursorDiameter = Math.max(4, size * zoom * (brush === "marker" ? 1.35 : brush === "spray" ? 2.3 : 1));
 
   return (
-    <div className="canvas-app">
+    <div className="canvas-app" style={{ position: "relative" }}>
+      {!ready && (
+        <div
+          style={{
+            position: "absolute",
+            inset: 0,
+            zIndex: 50,
+            background: "#ffffff",
+            display: "grid",
+            placeItems: "center",
+          }}
+        >
+          <AppLoadingBar name="Canvas" status={bootStatus} progress={bootProgress} />
+        </div>
+      )}
       <div className="canvas-toolbar" role="toolbar" aria-label="Canvas drawing tools">
         <div className="canvas-tool-group">
           <span className="canvas-group-label">Mode</span>

@@ -118,6 +118,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
+  const [sessionChecked, setSessionChecked] = useState(false);
   const [sessionUser, setSessionUser] = useState<{
     username?: string;
     email?: string;
@@ -224,7 +225,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         } | null;
         if (data?.authenticated && data.user) setSessionUser(data.user);
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setSessionChecked(true));
   }, []);
 
   // Read incoming deep link query params (or initialApp route) on mount
@@ -320,7 +322,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           />
         </div>
         <div className="portal-header-links">
-          {sessionUser ? (
+          {!sessionChecked ? null : sessionUser ? (
             <>
               <div className="portal-header-account">
                 {sessionUser.avatarUrl && (
@@ -399,7 +401,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
           <h2>* System *</h2>
           <ul>
-            {sessionUser ? (
+            {!sessionChecked ? null : sessionUser ? (
               <>
                 <li>
                   &raquo; <Link href="/account">Account</Link>
@@ -427,27 +429,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
               </a>
             </li>
           </ul>
-
-          <div
-            style={{
-              marginTop: "10px",
-              padding: "8px 9px",
-              background: "#f9f7f2",
-              border: "1px solid #a87b86",
-              fontSize: "11px",
-              lineHeight: 1.35,
-            }}
-          >
-            <div style={{ fontWeight: "bold", color: "#4a0f1c" }}>Your data is safe.</div>
-            <a
-              href="https://docs.barron47.com/privacy"
-              target="_blank"
-              rel="noopener noreferrer"
-              style={{ color: "#6d1a2c", textDecoration: "underline", fontWeight: "bold" }}
-            >
-              Here&apos;s how you know.
-            </a>
-          </div>
         </aside>
       </div>
 

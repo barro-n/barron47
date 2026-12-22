@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { getFlagUrl } from "@/app/lib/flags";
 import { generateWords } from "./words";
 import "./typesite.css";
@@ -53,6 +54,7 @@ export default function TypesiteApp() {
   const [view, setView] = useState<"test" | "leaderboard">("test");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
+  const [bootProgress, setBootProgress] = useState(20);
 
   const [words, setWords] = useState<string[]>(() => generateWords(WORD_COUNT));
   const [typedWords, setTypedWords] = useState<string[]>(() => Array(WORD_COUNT).fill(""));
@@ -98,22 +100,28 @@ export default function TypesiteApp() {
   useEffect(() => {
     let active = true;
     const init = window.setTimeout(() => {
-      if (active) void loadLeaderboard();
-    }, 0);
-
-    fetch("/api/auth/session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((raw) => {
-        if (!active) return;
-        const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
-        setCurrentUser(data?.authenticated && data.user?.username ? data.user : null);
-      })
-      .catch(() => {
-        if (active) setCurrentUser(null);
-      })
-      .finally(() => {
-        if (active) setAuthChecked(true);
+      if (!active) return;
+      const lbTask = loadLeaderboard().then(() => {
+        if (active) setBootProgress((p) => Math.max(p, 65));
       });
+      const sessionTask = fetch("/api/auth/session", { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((raw) => {
+          if (!active) return;
+          const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
+          setCurrentUser(data?.authenticated && data.user?.username ? data.user : null);
+          setBootProgress((p) => Math.max(p, 85));
+        })
+        .catch(() => {
+          if (active) setCurrentUser(null);
+        });
+
+      void Promise.all([lbTask, sessionTask]).finally(() => {
+        if (!active) return;
+        setBootProgress(100);
+        setAuthChecked(true);
+      });
+    }, 0);
 
     return () => {
       active = false;
@@ -591,7 +599,11 @@ export default function TypesiteApp() {
           </div>
         ) : !authChecked ? (
           <div className="ts-gate">
-            <p className="ts-lb-empty">Checking account…</p>
+            <AppLoadingBar
+              name="TypeSite"
+              status="Loading leaderboard & account…"
+              progress={bootProgress}
+            />
           </div>
         ) : !currentUser ? (
           <div className="ts-gate">

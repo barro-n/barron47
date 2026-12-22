@@ -638,6 +638,27 @@ export default function AccountPage() {
                   Sign Out
                 </button>
               </div>
+
+              <div
+                style={{
+                  fontSize: "10px",
+                  textAlign: "center",
+                  color: "#555555",
+                  paddingTop: "8px",
+                  borderTop: "1px solid #d4d4d8",
+                  lineHeight: 1.35,
+                }}
+              >
+                Your data is safe.{" "}
+                <a
+                  href="https://docs.barron47.com/privacy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ color: "#6d1a2c", fontWeight: "bold", textDecoration: "underline" }}
+                >
+                  Here&apos;s how you know.
+                </a>
+              </div>
             </>
           )}
         </div>

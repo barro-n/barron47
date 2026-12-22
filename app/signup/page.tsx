@@ -320,7 +320,16 @@ export default function SignupPage() {
             </Link>
           </div>
 
-          <div style={{ fontSize: "11px", textAlign: "center", color: "#444444", lineHeight: 1.35 }}>
+          <div
+            style={{
+              fontSize: "10px",
+              textAlign: "center",
+              color: "#555555",
+              paddingTop: "6px",
+              borderTop: "1px solid #d4d4d8",
+              lineHeight: 1.35,
+            }}
+          >
             Your data is safe.{" "}
             <a
               href="https://docs.barron47.com/privacy"
