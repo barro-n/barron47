@@ -484,6 +484,10 @@ export default function TypesiteApp() {
       )
     : undefined;
 
+  if (!authChecked) {
+    return <AppLoadingBar name="TypeSite" progress={bootProgress} />;
+  }
+
   return (
     <div className="ts-app">
       <header className="ts-topbar">
@@ -597,10 +601,6 @@ export default function TypesiteApp() {
                 })}
               </div>
             )}
-          </div>
-        ) : !authChecked ? (
-          <div className="ts-gate">
-            <AppLoadingBar name="TypeSite" progress={bootProgress} />
           </div>
         ) : !currentUser ? (
           <div className="ts-gate">

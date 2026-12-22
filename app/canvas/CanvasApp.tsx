@@ -257,8 +257,8 @@ export default function CanvasApp() {
     const vp = viewportRef.current;
     const vw = vp?.clientWidth ?? 800;
     const vh = vp?.clientHeight ?? 600;
-    // Max zoom out covers the entire viewport with the full 6000x4000 canvas (pure white only)
-    return Math.max(0.05, Math.min(vw / WORLD_WIDTH, vh / WORLD_HEIGHT));
+    // Cover the entire viewport so every visible pixel is inside the editable 6000x4000 canvas
+    return Math.max(0.05, vw / WORLD_WIDTH, vh / WORLD_HEIGHT);
   }, []);
 
   const clampPan = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
@@ -478,6 +478,7 @@ export default function CanvasApp() {
       if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
       resizeTimerRef.current = window.setTimeout(() => {
         resizeTimerRef.current = null;
+        applyView(zoomRef.current, panRef.current);
         renderViewport();
         window.requestAnimationFrame(() => {
           setResizing(false);
@@ -500,7 +501,7 @@ export default function CanvasApp() {
       observer.disconnect();
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
-  }, [centerView, fetchDelta, renderViewport, scheduleRender]);
+  }, [applyView, centerView, fetchDelta, renderViewport, scheduleRender]);
 
   // Spacebar temporary pan mode
   useEffect(() => {
