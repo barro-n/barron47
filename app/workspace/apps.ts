@@ -8,6 +8,7 @@ export const apps = {
   shelf: { section: "Applications", name: "Shelf", group: "Media", path: "/shelf" },
   news: { section: "Applications", name: "Wire", group: "Live", path: "/wire" },
   tetris: { section: "Utilities", name: "Tetris", group: "Play", path: "/tetris" },
+  typesite: { section: "Utilities", name: "TypeSite", group: "Type", path: "/typesite" },
   canvas: { section: "Applications", name: "Canvas", group: "Draw", path: "/canvas" },
 };
 export type AppId = keyof typeof apps;

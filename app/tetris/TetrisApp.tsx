@@ -260,6 +260,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     kind: "idle",
   });
   const [lastSavedRunScore, setLastSavedRunScore] = useState<boolean>(false);
+  const autoSubmittedRunRef = useRef<boolean>(false);
 
   const loadLeaderboard = useCallback(async () => {
     setLeaderboardLoading(true);
@@ -385,40 +386,31 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     rootRef.current?.focus();
   }, []);
 
-  const handleSaveCurrentScore = useCallback(async () => {
-    const state = stateRef.current;
-    if (state.score <= 0 || saveStatus.kind === "saving" || lastSavedRunScore) return;
-
-    if (!currentUser) {
-      savePendingScore({ score: state.score, lines: state.lines, level: state.level });
-      setPendingScore({
-        score: state.score,
-        lines: state.lines,
-        level: state.level,
-        savedAt: new Date().toISOString(),
+  // Automatically submit score on Game Over for signed-in users (no manual button click)
+  useEffect(() => {
+    if (!hud.gameOver || !currentUser || hud.score <= 0 || autoSubmittedRunRef.current) return;
+    autoSubmittedRunRef.current = true;
+    const score = hud.score;
+    const lines = hud.lines;
+    const level = hud.level;
+    const timer = window.setTimeout(() => {
+      setSaveStatus({ kind: "saving" });
+      void submitScoreToServer({ score, lines, level }).then((result) => {
+        if (result.ok) {
+          setLastSavedRunScore(true);
+          setSaveStatus({
+            kind: "saved",
+            message: result.madeLeaderboard
+              ? `Auto-saved! Rank #${result.rank}!`
+              : "Auto-saved (outside Top 100).",
+          });
+        } else {
+          setSaveStatus({ kind: "error", message: result.error });
+        }
       });
-      window.location.assign("/signup?next=/tetris");
-      return;
-    }
-
-    setSaveStatus({ kind: "saving" });
-    const result = await submitScoreToServer({
-      score: state.score,
-      lines: state.lines,
-      level: state.level,
-    });
-    if (result.ok) {
-      setLastSavedRunScore(true);
-      setSaveStatus({
-        kind: "saved",
-        message: result.madeLeaderboard
-          ? `Saved! You ranked #${result.rank}!`
-          : "Submitted (outside Top 100).",
-      });
-    } else {
-      setSaveStatus({ kind: "error", message: result.error });
-    }
-  }, [currentUser, lastSavedRunScore, saveStatus.kind, submitScoreToServer]);
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [hud.gameOver, hud.score, hud.lines, hud.level, currentUser, submitScoreToServer]);
 
   const handleSaveScoreAndNavigate = useCallback((path: "/signup?next=/tetris" | "/login?next=/tetris") => {
     const state = stateRef.current;
@@ -758,6 +750,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     setShowLeaderboard(false);
     setSaveStatus({ kind: "idle" });
     setLastSavedRunScore(false);
+    autoSubmittedRunRef.current = false;
     drawBoard();
     syncHud(fresh);
     rootRef.current?.focus();
@@ -1063,16 +1056,10 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                 <div className="tetris-overlay-save">
                   {currentUser ? (
                     <>
-                      {!lastSavedRunScore ? (
-                        <button
-                          type="button"
-                          className="tetris-btn-accent"
-                          disabled={saveStatus.kind === "saving"}
-                          onClick={() => void handleSaveCurrentScore()}
-                        >
-                          {saveStatus.kind === "saving" ? "Saving..." : "Save to Leaderboard"}
-                        </button>
-                      ) : (
+                      {saveStatus.kind === "saving" && (
+                        <p>Auto-saving score…</p>
+                      )}
+                      {lastSavedRunScore && saveStatus.message && (
                         <p className="tetris-save-ok">{saveStatus.message}</p>
                       )}
                       {saveStatus.kind === "error" && (

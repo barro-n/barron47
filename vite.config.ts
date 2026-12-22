@@ -31,6 +31,12 @@ import {
   getCanvasDelta,
 } from "./app/lib/canvas-store";
 import {
+  attachTypesiteProfiles,
+  loadTypesiteLeaderboard,
+  submitTypesiteScore,
+  TYPESITE_LEADERBOARD_LIMIT,
+} from "./app/lib/typesite-leaderboard";
+import {
   attachLeaderboardProfiles,
   clearTetrisLeaderboard,
   deleteTetrisScore,
@@ -1035,6 +1041,68 @@ function handleLocalContentRequest(
         return;
       }
       sendJson(res, 200, { ok: true, deleted: id });
+      return;
+    }
+  }
+
+  // 5f. Persistent TypeSite leaderboard (top 100, 1 best per user, requires T1+ account to submit)
+  if (url.pathname === "/api/typesite/leaderboard") {
+    if (req.method === "GET") {
+      const entries = attachTypesiteProfiles(loadTypesiteLeaderboard());
+      sendJson(
+        res,
+        200,
+        { entries, limit: TYPESITE_LEADERBOARD_LIMIT },
+        { "Cache-Control": "no-store" },
+      );
+      return;
+    }
+
+    if (req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin leaderboard requests are not allowed." });
+        return;
+      }
+
+      const sessionRes = getAuthSession(reqHeaders);
+      if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
+        req.resume();
+        sendJson(res, 401, { error: "A T1 or T2 account is required to play and rank on TypeSite." });
+        return;
+      }
+
+      const userObj = sessionRes.body.user as { id?: string; username?: string } | undefined;
+      const userId = userObj?.id || "";
+      const username = (userObj?.username || "player").slice(0, 24);
+
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = submitTypesiteScore({
+            userId,
+            username,
+            wpm: body.wpm,
+            rawWpm: body.rawWpm,
+            accuracy: body.accuracy,
+            elapsedSec: body.elapsedSec,
+          });
+          if (!result.ok) {
+            sendJson(res, result.status, { error: result.error });
+            return;
+          }
+          sendJson(res, 201, {
+            ok: true,
+            qualified: result.qualified,
+            entry: result.entry,
+            rank: result.rank,
+            madeLeaderboard: result.madeLeaderboard,
+            isPersonalBest: result.isPersonalBest,
+            entries: result.entries,
+            limit: TYPESITE_LEADERBOARD_LIMIT,
+          });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
   }

@@ -12,6 +12,7 @@ const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
 const NewsApp = lazy(() => import("@/app/news/NewsApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
+const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
 const CanvasApp = lazy(() => import("@/app/canvas/CanvasApp"));
 
 type WinState = {
@@ -104,6 +105,8 @@ function AppBody({
       );
     case "tetris":
       return <TetrisApp startPaused />;
+    case "typesite":
+      return <TypesiteApp />;
     case "canvas":
       return <CanvasApp />;
   }

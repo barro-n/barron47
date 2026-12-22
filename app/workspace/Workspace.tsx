@@ -24,6 +24,7 @@ const ShelfApp = lazy(() => import("../shelf/ShelfApp"));
 const NewsApp = lazy(() => import("../news/NewsApp"));
 const Reader = lazy(() => import("../reader/ReaderApp"));
 const Tetris = lazy(() => import("../tetris/TetrisApp"));
+const Typesite = lazy(() => import("../typesite/TypesiteApp"));
 const Canvas = lazy(() => import("../canvas/CanvasApp"));
 
 type Pane = LinkedPane;
@@ -100,6 +101,8 @@ const Content = memo(function Content({
       );
     case "tetris":
       return <Tetris startPaused />;
+    case "typesite":
+      return <Typesite />;
     case "canvas":
       return <Canvas />;
   }
