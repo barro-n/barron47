@@ -11,6 +11,7 @@ import {
   handleAdminCreateUser,
   handleAdminDeleteUser,
   handleAdminListUsers,
+  handleAdminViewAs,
   handleSendVerificationEmail,
   handleUpdateProfile,
   handleUpgradeToT2,
@@ -22,12 +23,15 @@ import {
 import { loadUsers } from "./app/lib/user-auth";
 import {
   attachLeaderboardProfiles,
+  clearTetrisLeaderboard,
+  deleteTetrisScore,
   loadTetrisLeaderboard,
   submitTetrisScore,
   TETRIS_LEADERBOARD_LIMIT,
 } from "./app/lib/tetris-leaderboard";
 import {
   authorizeAdminMutation,
+  authorizeAdminRole,
   getAdminSessionStatus,
   processAdminExtract,
   processAdminLogin,
@@ -527,9 +531,30 @@ function handleLocalContentRequest(
     }
   }
 
-  // 5b-admin. Admin user management (data/users.json)
-  if (url.pathname === "/api/admin/users" || url.pathname.startsWith("/api/admin/users/")) {
+  // 5b-view-as. Admin "View as T1 / T2" preview session switcher (does not modify data/users.json)
+  if (url.pathname === "/api/admin/view-as" && req.method === "POST") {
     const auth = authorizeAdminMutation(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    void readRequestBody(req, 16 * 1024)
+      .then((buf) => {
+        const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+        const result = handleAdminViewAs(reqHeaders, body);
+        const extra: Record<string, string | string[]> = { "Cache-Control": "no-store" };
+        if (result.setCookies?.length) extra["Set-Cookie"] = result.setCookies;
+        res.writeHead(result.status, { "Content-Type": "application/json; charset=utf-8", ...extra });
+        res.end(JSON.stringify(result.body));
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+    return;
+  }
+
+  // 5b-admin. Admin user management (data/users.json) — requires signed-in admin role
+  if (url.pathname === "/api/admin/users" || url.pathname.startsWith("/api/admin/users/")) {
+    const auth = authorizeAdminRole(reqHeaders);
     if (!auth.ok) {
       req.resume();
       sendJson(res, auth.status, { error: auth.error });
@@ -812,6 +837,44 @@ function handleLocalContentRequest(
         .catch(() => {
           sendJson(res, 400, { error: "Invalid JSON body." });
         });
+      return;
+    }
+  }
+
+  // 5d-admin. Admin Tetris leaderboard management — requires signed-in admin role
+  if (url.pathname === "/api/admin/leaderboard" || url.pathname.startsWith("/api/admin/leaderboard/")) {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+
+    if (url.pathname === "/api/admin/leaderboard" && req.method === "GET") {
+      const entries = attachLeaderboardProfiles(loadTetrisLeaderboard());
+      sendJson(
+        res,
+        200,
+        { entries, limit: TETRIS_LEADERBOARD_LIMIT },
+        { "Cache-Control": "no-store" },
+      );
+      return;
+    }
+
+    if (url.pathname === "/api/admin/leaderboard" && req.method === "DELETE") {
+      const entries = clearTetrisLeaderboard();
+      sendJson(res, 200, { ok: true, entries, limit: TETRIS_LEADERBOARD_LIMIT });
+      return;
+    }
+
+    if (url.pathname.startsWith("/api/admin/leaderboard/") && req.method === "DELETE") {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/leaderboard/".length));
+      const result = deleteTetrisScore(id);
+      if (!result.ok) {
+        sendJson(res, 404, { error: "Leaderboard entry not found." });
+        return;
+      }
+      sendJson(res, 200, { ok: true, entries: result.entries, limit: TETRIS_LEADERBOARD_LIMIT });
       return;
     }
   }

@@ -434,6 +434,49 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     window.location.assign(path);
   }, []);
 
+  const userBestOnBoard = currentUser
+    ? leaderboard.reduce((max, entry) => {
+        const isMe =
+          entry.userId === currentUser.id ||
+          entry.username.toLowerCase() === currentUser.username.toLowerCase();
+        return isMe && entry.score > max ? entry.score : max;
+      }, 0)
+    : 0;
+  const bestAlreadyImported = Boolean(currentUser && highScore > 0 && userBestOnBoard >= highScore);
+
+  const handleImportBestScore = useCallback(async () => {
+    if (highScore <= 0 || saveStatus.kind === "saving" || bestAlreadyImported) return;
+
+    if (!currentUser) {
+      savePendingScore({ score: highScore, lines: 0, level: 1 });
+      setPendingScore({
+        score: highScore,
+        lines: 0,
+        level: 1,
+        savedAt: new Date().toISOString(),
+      });
+      window.location.assign("/signup?next=/tetris");
+      return;
+    }
+
+    setSaveStatus({ kind: "saving" });
+    const result = await submitScoreToServer({
+      score: highScore,
+      lines: 0,
+      level: 1,
+    });
+    if (result.ok) {
+      setSaveStatus({
+        kind: "saved",
+        message: result.madeLeaderboard
+          ? `Imported ${highScore.toLocaleString()} pts — Rank #${result.rank}!`
+          : `Submitted ${highScore.toLocaleString()} pts (outside Top 100).`,
+      });
+    } else {
+      setSaveStatus({ kind: "error", message: result.error });
+    }
+  }, [bestAlreadyImported, currentUser, highScore, saveStatus.kind, submitScoreToServer]);
+
   const triggerLockFx = useCallback((event: LockEvent) => {
     const fx = fxRef.current;
     const reduced = reducedMotionRef.current;
@@ -1082,8 +1125,27 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                 </div>
               </div>
 
+              {highScore > 0 && (
+                <button
+                  type="button"
+                  className="tetris-lb-import-btn"
+                  disabled={saveStatus.kind === "saving" || bestAlreadyImported}
+                  onClick={() => void handleImportBestScore()}
+                >
+                  {saveStatus.kind === "saving"
+                    ? "Importing..."
+                    : bestAlreadyImported
+                      ? `Best Imported (${highScore.toLocaleString()})`
+                      : `Import Best (${highScore.toLocaleString()})`}
+                </button>
+              )}
+
               {saveStatus.kind === "saved" && saveStatus.message && (
                 <div className="tetris-lb-notice tetris-lb-notice-ok">{saveStatus.message}</div>
+              )}
+
+              {saveStatus.kind === "error" && saveStatus.message && (
+                <div className="tetris-lb-notice tetris-lb-notice-err">{saveStatus.message}</div>
               )}
 
               {!currentUser && pendingScore && (

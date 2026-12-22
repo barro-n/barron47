@@ -268,15 +268,35 @@
   background: #0d0d0f;
   border: 2px solid #666;
   color: var(--white);
-  display: grid;
+  display: flex;
+  flex-direction: column;
   font-family: var(--font-mono-ui);
-  grid-template-rows: auto auto auto 1fr auto;
   inset: 0;
   padding: 6px;
   position: absolute;
   z-index: 5;
   gap: 5px;
   line-height: 1.2;
+}
+
+.tetris-lb-import-btn {
+  background: #6d1a2c;
+  border-color: #a23049 #330913 #330913 #a23049;
+  border-style: solid;
+  border-width: 1px;
+  color: #ffffff;
+  cursor: pointer;
+  font-family: var(--font-mono-ui);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 4px 6px;
+  width: 100%;
+  flex-shrink: 0;
+}
+
+.tetris-lb-import-btn:disabled {
+  opacity: 0.65;
+  cursor: default;
 }
 
 .tetris-lb-header {
@@ -336,8 +356,10 @@
 
 .tetris-lb-list {
   display: flex;
+  flex: 1;
   flex-direction: column;
   gap: 2px;
+  min-height: 0;
   overflow-y: auto;
   padding-right: 2px;
   user-select: text;

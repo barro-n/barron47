@@ -160,3 +160,18 @@ export function submitTetrisScore(input: SubmitScoreInput): SubmitScoreResult {
     entries: enriched,
   };
 }
+
+export function deleteTetrisScore(id: string): { ok: boolean; entries: TetrisLeaderboardEntry[] } {
+  const current = loadTetrisLeaderboard();
+  const filtered = current.filter((item) => item.id !== id);
+  if (filtered.length === current.length) {
+    return { ok: false, entries: attachLeaderboardProfiles(current) };
+  }
+  const saved = saveTetrisLeaderboard(filtered);
+  return { ok: true, entries: attachLeaderboardProfiles(saved) };
+}
+
+export function clearTetrisLeaderboard(): TetrisLeaderboardEntry[] {
+  const saved = saveTetrisLeaderboard([]);
+  return attachLeaderboardProfiles(saved);
+}

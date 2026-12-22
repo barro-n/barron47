@@ -83,7 +83,8 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
             username: session.username,
             email: session.email || null,
             role: session.role,
-            emailVerified: false,
+            emailVerified: session.sub === "preview-t2",
+            isPreview: session.sub === "preview-t1" || session.sub === "preview-t2",
           },
     },
   };
@@ -408,6 +409,66 @@ export function handleUpdateProfile(
   return {
     status: 200,
     body: { ok: true, user: sanitizeUser(users[idx]) },
+  };
+}
+
+export function handleAdminViewAs(
+  headers: NormalizedAdminHeaders,
+  body: { mode?: unknown },
+): AuthHttpResult {
+  const mode = typeof body.mode === "string" ? body.mode.trim().toLowerCase() : "";
+  const secure = isHttpsRequest(headers);
+
+  if (mode === "clear" || mode === "none") {
+    return {
+      status: 200,
+      body: { ok: true, mode: "clear", authenticated: false, user: null },
+      setCookies: [buildClearUserSessionCookie(secure)],
+    };
+  }
+
+  if (mode !== "t1" && mode !== "t2") {
+    return { status: 400, body: { error: 'Mode must be "t1", "t2", or "clear".' } };
+  }
+
+  const previewUser: Pick<UserRecord, "id" | "tier" | "username" | "email" | "role"> =
+    mode === "t2"
+      ? {
+          id: "preview-t2",
+          tier: "t2",
+          username: "preview_t2",
+          email: "preview-t2@barron47.local",
+          role: "user",
+        }
+      : {
+          id: "preview-t1",
+          tier: "t1",
+          username: "preview_t1",
+          role: "user",
+        };
+
+  const token = createUserSessionToken(previewUser);
+  if (!token) {
+    return {
+      status: 503,
+      body: { error: "SESSION_SECRET (16+ chars) is not configured on the server." },
+    };
+  }
+
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      mode,
+      authenticated: true,
+      user: {
+        ...previewUser,
+        email: previewUser.email || null,
+        emailVerified: mode === "t2",
+        isPreview: true,
+      },
+    },
+    setCookies: [buildUserSessionCookie(token, secure)],
   };
 }
 

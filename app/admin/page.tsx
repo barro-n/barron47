@@ -24,9 +24,47 @@ import {
   shelfCatalogToContentItems,
 } from "@/app/shelf/catalog";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
+import { getFlagUrl } from "@/app/lib/flags";
 import "./admin.css";
 
-type AdminTab = "upload" | "article" | "index" | "chat";
+type AdminTab = "upload" | "article" | "index" | "chat" | "leaderboard" | "users" | "preview";
+
+type ManagedUser = {
+  id: string;
+  tier: "t1" | "t2";
+  username: string;
+  email: string | null;
+  role: "admin" | "user";
+  emailVerified: boolean;
+  avatarUrl?: string | null;
+  color?: string | null;
+  flag?: string | null;
+  createdAt?: string;
+};
+
+type ManagedLeaderboardEntry = {
+  id: string;
+  userId: string;
+  username: string;
+  score: number;
+  lines: number;
+  level: number;
+  createdAt: string;
+  rank: number;
+  avatarUrl: string | null;
+  color: string | null;
+  flag: string | null;
+};
+
+type PreviewSessionUser = {
+  id: string;
+  tier: "t1" | "t2";
+  username: string;
+  email: string | null;
+  role: "admin" | "user";
+  emailVerified: boolean;
+  isPreview?: boolean;
+};
 
 type ChatBackupEntry = {
   filename: string;
@@ -97,6 +135,7 @@ async function uploadBinaryFile(file: File): Promise<{
 export default function AdminPage() {
   const [authChecking, setAuthChecking] = useState(true);
   const [unlocked, setUnlocked] = useState(false);
+  const [signedInUser, setSignedInUser] = useState<string | null>(null);
   const [authConfigured, setAuthConfigured] = useState(true);
   const [devBypassAllowed, setDevBypassAllowed] = useState(false);
   const [unlocking, setUnlocking] = useState(false);
@@ -109,6 +148,22 @@ export default function AdminPage() {
   const [chatBackups, setChatBackups] = useState<ChatBackupEntry[]>([]);
   const [chatBusy, setChatBusy] = useState<boolean>(false);
   const [chatConfirmClear, setChatConfirmClear] = useState<boolean>(false);
+  const [previewUser, setPreviewUser] = useState<PreviewSessionUser | null>(null);
+  const [previewBusy, setPreviewBusy] = useState<boolean>(false);
+
+  // Leaderboard management state
+  const [lbEntries, setLbEntries] = useState<ManagedLeaderboardEntry[]>([]);
+  const [lbQuery, setLbQuery] = useState("");
+  const [lbLoading, setLbLoading] = useState(false);
+  const [lbConfirmDeleteId, setLbConfirmDeleteId] = useState<string | null>(null);
+  const [lbConfirmClearAll, setLbConfirmClearAll] = useState(false);
+
+  // User management state
+  const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([]);
+  const [userQuery, setUserQuery] = useState("");
+  const [userFilter, setUserFilter] = useState<"all" | "t1" | "t2" | "admin">("all");
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [userConfirmDeleteId, setUserConfirmDeleteId] = useState<string | null>(null);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [storageMode, setStorageMode] = useState<"disk" | "local">("local");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -171,6 +226,8 @@ export default function AdminPage() {
               authenticated?: boolean;
               configured?: boolean;
               devBypassAllowed?: boolean;
+              isAdminRole?: boolean;
+              signedInUser?: string | null;
             }>)
           : null,
       )
@@ -179,7 +236,8 @@ export default function AdminPage() {
         if (data) {
           const host = window.location.hostname;
           const isLocalHost = host === "localhost" || host === "127.0.0.1" || host === "[::1]";
-          setUnlocked(Boolean(data.authenticated));
+          setUnlocked(Boolean(data.isAdminRole));
+          setSignedInUser(data.signedInUser ?? null);
           setAuthConfigured(data.configured ?? true);
           setDevBypassAllowed(Boolean(data.devBypassAllowed) && isLocalHost);
         }
@@ -935,57 +993,36 @@ export default function AdminPage() {
       <main className="admin-auth-shell">
         <div className="admin-auth-card">
           <div className="admin-auth-head">
-            <h1>Content Ingestion</h1>
+            <h1>Admin Access Required</h1>
           </div>
 
-          {!authConfigured && (
-            <p className="admin-error" role="alert">
-              Missing <code>ADMIN_PASSWORD_HASH</code> / <code>ADMIN_SESSION_SECRET</code>.
-            </p>
-          )}
-
-          <form onSubmit={handleUnlock} className="admin-auth-form">
-            <label htmlFor="admin-passcode">PASSCODE</label>
-            <input
-              id="admin-passcode"
-              type="password"
-              value={passcode}
-              onChange={(event) => {
-                setPasscode(event.target.value);
-                if (authError) setAuthError("");
-              }}
-              autoComplete="current-password"
-              autoFocus
-            />
-            {authError && (
-              <p className="admin-error" role="alert">
-                {authError}
+          <div style={{ padding: "16px 0", display: "grid", gap: "12px", fontSize: "13px", lineHeight: 1.45 }}>
+            {signedInUser ? (
+              <p className="admin-error" role="alert" style={{ margin: 0 }}>
+                Signed in as <strong>{signedInUser}</strong>. This console is only accessible to
+                accounts with the <strong>admin</strong> role.
+              </p>
+            ) : (
+              <p style={{ margin: 0, opacity: 0.85 }}>
+                Sign in with an <strong>admin</strong> account to open the admin console.
               </p>
             )}
+
             <div className="admin-auth-actions">
-              <button
-                type="submit"
-                className="admin-btn-primary"
-                disabled={unlocking || !authConfigured}
-              >
-                {unlocking ? "Unlocking…" : "Unlock"}
-              </button>
-              {devBypassAllowed && (
-                <button
-                  type="button"
-                  className="admin-btn-ghost"
-                  disabled={unlocking}
-                  onClick={() => void submitLogin("barron47")}
-                >
-                  Dev Unlock
-                </button>
+              {!signedInUser && (
+                <Link href="/login?next=/admin" className="admin-btn-primary">
+                  Sign In
+                </Link>
               )}
+              <Link href="/" className="admin-btn-ghost">
+                ← Back to barron47
+              </Link>
             </div>
-          </form>
+          </div>
 
           <div className="admin-auth-footer">
+            <span>{authConfigured ? "Role-gated" : ""}</span>
             <span>{devBypassAllowed ? "Local" : ""}</span>
-            <Link href="/">← barron47</Link>
           </div>
         </div>
       </main>
@@ -1046,6 +1083,61 @@ export default function AdminPage() {
             }}
           >
             Chat
+          </button>
+          <button
+            type="button"
+            className={tab === "leaderboard" ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              setTab("leaderboard");
+              setLbConfirmDeleteId(null);
+              setLbConfirmClearAll(false);
+              setLbLoading(true);
+              void fetch("/api/admin/leaderboard", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
+                  if (Array.isArray(data?.entries)) setLbEntries(data.entries);
+                })
+                .catch(() => {})
+                .finally(() => setLbLoading(false));
+            }}
+          >
+            Leaderboard
+          </button>
+          <button
+            type="button"
+            className={tab === "users" ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              setTab("users");
+              setUserConfirmDeleteId(null);
+              setUsersLoading(true);
+              void fetch("/api/admin/users", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as { users?: ManagedUser[] } | null;
+                  if (Array.isArray(data?.users)) setManagedUsers(data.users);
+                })
+                .catch(() => {})
+                .finally(() => setUsersLoading(false));
+            }}
+          >
+            Users
+          </button>
+          <button
+            type="button"
+            className={tab === "preview" ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              setTab("preview");
+              void fetch("/api/auth/session", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as { authenticated?: boolean; user?: PreviewSessionUser } | null;
+                  setPreviewUser(data?.authenticated && data.user ? data.user : null);
+                })
+                .catch(() => setPreviewUser(null));
+            }}
+          >
+            View As
           </button>
         </nav>
 
@@ -1755,6 +1847,548 @@ export default function AdminPage() {
                   ))}
                 </div>
               )}
+            </div>
+          )}
+
+          {tab === "leaderboard" && (
+            <div className="admin-panel" style={{ display: "grid", gap: "12px" }}>
+              <div className="admin-panel-head">
+                <h2>Tetris Leaderboard Management</h2>
+                <span>{lbEntries.length} / 100</span>
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                <input
+                  type="search"
+                  placeholder="Filter by username..."
+                  value={lbQuery}
+                  onChange={(e) => setLbQuery(e.target.value)}
+                  style={{ flex: 1, minWidth: "180px", padding: "6px 10px" }}
+                />
+                <button
+                  type="button"
+                  className="admin-btn-ghost"
+                  disabled={lbLoading}
+                  onClick={() => {
+                    setLbLoading(true);
+                    void fetch("/api/admin/leaderboard", { credentials: "same-origin", cache: "no-store" })
+                      .then((res) => (res.ok ? res.json() : null))
+                      .then((raw) => {
+                        const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
+                        if (Array.isArray(data?.entries)) setLbEntries(data.entries);
+                      })
+                      .finally(() => setLbLoading(false));
+                  }}
+                >
+                  {lbLoading ? "Refreshing…" : "Refresh"}
+                </button>
+                {lbConfirmClearAll ? (
+                  <>
+                    <button
+                      type="button"
+                      className="admin-btn-danger"
+                      onClick={() => {
+                        void fetch("/api/admin/leaderboard", {
+                          method: "DELETE",
+                          credentials: "same-origin",
+                        })
+                          .then(async (res) => {
+                            const data = (await res.json().catch(() => ({}))) as {
+                              error?: string;
+                              entries?: ManagedLeaderboardEntry[];
+                            };
+                            if (!res.ok) throw new Error(data.error || "Clear failed.");
+                            setLbEntries(Array.isArray(data.entries) ? data.entries : []);
+                            setLbConfirmClearAll(false);
+                            setStatusMessage("Cleared Tetris leaderboard.");
+                          })
+                          .catch((err) => {
+                            setStatusMessage(err instanceof Error ? err.message : "Clear failed.");
+                          });
+                      }}
+                    >
+                      Confirm Clear All
+                    </button>
+                    <button
+                      type="button"
+                      className="admin-btn-ghost"
+                      onClick={() => setLbConfirmClearAll(false)}
+                    >
+                      Cancel
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="admin-btn-danger"
+                    disabled={lbEntries.length === 0}
+                    onClick={() => setLbConfirmClearAll(true)}
+                  >
+                    Clear All
+                  </button>
+                )}
+              </div>
+
+              {lbLoading && lbEntries.length === 0 ? (
+                <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading leaderboard…</p>
+              ) : lbEntries.length === 0 ? (
+                <p style={{ fontSize: "13px", opacity: 0.75 }}>Leaderboard is currently empty.</p>
+              ) : (
+                <div className="admin-index-list">
+                  {lbEntries
+                    .filter((entry) => {
+                      const q = lbQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        entry.username.toLowerCase().includes(q) ||
+                        entry.userId.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((entry) => {
+                      const flagUrl = getFlagUrl(entry.flag);
+                      return (
+                        <article
+                          key={entry.id}
+                          className="admin-index-card"
+                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "10px" }}
+                        >
+                          <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                              <strong>#{entry.rank}</strong>
+                              {flagUrl && (
+                                <img
+                                  src={flagUrl}
+                                  alt=""
+                                  width={15}
+                                  height={10}
+                                  style={{ width: 15, height: 10, imageRendering: "pixelated", border: "1px solid rgba(0,0,0,0.25)" }}
+                                />
+                              )}
+                              <strong style={entry.color ? { color: entry.color } : undefined}>
+                                {entry.username}
+                              </strong>
+                              <span style={{ fontWeight: 700 }}>{entry.score.toLocaleString()} pts</span>
+                            </div>
+                            <div style={{ fontSize: "12px", opacity: 0.75 }}>
+                              Lv {entry.level} · {entry.lines} lines · {new Date(entry.createdAt).toLocaleString()}
+                            </div>
+                          </div>
+
+                          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                            {lbConfirmDeleteId === entry.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="admin-btn-danger"
+                                  onClick={() => {
+                                    void fetch(`/api/admin/leaderboard/${encodeURIComponent(entry.id)}`, {
+                                      method: "DELETE",
+                                      credentials: "same-origin",
+                                    })
+                                      .then(async (res) => {
+                                        const data = (await res.json().catch(() => ({}))) as {
+                                          error?: string;
+                                          entries?: ManagedLeaderboardEntry[];
+                                        };
+                                        if (!res.ok) throw new Error(data.error || "Delete failed.");
+                                        if (Array.isArray(data.entries)) setLbEntries(data.entries);
+                                        setLbConfirmDeleteId(null);
+                                        setStatusMessage(`Removed ${entry.username}'s score (${entry.score.toLocaleString()}).`);
+                                      })
+                                      .catch((err) => {
+                                        setStatusMessage(err instanceof Error ? err.message : "Delete failed.");
+                                      });
+                                  }}
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  onClick={() => setLbConfirmDeleteId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="admin-btn-ghost"
+                                onClick={() => setLbConfirmDeleteId(entry.id)}
+                              >
+                                Remove
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === "users" && (() => {
+            const q = userQuery.trim().toLowerCase();
+            const t1Count = managedUsers.filter((u) => u.tier === "t1").length;
+            const t2Count = managedUsers.filter((u) => u.tier === "t2").length;
+            const adminCount = managedUsers.filter((u) => u.role === "admin").length;
+            const filteredUsers = managedUsers.filter((u) => {
+              if (userFilter === "t1" && u.tier !== "t1") return false;
+              if (userFilter === "t2" && u.tier !== "t2") return false;
+              if (userFilter === "admin" && u.role !== "admin") return false;
+              if (!q) return true;
+              return (
+                u.username.toLowerCase().includes(q) ||
+                (u.email || "").toLowerCase().includes(q) ||
+                u.id.toLowerCase().includes(q) ||
+                u.role.toLowerCase().includes(q) ||
+                u.tier.toLowerCase().includes(q) ||
+                (u.flag || "").toLowerCase().includes(q)
+              );
+            });
+
+            return (
+              <div className="admin-panel" style={{ display: "grid", gap: "12px" }}>
+                <div className="admin-panel-head">
+                  <h2>User Management</h2>
+                  <span>
+                    {managedUsers.length} total · {t1Count} T1 · {t2Count} T2 · {adminCount} admin
+                  </span>
+                </div>
+
+                <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                  <input
+                    type="search"
+                    placeholder="Search username, email, ID, flag..."
+                    value={userQuery}
+                    onChange={(e) => setUserQuery(e.target.value)}
+                    style={{ flex: 1, minWidth: "200px", padding: "6px 10px" }}
+                  />
+                  {(["all", "t1", "t2", "admin"] as const).map((key) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className={userFilter === key ? "admin-btn-primary" : "admin-btn-ghost"}
+                      onClick={() => setUserFilter(key)}
+                    >
+                      {key.toUpperCase()}
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    className="admin-btn-ghost"
+                    disabled={usersLoading}
+                    onClick={() => {
+                      setUsersLoading(true);
+                      void fetch("/api/admin/users", { credentials: "same-origin", cache: "no-store" })
+                        .then((res) => (res.ok ? res.json() : null))
+                        .then((raw) => {
+                          const data = raw as { users?: ManagedUser[] } | null;
+                          if (Array.isArray(data?.users)) setManagedUsers(data.users);
+                        })
+                        .finally(() => setUsersLoading(false));
+                    }}
+                  >
+                    {usersLoading ? "Refreshing…" : "Refresh"}
+                  </button>
+                </div>
+
+                {usersLoading && managedUsers.length === 0 ? (
+                  <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading users…</p>
+                ) : filteredUsers.length === 0 ? (
+                  <p style={{ fontSize: "13px", opacity: 0.75 }}>No matching users found.</p>
+                ) : (
+                  <div className="admin-index-list">
+                    {filteredUsers.map((u) => {
+                      const flagUrl = getFlagUrl(u.flag);
+                      return (
+                        <article
+                          key={u.id}
+                          className="admin-index-card"
+                          style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}
+                        >
+                          <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
+                            {u.avatarUrl ? (
+                              <img
+                                src={u.avatarUrl}
+                                alt=""
+                                width={34}
+                                height={34}
+                                style={{
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: "50%",
+                                  objectFit: "cover",
+                                  border: "1px solid rgba(0,0,0,0.25)",
+                                  flexShrink: 0,
+                                }}
+                              />
+                            ) : (
+                              <div
+                                style={{
+                                  width: 34,
+                                  height: 34,
+                                  borderRadius: "50%",
+                                  background: "rgba(0,0,0,0.08)",
+                                  display: "grid",
+                                  placeItems: "center",
+                                  fontWeight: 700,
+                                  fontSize: "13px",
+                                  color: u.color || "#333",
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {u.username.slice(0, 1).toUpperCase()}
+                              </div>
+                            )}
+
+                            <div style={{ display: "grid", gap: "2px", minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                {flagUrl && (
+                                  <img
+                                    src={flagUrl}
+                                    alt=""
+                                    title={u.flag ? u.flag.toUpperCase() : undefined}
+                                    width={15}
+                                    height={10}
+                                    style={{ width: 15, height: 10, imageRendering: "pixelated", border: "1px solid rgba(0,0,0,0.25)" }}
+                                  />
+                                )}
+                                <strong style={u.color ? { color: u.color } : undefined}>
+                                  {u.username}
+                                </strong>
+                                <span
+                                  style={{
+                                    fontSize: "10px",
+                                    fontWeight: 700,
+                                    padding: "1px 5px",
+                                    borderRadius: "3px",
+                                    background: u.role === "admin" ? "#6d1a2c" : "rgba(0,0,0,0.1)",
+                                    color: u.role === "admin" ? "#ffffff" : "inherit",
+                                    textTransform: "uppercase",
+                                  }}
+                                >
+                                  {u.role}
+                                </span>
+                                <span
+                                  style={{
+                                    fontSize: "10px",
+                                    fontWeight: 700,
+                                    padding: "1px 5px",
+                                    borderRadius: "3px",
+                                    background: u.tier === "t2" && u.emailVerified ? "#1d4ed8" : "rgba(0,0,0,0.08)",
+                                    color: u.tier === "t2" && u.emailVerified ? "#ffffff" : "inherit",
+                                  }}
+                                >
+                                  {u.tier === "t2"
+                                    ? u.emailVerified
+                                      ? "T2 · VERIFIED"
+                                      : "T2 · UNVERIFIED"
+                                    : "T1 · BASIC"}
+                                </span>
+                              </div>
+                              <div style={{ fontSize: "12px", opacity: 0.78 }}>
+                                {u.email || "No email"} · ID: <code>{u.id}</code>
+                                {u.createdAt ? ` · Joined ${new Date(u.createdAt).toLocaleDateString()}` : ""}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                            {userConfirmDeleteId === u.id ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="admin-btn-danger"
+                                  onClick={() => {
+                                    void fetch(`/api/admin/users/${encodeURIComponent(u.id)}`, {
+                                      method: "DELETE",
+                                      credentials: "same-origin",
+                                    })
+                                      .then(async (res) => {
+                                        const data = (await res.json().catch(() => ({}))) as {
+                                          error?: string;
+                                          users?: ManagedUser[];
+                                        };
+                                        if (!res.ok) throw new Error(data.error || "Delete failed.");
+                                        if (Array.isArray(data.users)) setManagedUsers(data.users);
+                                        setUserConfirmDeleteId(null);
+                                        setStatusMessage(`Deleted user ${u.username}.`);
+                                      })
+                                      .catch((err) => {
+                                        setStatusMessage(err instanceof Error ? err.message : "Delete failed.");
+                                      });
+                                  }}
+                                >
+                                  Confirm
+                                </button>
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  onClick={() => setUserConfirmDeleteId(null)}
+                                >
+                                  Cancel
+                                </button>
+                              </>
+                            ) : (
+                              <button
+                                type="button"
+                                className="admin-btn-ghost"
+                                disabled={u.role === "admin" && u.username === signedInUser}
+                                title={
+                                  u.role === "admin" && u.username === signedInUser
+                                    ? "You cannot delete your own active admin account"
+                                    : undefined
+                                }
+                                onClick={() => setUserConfirmDeleteId(u.id)}
+                              >
+                                Delete
+                              </button>
+                            )}
+                          </div>
+                        </article>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {tab === "preview" && (
+            <div className="admin-panel" style={{ display: "grid", gap: "14px" }}>
+              <div className="admin-panel-head">
+                <h2>View Site as User Tier</h2>
+                <span>{previewUser ? `${previewUser.tier.toUpperCase()} active` : "Signed out"}</span>
+              </div>
+
+              <p style={{ fontSize: "13px", lineHeight: 1.45, margin: 0, opacity: 0.88 }}>
+                Switch your browser&apos;s user session cookie to preview the site as a{" "}
+                <strong>T1 (Basic)</strong> or <strong>T2 (Full, verified email)</strong> user.
+                This does <strong>not</strong> create or modify any real accounts in{" "}
+                <code>data/users.json</code>, and your admin panel stays unlocked.
+              </p>
+
+              <div className="admin-index-card" style={{ display: "grid", gap: "6px" }}>
+                <strong>Current User Session</strong>
+                {previewUser ? (
+                  <div style={{ fontSize: "13px", display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
+                    <span>
+                      <code>{previewUser.username}</code> ({previewUser.tier.toUpperCase()}
+                      {previewUser.tier === "t2"
+                        ? previewUser.emailVerified
+                          ? " · verified"
+                          : " · unverified"
+                        : " · basic"}
+                      )
+                    </span>
+                    {previewUser.isPreview && (
+                      <span
+                        style={{
+                          fontSize: "11px",
+                          fontWeight: 700,
+                          padding: "1px 6px",
+                          borderRadius: "3px",
+                          background: "rgba(29, 78, 216, 0.16)",
+                          color: "#1d4ed8",
+                        }}
+                      >
+                        PREVIEW MODE
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <span style={{ fontSize: "13px", opacity: 0.75 }}>
+                    No user session active (viewing as signed-out guest).
+                  </span>
+                )}
+              </div>
+
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "10px" }}>
+                {(["t1", "t2"] as const).map((tier) => (
+                  <button
+                    key={tier}
+                    type="button"
+                    className="admin-btn-primary"
+                    disabled={previewBusy}
+                    onClick={() => {
+                      setPreviewBusy(true);
+                      void fetch("/api/admin/view-as", {
+                        method: "POST",
+                        credentials: "same-origin",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({ mode: tier }),
+                      })
+                        .then(async (res) => {
+                          const data = (await res.json().catch(() => ({}))) as {
+                            error?: string;
+                            user?: PreviewSessionUser | null;
+                          };
+                          if (!res.ok) throw new Error(data.error || "Could not switch preview tier.");
+                          setPreviewUser(data.user ?? null);
+                          setStatusMessage(
+                            tier === "t2"
+                              ? "Now viewing site as T2 (Full · verified email) user."
+                              : "Now viewing site as T1 (Basic) user.",
+                          );
+                        })
+                        .catch((err) => {
+                          setStatusMessage(
+                            err instanceof Error ? err.message : "Could not switch preview tier.",
+                          );
+                        })
+                        .finally(() => setPreviewBusy(false));
+                    }}
+                  >
+                    {tier === "t1" ? "View as T1 User" : "View as T2 User"}
+                  </button>
+                ))}
+
+                <button
+                  type="button"
+                  className="admin-btn-ghost"
+                  disabled={previewBusy || !previewUser}
+                  onClick={() => {
+                    setPreviewBusy(true);
+                    void fetch("/api/admin/view-as", {
+                      method: "POST",
+                      credentials: "same-origin",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ mode: "clear" }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json().catch(() => ({}))) as { error?: string };
+                        if (!res.ok) throw new Error(data.error || "Could not clear session.");
+                        setPreviewUser(null);
+                        setStatusMessage("Exited user preview (signed out of user session).");
+                      })
+                      .catch((err) => {
+                        setStatusMessage(
+                          err instanceof Error ? err.message : "Could not clear session.",
+                        );
+                      })
+                      .finally(() => setPreviewBusy(false));
+                  }}
+                >
+                  Exit Preview (Sign Out)
+                </button>
+              </div>
+
+              <div className="admin-panel-head" style={{ marginTop: "6px" }}>
+                <h2>Open Site</h2>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: "8px" }}>
+                <a href="/" target="_blank" rel="noopener noreferrer" className="admin-btn-ghost">
+                  Open Home ↗
+                </a>
+                <a href="/account" target="_blank" rel="noopener noreferrer" className="admin-btn-ghost">
+                  Open Account ↗
+                </a>
+                <a href="/tetris" target="_blank" rel="noopener noreferrer" className="admin-btn-ghost">
+                  Open Tetris ↗
+                </a>
+              </div>
             </div>
           )}
         </section>

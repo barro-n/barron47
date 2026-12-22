@@ -50,12 +50,33 @@ export function normalizeWebRequestHeaders(request: Request): NormalizedAdminHea
   };
 }
 
+function hasAdminRole(headers: NormalizedAdminHeaders): { ok: boolean; username?: string; role?: string } {
+  const userToken = parseCookieValue(headers.cookie, USER_SESSION_COOKIE);
+  const session = verifyUserSessionToken(userToken);
+  if (!session) return { ok: false };
+  return { ok: session.role === "admin", username: session.username, role: session.role };
+}
+
 function hasAdminAccess(headers: NormalizedAdminHeaders): boolean {
   const adminToken = parseCookieValue(headers.cookie, ADMIN_SESSION_COOKIE);
   if (verifyAdminSessionToken(adminToken)) return true;
-  const userToken = parseCookieValue(headers.cookie, USER_SESSION_COOKIE);
-  const session = verifyUserSessionToken(userToken);
-  return Boolean(session && session.role === "admin");
+  return hasAdminRole(headers).ok;
+}
+
+export function authorizeAdminRole(
+  headers: NormalizedAdminHeaders,
+): { ok: true; username: string } | { ok: false; status: number; error: string } {
+  if (!isSameOriginRequest(headers)) {
+    return { ok: false, status: 403, error: "Cross-origin admin requests are not allowed." };
+  }
+  const check = hasAdminRole(headers);
+  if (!check.username) {
+    return { ok: false, status: 401, error: "Sign in with an admin account to continue." };
+  }
+  if (!check.ok) {
+    return { ok: false, status: 403, error: "Admin role required." };
+  }
+  return { ok: true, username: check.username };
 }
 
 export function authorizeAdminMutation(
@@ -83,14 +104,21 @@ export function getAdminSessionStatus(headers: NormalizedAdminHeaders): {
   authenticated: boolean;
   configured: boolean;
   devBypassAllowed: boolean;
+  isAdminRole: boolean;
+  signedInUser: string | null;
+  signedInRole: string | null;
 } {
   const hasConfiguredCredentials = Boolean(
     process.env.ADMIN_PASSWORD_HASH?.trim() || process.env.ADMIN_PASSWORD?.trim(),
   );
+  const roleCheck = hasAdminRole(headers);
   return {
     authenticated: hasAdminAccess(headers),
     configured: isAdminAuthConfigured(),
     devBypassAllowed: !isProductionEnv() && !hasConfiguredCredentials && isLocalhostRequest(headers),
+    isAdminRole: roleCheck.ok,
+    signedInUser: roleCheck.username ?? null,
+    signedInRole: roleCheck.role ?? null,
   };
 }
 
