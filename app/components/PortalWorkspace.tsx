@@ -120,7 +120,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [hydrated, setHydrated] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [frOpen, setFrOpen] = useState(false);
-  const [frName, setFrName] = useState("");
   const [frEmail, setFrEmail] = useState("");
   const [frMessage, setFrMessage] = useState("");
   const [frBusy, setFrBusy] = useState(false);
@@ -653,6 +652,56 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   </button>
                 </div>
               </div>
+            ) : !sessionUser?.username ? (
+              <div style={{ padding: "16px", display: "grid", gap: "12px", fontSize: "12px" }}>
+                <p style={{ margin: 0 }}>
+                  Sign in or create an account to submit a feature request.
+                </p>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                  <button
+                    type="button"
+                    onClick={() => setFrOpen(false)}
+                    style={{
+                      padding: "4px 10px",
+                      border: "1px solid #404040",
+                      background: "linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%)",
+                      fontWeight: "bold",
+                      cursor: "pointer",
+                      fontSize: "11px",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <Link
+                    href="/signup"
+                    style={{
+                      padding: "4px 10px",
+                      border: "1px solid #404040",
+                      background: "linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%)",
+                      color: "#000000",
+                      textDecoration: "none",
+                      fontWeight: "bold",
+                      fontSize: "11px",
+                    }}
+                  >
+                    Create Account
+                  </Link>
+                  <Link
+                    href="/login"
+                    style={{
+                      padding: "4px 12px",
+                      border: "1px solid #4a0f1c",
+                      background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                      color: "#ffffff",
+                      textDecoration: "none",
+                      fontWeight: "bold",
+                      fontSize: "11px",
+                    }}
+                  >
+                    Sign In
+                  </Link>
+                </div>
+              </div>
             ) : (
               <form
                 style={{ padding: "14px", display: "grid", gap: "9px", fontSize: "12px" }}
@@ -664,7 +713,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
-                      name: frName,
                       email: frEmail,
                       message: frMessage,
                     }),
@@ -676,7 +724,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                         return;
                       }
                       setFrSent(true);
-                      setFrName("");
                       setFrEmail("");
                       setFrMessage("");
                     })
@@ -684,22 +731,9 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     .finally(() => setFrBusy(false));
                 }}
               >
-                <label style={{ display: "grid", gap: "3px", fontWeight: "bold", fontSize: "11px" }}>
-                  Name (optional)
-                  <input
-                    type="text"
-                    maxLength={60}
-                    value={frName}
-                    onChange={(e) => setFrName(e.target.value)}
-                    style={{
-                      padding: "5px 7px",
-                      border: "1px solid #a87b86",
-                      background: "#ffffff",
-                      color: "#000000",
-                      fontSize: "12px",
-                    }}
-                  />
-                </label>
+                <div style={{ fontSize: "11px", fontWeight: "bold" }}>
+                  From: <span style={{ color: "#6d1a2c" }}>{sessionUser.username}</span>
+                </div>
 
                 <label style={{ display: "grid", gap: "3px", fontWeight: "bold", fontSize: "11px" }}>
                   Email for reply (optional)

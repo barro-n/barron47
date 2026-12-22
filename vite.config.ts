@@ -1269,11 +1269,15 @@ function handleLocalContentRequest(
       sessionRes.status === 200 && sessionRes.body.authenticated
         ? (sessionRes.body.user as { username?: string } | undefined)
         : undefined;
+    if (!sessionUser?.username) {
+      req.resume();
+      sendJson(res, 401, { error: "Please sign in to submit a feature request." });
+      return;
+    }
 
     void readRequestBody(req, 32 * 1024)
       .then(async (buf) => {
         const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
-        const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
         const email = typeof body.email === "string" ? body.email.trim().slice(0, 120) : "";
         const message = typeof body.message === "string" ? body.message.trim().slice(0, 2000) : "";
 
@@ -1288,9 +1292,9 @@ function handleLocalContentRequest(
 
         const record = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          name: name || null,
+          name: sessionUser.username,
           email: email || null,
-          username: sessionUser?.username || null,
+          username: sessionUser.username,
           message,
           createdAt: new Date().toISOString(),
         };
