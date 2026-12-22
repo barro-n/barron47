@@ -38,7 +38,7 @@ import {
   submitTypesiteScore,
   TYPESITE_LEADERBOARD_LIMIT,
 } from "./app/lib/typesite-leaderboard";
-import { getDocBySlug, loadDocs, saveDoc } from "./app/lib/docs-store";
+import { deleteDoc, getDocBySlug, loadDocs, saveDoc } from "./app/lib/docs-store";
 import {
   attachLeaderboardProfiles,
   clearTetrisLeaderboard,
@@ -1204,6 +1204,23 @@ function handleLocalContentRequest(
         sendJson(res, 200, { ok: true, doc: result.doc, docs: result.docs });
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/admin/docs/") && req.method === "DELETE") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    const slug = decodeURIComponent(url.pathname.slice("/api/admin/docs/".length));
+    const result = deleteDoc(slug);
+    if (!result.ok) {
+      sendJson(res, 404, { error: "Document not found." });
+      return;
+    }
+    sendJson(res, 200, { ok: true, deleted: slug, docs: result.docs });
     return;
   }
 

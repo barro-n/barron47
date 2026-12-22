@@ -220,7 +220,7 @@ export default function AccountPage() {
         display: "grid",
         placeItems: "center",
         padding: "24px",
-        background: "#ece9d8",
+        background: "#e8e8ec",
         color: "#000000",
         fontFamily: "Tahoma, Verdana, Arial, sans-serif",
       }}
@@ -229,7 +229,7 @@ export default function AccountPage() {
         style={{
           width: "100%",
           maxWidth: "460px",
-          background: "#ece9d8",
+          background: "#f8f8fa",
           border: "2px solid #4a0f1c",
           borderRadius: "6px 6px 0 0",
           boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
@@ -441,7 +441,7 @@ export default function AccountPage() {
                       borderRadius: "50%",
                       overflow: "hidden",
                       border: "2px solid #4a0f1c",
-                      background: "#ece9d8",
+                      background: "#e8e8ec",
                       display: "grid",
                       placeItems: "center",
                       flexShrink: 0,

@@ -420,7 +420,34 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 </li>
               </>
             )}
+            <li>
+              &raquo;{" "}
+              <a href="https://docs.barron47.com" target="_blank" rel="noopener noreferrer">
+                Docs
+              </a>
+            </li>
           </ul>
+
+          <div
+            style={{
+              marginTop: "10px",
+              padding: "8px 9px",
+              background: "#f9f7f2",
+              border: "1px solid #a87b86",
+              fontSize: "11px",
+              lineHeight: 1.35,
+            }}
+          >
+            <div style={{ fontWeight: "bold", color: "#4a0f1c" }}>Your data is safe.</div>
+            <a
+              href="https://docs.barron47.com/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "#6d1a2c", textDecoration: "underline", fontWeight: "bold" }}
+            >
+              Here&apos;s how you know.
+            </a>
+          </div>
         </aside>
       </div>
 

@@ -95,7 +95,7 @@ export default function SignupPage() {
         display: "grid",
         placeItems: "center",
         padding: "24px",
-        background: "#ece9d8",
+        background: "#e8e8ec",
         color: "#000000",
         fontFamily: "Tahoma, Verdana, Arial, sans-serif",
       }}
@@ -104,7 +104,7 @@ export default function SignupPage() {
         style={{
           width: "100%",
           maxWidth: "390px",
-          background: "#ece9d8",
+          background: "#f8f8fa",
           border: "2px solid #4a0f1c",
           borderRadius: "6px 6px 0 0",
           boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
@@ -318,6 +318,18 @@ export default function SignupPage() {
             >
               Sign in
             </Link>
+          </div>
+
+          <div style={{ fontSize: "11px", textAlign: "center", color: "#444444", lineHeight: 1.35 }}>
+            Your data is safe.{" "}
+            <a
+              href="https://docs.barron47.com/privacy"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{ color: "#6d1a2c", fontWeight: "bold", textDecoration: "underline" }}
+            >
+              Here&apos;s how you know.
+            </a>
           </div>
         </form>
       </section>

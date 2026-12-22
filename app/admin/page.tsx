@@ -201,6 +201,9 @@ export default function AdminPage() {
   const [docBody, setDocBody] = useState("");
   const [docLoading, setDocLoading] = useState(false);
   const [docSaving, setDocSaving] = useState(false);
+  const [docCreating, setDocCreating] = useState(false);
+  const [newDocSlug, setNewDocSlug] = useState("");
+  const [docConfirmDelete, setDocConfirmDelete] = useState(false);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [storageMode, setStorageMode] = useState<"disk" | "local">("local");
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -996,19 +999,19 @@ export default function AdminPage() {
             <h1>Admin Access Required</h1>
           </div>
 
-          <div style={{ padding: "16px 0", display: "grid", gap: "12px", fontSize: "13px", lineHeight: 1.45 }}>
+          <div style={{ display: "grid", gap: "14px", fontSize: "13px", lineHeight: 1.5, textAlign: "left" }}>
             {signedInUser ? (
               <p className="admin-error" role="alert" style={{ margin: 0 }}>
                 Signed in as <strong>{signedInUser}</strong>. This console is only accessible to
                 accounts with the <strong>admin</strong> role.
               </p>
             ) : (
-              <p style={{ margin: 0, opacity: 0.85 }}>
+              <p style={{ margin: 0, color: "#333333" }}>
                 Sign in with an <strong>admin</strong> account to open the admin console.
               </p>
             )}
 
-            <div className="admin-auth-actions">
+            <div className="admin-auth-actions" style={{ marginTop: 0, alignItems: "center" }}>
               {!signedInUser && (
                 <Link href="/login?next=/admin" className="admin-btn-primary">
                   Sign In
@@ -2569,9 +2572,11 @@ export default function AdminPage() {
                     key={d.slug}
                     type="button"
                     role="tab"
-                    aria-selected={activeDocSlug === d.slug}
-                    className={activeDocSlug === d.slug ? "admin-subtab active" : "admin-subtab"}
+                    aria-selected={!docCreating && activeDocSlug === d.slug}
+                    className={!docCreating && activeDocSlug === d.slug ? "admin-subtab active" : "admin-subtab"}
                     onClick={() => {
+                      setDocCreating(false);
+                      setDocConfirmDelete(false);
                       setActiveDocSlug(d.slug);
                       setDocEyebrow(d.eyebrow);
                       setDocTitle(d.title);
@@ -2582,15 +2587,32 @@ export default function AdminPage() {
                     {d.slug}
                   </button>
                 ))}
-                <a
-                  href={`/docs/${encodeURIComponent(activeDocSlug)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="admin-btn-ghost"
-                  style={{ marginLeft: "auto" }}
+                <button
+                  type="button"
+                  className={docCreating ? "admin-subtab active" : "admin-subtab"}
+                  onClick={() => {
+                    setDocCreating(true);
+                    setDocConfirmDelete(false);
+                    setNewDocSlug("");
+                    setDocEyebrow("Document");
+                    setDocTitle("");
+                    setDocSubtitle("");
+                    setDocBody("## Overview\n\nWrite your document content here.\n");
+                  }}
                 >
-                  Open Doc ↗
-                </a>
+                  + New Doc
+                </button>
+                {!docCreating && (
+                  <a
+                    href={`/docs/${encodeURIComponent(activeDocSlug)}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="admin-btn-ghost"
+                    style={{ marginLeft: "auto" }}
+                  >
+                    Open Doc ↗
+                  </a>
+                )}
               </div>
 
               {docLoading ? (
@@ -2600,8 +2622,16 @@ export default function AdminPage() {
                   style={{ display: "grid", gap: "10px" }}
                   onSubmit={(e) => {
                     e.preventDefault();
+                    const targetSlug = (docCreating ? newDocSlug : activeDocSlug)
+                      .trim()
+                      .toLowerCase()
+                      .replace(/[^a-z0-9-_]/g, "");
+                    if (!targetSlug) {
+                      setStatusMessage("Enter a valid slug (letters, numbers, -, _).");
+                      return;
+                    }
                     setDocSaving(true);
-                    void fetch(`/api/admin/docs/${encodeURIComponent(activeDocSlug)}`, {
+                    void fetch(`/api/admin/docs/${encodeURIComponent(targetSlug)}`, {
                       method: "PUT",
                       credentials: "same-origin",
                       headers: { "Content-Type": "application/json" },
@@ -2619,7 +2649,10 @@ export default function AdminPage() {
                         };
                         if (!res.ok) throw new Error(data.error || "Could not save document.");
                         if (Array.isArray(data.docs)) setManagedDocs(data.docs);
-                        setStatusMessage(`Saved /docs/${activeDocSlug}.`);
+                        setActiveDocSlug(targetSlug);
+                        setDocCreating(false);
+                        setNewDocSlug("");
+                        setStatusMessage(`Saved /docs/${targetSlug}.`);
                       })
                       .catch((err) => {
                         setStatusMessage(
@@ -2630,6 +2663,18 @@ export default function AdminPage() {
                   }}
                 >
                   <div className="admin-form-grid">
+                    {docCreating && (
+                      <label className="span-2">
+                        <span>URL Slug (e.g. rules, faq, changelog)</span>
+                        <input
+                          type="text"
+                          required
+                          placeholder="my-new-doc"
+                          value={newDocSlug}
+                          onChange={(e) => setNewDocSlug(e.target.value)}
+                        />
+                      </label>
+                    )}
                     <label>
                       <span>Eyebrow / Label</span>
                       <input
@@ -2668,8 +2713,64 @@ export default function AdminPage() {
                   </div>
 
                   <div className="admin-form-actions">
+                    {!docCreating && activeDocSlug !== "privacy" && (
+                      docConfirmDelete ? (
+                        <>
+                          <button
+                            type="button"
+                            className="admin-btn-danger"
+                            onClick={() => {
+                              void fetch(`/api/admin/docs/${encodeURIComponent(activeDocSlug)}`, {
+                                method: "DELETE",
+                                credentials: "same-origin",
+                              })
+                                .then(async (res) => {
+                                  const data = (await res.json().catch(() => ({}))) as {
+                                    error?: string;
+                                    docs?: ManagedDoc[];
+                                  };
+                                  if (!res.ok) throw new Error(data.error || "Delete failed.");
+                                  const next = Array.isArray(data.docs) ? data.docs : [];
+                                  setManagedDocs(next);
+                                  setDocConfirmDelete(false);
+                                  if (next[0]) {
+                                    setActiveDocSlug(next[0].slug);
+                                    setDocEyebrow(next[0].eyebrow);
+                                    setDocTitle(next[0].title);
+                                    setDocSubtitle(next[0].subtitle);
+                                    setDocBody(next[0].body);
+                                  }
+                                  setStatusMessage(`Deleted /docs/${activeDocSlug}.`);
+                                })
+                                .catch((err) => {
+                                  setStatusMessage(
+                                    err instanceof Error ? err.message : "Delete failed.",
+                                  );
+                                });
+                            }}
+                          >
+                            Confirm Delete
+                          </button>
+                          <button
+                            type="button"
+                            className="admin-btn-ghost"
+                            onClick={() => setDocConfirmDelete(false)}
+                          >
+                            Cancel
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          className="admin-btn-ghost"
+                          onClick={() => setDocConfirmDelete(true)}
+                        >
+                          Delete Doc
+                        </button>
+                      )
+                    )}
                     <button type="submit" className="admin-btn-primary" disabled={docSaving}>
-                      {docSaving ? "Saving…" : "Save Document"}
+                      {docSaving ? "Saving…" : docCreating ? "Create Document" : "Save Document"}
                     </button>
                   </div>
                 </form>

@@ -157,3 +157,16 @@ export function saveDoc(input: {
 
   return { ok: true, doc, docs };
 }
+
+export function deleteDoc(slug: string): { ok: boolean; docs: DocRecord[] } {
+  const clean = slug.trim().toLowerCase();
+  const docs = loadDocs();
+  const filtered = docs.filter((d) => d.slug !== clean);
+  if (filtered.length === docs.length) {
+    return { ok: false, docs };
+  }
+  const filePath = getDocsFilePath();
+  mkdirSync(path.dirname(filePath), { recursive: true });
+  writeFileSync(filePath, JSON.stringify(filtered, null, 2) + "\n", "utf8");
+  return { ok: true, docs: filtered };
+}

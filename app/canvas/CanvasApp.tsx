@@ -234,6 +234,9 @@ export default function CanvasApp() {
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [canUndo, setCanUndo] = useState(false);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
+  const [clearModalOpen, setClearModalOpen] = useState(false);
+  const [clearConfirmText, setClearConfirmText] = useState("");
+  const [clearing, setClearing] = useState(false);
 
   const strokesRef = useRef<CanvasStroke[]>([]);
   const lastSeqRef = useRef(0);
@@ -652,17 +655,24 @@ export default function CanvasApp() {
     await fetchDelta(true);
   };
 
-  const handleClear = async () => {
-    if (!window.confirm("Clear the entire shared canvas for everyone?")) return;
-    const res = await fetch("/api/canvas", { method: "DELETE" });
-    if (!res.ok) {
-      const data = (await res.json().catch(() => ({}))) as { error?: string };
-      setError(data.error || "Admin role required to clear canvas.");
-      return;
+  const handleConfirmClear = async () => {
+    if (clearConfirmText.trim().toUpperCase() !== "CLEAR" || clearing) return;
+    setClearing(true);
+    try {
+      const res = await fetch("/api/canvas", { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        setError(data.error || "Admin role required to clear canvas.");
+        return;
+      }
+      myStrokeIdsRef.current = [];
+      setCanUndo(false);
+      setClearModalOpen(false);
+      setClearConfirmText("");
+      await fetchDelta(true);
+    } finally {
+      setClearing(false);
     }
-    myStrokeIdsRef.current = [];
-    setCanUndo(false);
-    await fetchDelta(true);
   };
 
   const handleExportPng = () => {
@@ -791,7 +801,10 @@ export default function CanvasApp() {
             <button
               type="button"
               className="canvas-btn canvas-btn-danger"
-              onClick={() => void handleClear()}
+              onClick={() => {
+                setClearConfirmText("");
+                setClearModalOpen(true);
+              }}
             >
               Clear
             </button>
@@ -844,6 +857,88 @@ export default function CanvasApp() {
           <span>{WORLD_WIDTH}×{WORLD_HEIGHT} · ({camCoord.x}, {camCoord.y})</span>
         </div>
       </div>
+
+      {clearModalOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Confirm clear canvas"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 100,
+            background: "rgba(0, 0, 0, 0.55)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            style={{
+              width: "100%",
+              maxWidth: "360px",
+              background: "#f8f8fa",
+              border: "2px solid #4a0f1c",
+              boxShadow: "0 12px 32px rgba(0,0,0,0.35)",
+              overflow: "hidden",
+              fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+            }}
+          >
+            <div
+              style={{
+                background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                color: "#ffffff",
+                fontWeight: "bold",
+                fontSize: "12px",
+                padding: "7px 10px",
+              }}
+            >
+              Confirm Canvas Wipe
+            </div>
+            <div style={{ padding: "14px", display: "grid", gap: "10px", fontSize: "12px" }}>
+              <p style={{ margin: 0, lineHeight: 1.4 }}>
+                This permanently erases all <b>{strokeCount.toLocaleString()}</b> strokes for
+                everyone. Type <b>CLEAR</b> to confirm:
+              </p>
+              <input
+                type="text"
+                autoFocus
+                placeholder="Type CLEAR"
+                value={clearConfirmText}
+                onChange={(e) => setClearConfirmText(e.target.value)}
+                style={{
+                  padding: "6px 8px",
+                  border: "1px solid #a87b86",
+                  background: "#ffffff",
+                  color: "#000000",
+                  fontSize: "12px",
+                }}
+              />
+              <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
+                <button
+                  type="button"
+                  className="canvas-btn"
+                  disabled={clearing}
+                  onClick={() => {
+                    setClearModalOpen(false);
+                    setClearConfirmText("");
+                  }}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="canvas-btn canvas-btn-danger"
+                  disabled={clearing || clearConfirmText.trim().toUpperCase() !== "CLEAR"}
+                  onClick={() => void handleConfirmClear()}
+                >
+                  {clearing ? "Clearing…" : "Clear Canvas Forever"}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
