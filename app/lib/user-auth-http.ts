@@ -6,6 +6,7 @@ import {
 } from "./admin-auth";
 import type { NormalizedAdminHeaders } from "./admin-http";
 import { sendVerificationEmail } from "./email";
+import { isValidFlagCode } from "./flags";
 import {
   USER_SESSION_COOKIE,
   buildClearUserSessionCookie,
@@ -50,6 +51,9 @@ function sanitizeUser(u: UserRecord) {
     email: u.email || null,
     role: u.role,
     emailVerified: Boolean(u.email && u.emailVerified),
+    avatarUrl: u.avatarUrl || null,
+    color: u.color || null,
+    flag: u.flag || null,
     createdAt: u.createdAt,
   };
 }
@@ -340,6 +344,71 @@ export function handleVerifyEmailToken(token: string | null | undefined): {
   users[idx] = { ...users[idx], tier: "t2", emailVerified: true };
   saveUsers(users);
   return { ok: true };
+}
+
+export function handleUpdateProfile(
+  headers: NormalizedAdminHeaders,
+  body: { avatarUrl?: unknown; color?: unknown; flag?: unknown },
+): AuthHttpResult {
+  if (!isSameOriginRequest(headers)) {
+    return { status: 403, body: { error: "Cross-origin requests are not allowed." } };
+  }
+  const session = verifyUserSessionToken(parseCookieValue(headers.cookie, USER_SESSION_COOKIE));
+  if (!session) {
+    return { status: 401, body: { error: "Sign in required." } };
+  }
+
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === session.sub);
+  if (idx < 0) return { status: 404, body: { error: "User not found." } };
+
+  const updates: Partial<UserRecord> = {};
+
+  if ("color" in body) {
+    if (body.color === null || body.color === "") {
+      updates.color = null;
+    } else if (typeof body.color === "string" && /^#[0-9a-fA-F]{6}$/.test(body.color.trim())) {
+      updates.color = body.color.trim().toLowerCase();
+    } else {
+      return { status: 400, body: { error: "Color must be a valid #rrggbb hex code." } };
+    }
+  }
+
+  if ("avatarUrl" in body) {
+    if (body.avatarUrl === null || body.avatarUrl === "") {
+      updates.avatarUrl = null;
+    } else if (typeof body.avatarUrl === "string") {
+      const val = body.avatarUrl.trim();
+      const validDataUrl = /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/=]+$/.test(val);
+      if (!validDataUrl) {
+        return { status: 400, body: { error: "Invalid image format. Use JPEG, PNG, or WebP." } };
+      }
+      if (val.length > 65_536) {
+        return { status: 400, body: { error: "Avatar image is too large after downscaling." } };
+      }
+      updates.avatarUrl = val;
+    } else {
+      return { status: 400, body: { error: "Invalid avatar payload." } };
+    }
+  }
+
+  if ("flag" in body) {
+    if (body.flag === null || body.flag === "") {
+      updates.flag = null;
+    } else if (typeof body.flag === "string" && isValidFlagCode(body.flag)) {
+      updates.flag = body.flag.trim().toLowerCase();
+    } else {
+      return { status: 400, body: { error: "Invalid flag code." } };
+    }
+  }
+
+  users[idx] = { ...users[idx], ...updates };
+  saveUsers(users);
+
+  return {
+    status: 200,
+    body: { ok: true, user: sanitizeUser(users[idx]) },
+  };
 }
 
 export function handleAdminListUsers(): AuthHttpResult {

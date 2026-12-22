@@ -215,3 +215,204 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.tetris-overlay-save {
+  display: grid;
+  gap: 5px;
+  justify-items: center;
+  width: 100%;
+}
+
+.tetris-overlay-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  justify-content: center;
+}
+
+.tetris-btn-accent {
+  background: #6d1a2c !important;
+  border-color: #a23049 #330913 #330913 #a23049 !important;
+  color: #ffffff !important;
+  cursor: pointer;
+}
+
+.tetris-btn-accent:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.tetris-link-btn {
+  background: transparent !important;
+  border: 0 !important;
+  color: #9bf6ff !important;
+  cursor: pointer;
+  font-family: var(--font-mono-ui);
+  font-size: 10px !important;
+  min-height: auto !important;
+  padding: 2px 4px !important;
+  text-decoration: underline;
+}
+
+.tetris-save-ok {
+  color: #86efac !important;
+  font-weight: 700;
+}
+
+.tetris-save-err {
+  color: #fca5a5 !important;
+  font-weight: 700;
+}
+
+.tetris-leaderboard-overlay {
+  background: #0d0d0f;
+  border: 2px solid #666;
+  color: var(--white);
+  display: grid;
+  font-family: var(--font-mono-ui);
+  grid-template-rows: auto auto auto 1fr auto;
+  inset: 0;
+  padding: 6px;
+  position: absolute;
+  z-index: 5;
+  gap: 5px;
+  line-height: 1.2;
+}
+
+.tetris-lb-header {
+  align-items: center;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.2);
+  display: flex;
+  justify-content: space-between;
+  padding-bottom: 5px;
+}
+
+.tetris-lb-header strong {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+
+.tetris-lb-header-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.tetris-lb-header-btns button,
+.tetris-lb-inline-btn {
+  background: #a9a9a9;
+  border-color: rgba(255, 255, 255, 0.92) var(--shadow) var(--shadow) rgba(255, 255, 255, 0.92);
+  border-style: solid;
+  border-width: 1px;
+  color: var(--ink);
+  cursor: pointer;
+  font-family: var(--font-mono-ui);
+  font-size: 10px;
+  font-weight: 700;
+  padding: 2px 5px;
+}
+
+.tetris-lb-notice {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  display: flex;
+  font-size: 9px;
+  gap: 4px;
+  justify-content: space-between;
+  padding: 4px 5px;
+}
+
+.tetris-lb-notice-ok {
+  background: rgba(21, 128, 61, 0.28);
+  border-color: #22c55e;
+  color: #bbf7d0;
+}
+
+.tetris-lb-notice-err {
+  background: rgba(185, 28, 28, 0.3);
+  border-color: #ef4444;
+  color: #fecaca;
+}
+
+.tetris-lb-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow-y: auto;
+  padding-right: 2px;
+  user-select: text;
+}
+
+.tetris-lb-empty {
+  color: var(--soft-text);
+  font-size: 10px;
+  margin: 16px 0;
+  text-align: center;
+}
+
+.tetris-lb-row {
+  align-items: center;
+  background: rgba(255, 255, 255, 0.04);
+  display: grid;
+  font-size: 10px;
+  gap: 4px;
+  grid-template-columns: 28px minmax(0, 1fr) auto;
+  padding: 3px 4px;
+}
+
+.tetris-lb-row-me {
+  background: rgba(180, 76, 255, 0.22);
+  outline: 1px solid rgba(226, 184, 255, 0.55);
+}
+
+.tetris-lb-rank {
+  color: var(--soft-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.tetris-lb-user {
+  align-items: center;
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+
+.tetris-lb-flag {
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  flex-shrink: 0;
+  height: 10px;
+  image-rendering: pixelated;
+  width: 15px;
+}
+
+.tetris-lb-avatar {
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  border-radius: 50%;
+  flex-shrink: 0;
+  height: 13px;
+  object-fit: cover;
+  width: 13px;
+}
+
+.tetris-lb-name {
+  font-weight: 700;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tetris-lb-score {
+  color: #fde047;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+.tetris-lb-footer {
+  align-items: center;
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  color: var(--soft-text);
+  display: flex;
+  font-size: 9px;
+  justify-content: space-between;
+  padding-top: 4px;
+}

@@ -1,6 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { getFlagUrl } from "@/app/lib/flags";
+import {
+  clearPendingScore,
+  loadPendingScore,
+  savePendingScore,
+  type PendingTetrisScore,
+} from "./pending-score";
 import {
   BOARD_COLS,
   BUFFER_ROWS,
@@ -176,6 +183,28 @@ function MiniPiece({ type, dimmed = false }: { type: PieceType | null; dimmed?: 
   return <canvas ref={canvasRef} className="tetris-mini-canvas" width={76} height={46} aria-hidden="true" />;
 }
 
+type LeaderboardEntry = {
+  id: string;
+  userId: string;
+  username: string;
+  score: number;
+  lines: number;
+  level: number;
+  createdAt: string;
+  rank: number;
+  avatarUrl: string | null;
+  color: string | null;
+  flag: string | null;
+};
+
+type AuthUser = {
+  id: string;
+  username: string;
+  color?: string | null;
+  avatarUrl?: string | null;
+  flag?: string | null;
+};
+
 export default function TetrisApp({ startPaused = false }: { startPaused?: boolean } = {}) {
   const rootRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
@@ -218,6 +247,192 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
   const [highScore, setHighScore] = useState(0);
   const [paused, setPaused] = useState(startPaused);
   const pausedRef = useRef(startPaused);
+
+  // Auth, persistent leaderboard & pending score state
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [leaderboard, setLeaderboard] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardError, setLeaderboardError] = useState<string | null>(null);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const showLeaderboardRef = useRef(false);
+  const [pendingScore, setPendingScore] = useState<PendingTetrisScore | null>(null);
+  const [saveStatus, setSaveStatus] = useState<{ kind: "idle" | "saving" | "saved" | "error"; message?: string }>({
+    kind: "idle",
+  });
+  const [lastSavedRunScore, setLastSavedRunScore] = useState<boolean>(false);
+
+  const loadLeaderboard = useCallback(async () => {
+    setLeaderboardLoading(true);
+    setLeaderboardError(null);
+    try {
+      const res = await fetch("/api/tetris/leaderboard", { cache: "no-store" });
+      if (!res.ok) {
+        setLeaderboardError("Could not load leaderboard.");
+        return;
+      }
+      const data = (await res.json()) as { entries?: LeaderboardEntry[] };
+      if (Array.isArray(data.entries)) {
+        setLeaderboard(data.entries);
+      }
+    } catch {
+      setLeaderboardError("Network error loading leaderboard.");
+    } finally {
+      setLeaderboardLoading(false);
+    }
+  }, []);
+
+  const submitScoreToServer = useCallback(
+    async (payload: { score: number; lines: number; level: number }) => {
+      const res = await fetch("/api/tetris/leaderboard", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        rank?: number | null;
+        madeLeaderboard?: boolean;
+        entries?: LeaderboardEntry[];
+      };
+      if (!res.ok) {
+        return { ok: false as const, status: res.status, error: data.error || "Could not save score." };
+      }
+      if (Array.isArray(data.entries)) {
+        setLeaderboard(data.entries);
+      } else {
+        void loadLeaderboard();
+      }
+      return {
+        ok: true as const,
+        rank: data.rank ?? null,
+        madeLeaderboard: Boolean(data.madeLeaderboard),
+      };
+    },
+    [loadLeaderboard],
+  );
+
+  // Load auth session, leaderboard, and auto-submit any pending score once signed in
+  useEffect(() => {
+    let active = true;
+    const storedPending = loadPendingScore();
+
+    const init = window.setTimeout(() => {
+      if (!active) return;
+      void loadLeaderboard();
+      if (storedPending) {
+        setPendingScore(storedPending);
+      }
+    }, 0);
+
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then(async (raw) => {
+        if (!active) return;
+        const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
+        const user = data?.authenticated && data.user?.username ? data.user : null;
+        setCurrentUser(user);
+
+        if (user && storedPending) {
+          const result = await submitScoreToServer({
+            score: storedPending.score,
+            lines: storedPending.lines,
+            level: storedPending.level,
+          });
+          if (!active) return;
+          if (result.ok) {
+            clearPendingScore();
+            setPendingScore(null);
+            setSaveStatus({
+              kind: "saved",
+              message: result.madeLeaderboard
+                ? `Saved ${storedPending.score.toLocaleString()} pts — Rank #${result.rank}!`
+                : `Submitted ${storedPending.score.toLocaleString()} pts (outside Top 100).`,
+            });
+            setShowLeaderboard(true);
+            showLeaderboardRef.current = true;
+            pausedRef.current = true;
+            setPaused(true);
+          } else if (result.status === 400) {
+            clearPendingScore();
+            setPendingScore(null);
+          }
+        }
+      })
+      .catch(() => {
+        if (active) setCurrentUser(null);
+      });
+
+    return () => {
+      active = false;
+      window.clearTimeout(init);
+    };
+  }, [loadLeaderboard, submitScoreToServer]);
+
+  const openLeaderboard = useCallback(() => {
+    showLeaderboardRef.current = true;
+    setShowLeaderboard(true);
+    if (!stateRef.current.gameOver) {
+      pausedRef.current = true;
+      setPaused(true);
+    }
+    void loadLeaderboard();
+  }, [loadLeaderboard]);
+
+  const closeLeaderboard = useCallback(() => {
+    showLeaderboardRef.current = false;
+    setShowLeaderboard(false);
+    rootRef.current?.focus();
+  }, []);
+
+  const handleSaveCurrentScore = useCallback(async () => {
+    const state = stateRef.current;
+    if (state.score <= 0 || saveStatus.kind === "saving" || lastSavedRunScore) return;
+
+    if (!currentUser) {
+      savePendingScore({ score: state.score, lines: state.lines, level: state.level });
+      setPendingScore({
+        score: state.score,
+        lines: state.lines,
+        level: state.level,
+        savedAt: new Date().toISOString(),
+      });
+      window.location.assign("/signup?next=/tetris");
+      return;
+    }
+
+    setSaveStatus({ kind: "saving" });
+    const result = await submitScoreToServer({
+      score: state.score,
+      lines: state.lines,
+      level: state.level,
+    });
+    if (result.ok) {
+      setLastSavedRunScore(true);
+      setSaveStatus({
+        kind: "saved",
+        message: result.madeLeaderboard
+          ? `Saved! You ranked #${result.rank}!`
+          : "Submitted (outside Top 100).",
+      });
+    } else {
+      setSaveStatus({ kind: "error", message: result.error });
+    }
+  }, [currentUser, lastSavedRunScore, saveStatus.kind, submitScoreToServer]);
+
+  const handleSaveScoreAndNavigate = useCallback((path: "/signup?next=/tetris" | "/login?next=/tetris") => {
+    const state = stateRef.current;
+    if (state.score > 0) {
+      savePendingScore({ score: state.score, lines: state.lines, level: state.level });
+      setPendingScore({
+        score: state.score,
+        lines: state.lines,
+        level: state.level,
+        savedAt: new Date().toISOString(),
+      });
+    }
+    window.location.assign(path);
+  }, []);
 
   const triggerLockFx = useCallback((event: LockEvent) => {
     const fx = fxRef.current;
@@ -496,6 +711,10 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     lastEventIdRef.current = 0;
     pausedRef.current = false;
     setPaused(false);
+    showLeaderboardRef.current = false;
+    setShowLeaderboard(false);
+    setSaveStatus({ kind: "idle" });
+    setLastSavedRunScore(false);
     drawBoard();
     syncHud(fresh);
     rootRef.current?.focus();
@@ -616,6 +835,15 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
   const handleKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     const key = event.key;
     const lower = key.toLowerCase();
+
+    if (showLeaderboardRef.current) {
+      if (key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closeLeaderboard();
+      }
+      return;
+    }
 
     if (lower === "p" || key === "Escape") {
       event.preventDefault();
@@ -784,6 +1012,9 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
             <button type="button" onClick={restart}>
               Restart
             </button>
+            <button type="button" onClick={showLeaderboard ? closeLeaderboard : openLeaderboard}>
+              {showLeaderboard ? "Back" : "Ranks"}
+            </button>
           </div>
         </aside>
 
@@ -795,7 +1026,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
             height={VISIBLE_ROWS * CELL_SIZE}
             onClick={() => rootRef.current?.focus()}
           />
-          {(paused || hud.gameOver) && (
+          {(paused || hud.gameOver) && !showLeaderboard && (
             <div className="tetris-overlay" role="status">
               <strong>{hud.gameOver ? "GAME OVER" : hud.score === 0 && startPaused ? "STANDBY" : "PAUSED"}</strong>
               <p>
@@ -803,9 +1034,162 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                   ? `Final score: ${hud.score.toLocaleString()}`
                   : "Press P, Esc, or Start to play"}
               </p>
-              <button type="button" onClick={hud.gameOver ? restart : togglePause}>
-                {hud.gameOver ? "Play Again" : hud.score === 0 && startPaused ? "Start" : "Resume"}
-              </button>
+
+              {hud.gameOver && hud.score > 0 && (
+                <div className="tetris-overlay-save">
+                  {currentUser ? (
+                    <>
+                      {!lastSavedRunScore ? (
+                        <button
+                          type="button"
+                          className="tetris-btn-accent"
+                          disabled={saveStatus.kind === "saving"}
+                          onClick={() => void handleSaveCurrentScore()}
+                        >
+                          {saveStatus.kind === "saving" ? "Saving..." : "Save to Leaderboard"}
+                        </button>
+                      ) : (
+                        <p className="tetris-save-ok">{saveStatus.message}</p>
+                      )}
+                      {saveStatus.kind === "error" && (
+                        <p className="tetris-save-err">{saveStatus.message}</p>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="tetris-btn-accent"
+                        onClick={() => handleSaveScoreAndNavigate("/signup?next=/tetris")}
+                      >
+                        Save Score (Create Account)
+                      </button>
+                      <button
+                        type="button"
+                        className="tetris-link-btn"
+                        onClick={() => handleSaveScoreAndNavigate("/login?next=/tetris")}
+                      >
+                        Have an account? Sign in
+                      </button>
+                    </>
+                  )}
+                </div>
+              )}
+
+              <div className="tetris-overlay-actions">
+                <button type="button" onClick={hud.gameOver ? restart : togglePause}>
+                  {hud.gameOver ? "Play Again" : hud.score === 0 && startPaused ? "Start" : "Resume"}
+                </button>
+                <button type="button" onClick={openLeaderboard}>
+                  Leaderboard
+                </button>
+              </div>
+            </div>
+          )}
+
+          {showLeaderboard && (
+            <div className="tetris-leaderboard-overlay" role="dialog" aria-label="Tetris Top 100 Leaderboard">
+              <div className="tetris-lb-header">
+                <strong>TOP 100</strong>
+                <div className="tetris-lb-header-btns">
+                  <button type="button" onClick={() => void loadLeaderboard()} disabled={leaderboardLoading}>
+                    {leaderboardLoading ? "..." : "↻"}
+                  </button>
+                  <button type="button" onClick={closeLeaderboard}>
+                    Close
+                  </button>
+                </div>
+              </div>
+
+              {saveStatus.kind === "saved" && saveStatus.message && (
+                <div className="tetris-lb-notice tetris-lb-notice-ok">{saveStatus.message}</div>
+              )}
+
+              {!currentUser && pendingScore && (
+                <div className="tetris-lb-notice">
+                  <span>Saved score: {pendingScore.score.toLocaleString()}</span>
+                  <button
+                    type="button"
+                    className="tetris-lb-inline-btn"
+                    onClick={() => window.location.assign("/signup?next=/tetris")}
+                  >
+                    Create Account
+                  </button>
+                </div>
+              )}
+
+              {leaderboardError && (
+                <div className="tetris-lb-notice tetris-lb-notice-err">{leaderboardError}</div>
+              )}
+
+              <div className="tetris-lb-list">
+                {leaderboardLoading && leaderboard.length === 0 && (
+                  <p className="tetris-lb-empty">Loading scores...</p>
+                )}
+                {!leaderboardLoading && !leaderboardError && leaderboard.length === 0 && (
+                  <p className="tetris-lb-empty">No scores yet. Be the first!</p>
+                )}
+                {leaderboard.map((entry) => {
+                  const flagUrl = getFlagUrl(entry.flag);
+                  const isMe =
+                    currentUser &&
+                    (entry.userId === currentUser.id ||
+                      entry.username.toLowerCase() === currentUser.username.toLowerCase());
+                  return (
+                    <div
+                      key={entry.id}
+                      className={`tetris-lb-row${isMe ? " tetris-lb-row-me" : ""}`}
+                    >
+                      <span className="tetris-lb-rank">#{entry.rank}</span>
+                      <span className="tetris-lb-user">
+                        {flagUrl && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={flagUrl}
+                            alt=""
+                            title={entry.flag ? entry.flag.toUpperCase() : undefined}
+                            width={15}
+                            height={10}
+                            className="tetris-lb-flag"
+                          />
+                        )}
+                        {entry.avatarUrl && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={entry.avatarUrl}
+                            alt=""
+                            width={13}
+                            height={13}
+                            className="tetris-lb-avatar"
+                          />
+                        )}
+                        <span
+                          className="tetris-lb-name"
+                          style={entry.color ? { color: entry.color } : undefined}
+                        >
+                          {entry.username}
+                        </span>
+                      </span>
+                      <span className="tetris-lb-score">{entry.score.toLocaleString()}</span>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="tetris-lb-footer">
+                {currentUser ? (
+                  <span>Signed in as <b>{currentUser.username}</b></span>
+                ) : (
+                  <button
+                    type="button"
+                    className="tetris-link-btn"
+                    onClick={() => window.location.assign("/signup?next=/tetris")}
+                  >
+                    Create account to rank
+                  </button>
+                )}
+                <span>Max 100</span>
+              </div>
             </div>
           )}
         </div>

@@ -18,6 +18,9 @@ export type UserRecord = {
   role: UserRole;
   createdAt: string;
   emailVerified?: boolean;
+  avatarUrl?: string | null;
+  color?: string | null;
+  flag?: string | null;
 };
 
 export type SessionPayload = {

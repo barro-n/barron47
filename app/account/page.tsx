@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { getFlagLabel, getFlagOptions, getFlagUrl } from "@/app/lib/flags";
 
 type AccountUser = {
   id: string;
@@ -10,8 +11,55 @@ type AccountUser = {
   email: string | null;
   role: "admin" | "user";
   emailVerified: boolean;
+  avatarUrl?: string | null;
+  color?: string | null;
+  flag?: string | null;
   createdAt?: string;
 };
+
+const COLOR_SWATCHES = [
+  "#6d1a2c",
+  "#cc0000",
+  "#1d4ed8",
+  "#0284c7",
+  "#15803d",
+  "#b45309",
+  "#7e22ce",
+  "#111827",
+];
+
+/** Center-crop and downscale an uploaded image file to a small 96x96 JPEG data URL. */
+function downscaleAvatar(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      try {
+        const SIZE = 96;
+        const canvas = document.createElement("canvas");
+        canvas.width = SIZE;
+        canvas.height = SIZE;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) throw new Error("Canvas unavailable");
+        const side = Math.min(img.width, img.height);
+        const sx = Math.floor((img.width - side) / 2);
+        const sy = Math.floor((img.height - side) / 2);
+        ctx.drawImage(img, sx, sy, side, side, 0, 0, SIZE, SIZE);
+        const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+        resolve(dataUrl);
+      } catch (err) {
+        reject(err);
+      } finally {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      reject(new Error("Could not read image file."));
+    };
+    img.src = objectUrl;
+  });
+}
 
 export default function AccountPage() {
   const [loading, setLoading] = useState(true);
@@ -19,7 +67,14 @@ export default function AccountPage() {
   const [status, setStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [upgradeEmail, setUpgradeEmail] = useState("");
+  const [draftColor, setDraftColor] = useState("#6d1a2c");
+  const [draftAvatar, setDraftAvatar] = useState<string | null>(null);
+  const [draftFlag, setDraftFlag] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+
+  const flagOptions = useMemo(() => getFlagOptions(), []);
+  const draftFlagUrl = getFlagUrl(draftFlag);
+  const draftFlagLabel = getFlagLabel(draftFlag);
 
   const loadSession = useCallback(async () => {
     setLoading(true);
@@ -31,6 +86,11 @@ export default function AccountPage() {
       }
       const data = (await res.json()) as { user?: AccountUser };
       setUser(data.user ?? null);
+      if (data.user) {
+        setDraftColor(data.user.color || "#6d1a2c");
+        setDraftAvatar(data.user.avatarUrl || null);
+        setDraftFlag(data.user.flag || null);
+      }
     } catch {
       setUser(null);
     } finally {
@@ -104,6 +164,45 @@ export default function AccountPage() {
           ? "Upgraded to T2! Check your email for the verification link."
           : "Upgraded to T2! Click Send Link to verify your email.",
       );
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function handleAvatarChange(file: File | undefined) {
+    if (!file) return;
+    setError(null);
+    try {
+      const dataUrl = await downscaleAvatar(file);
+      setDraftAvatar(dataUrl);
+    } catch {
+      setError("Could not process that image. Try a JPG, PNG, or WebP file.");
+    }
+  }
+
+  async function handleSaveProfile(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    setStatus(null);
+    try {
+      const res = await fetch("/api/auth/profile", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ color: draftColor, avatarUrl: draftAvatar, flag: draftFlag }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string; user?: AccountUser };
+      if (!res.ok) {
+        setError(data.error || "Could not save profile.");
+        return;
+      }
+      if (data.user) {
+        setUser(data.user);
+        setDraftColor(data.user.color || "#6d1a2c");
+        setDraftAvatar(data.user.avatarUrl || null);
+        setDraftFlag(data.user.flag || null);
+      }
+      setStatus("Profile saved!");
     } finally {
       setBusy(false);
     }
@@ -321,6 +420,207 @@ export default function AccountPage() {
                   </div>
                 </form>
               )}
+
+              <form
+                onSubmit={handleSaveProfile}
+                style={{
+                  background: "#ffffff",
+                  border: "1px solid #a87b86",
+                  padding: "12px",
+                  display: "grid",
+                  gap: "10px",
+                }}
+              >
+                <b>Profile Customization</b>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+                  <div
+                    style={{
+                      width: 52,
+                      height: 52,
+                      borderRadius: "50%",
+                      overflow: "hidden",
+                      border: "2px solid #4a0f1c",
+                      background: "#ece9d8",
+                      display: "grid",
+                      placeItems: "center",
+                      flexShrink: 0,
+                      fontWeight: "bold",
+                      fontSize: "18px",
+                      color: draftColor,
+                    }}
+                  >
+                    {draftAvatar ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={draftAvatar}
+                        alt="Profile preview"
+                        style={{ width: "100%", height: "100%", objectFit: "cover", display: "block" }}
+                      />
+                    ) : (
+                      user.username.slice(0, 1).toUpperCase()
+                    )}
+                  </div>
+                  <div style={{ display: "grid", gap: "5px", minWidth: 0 }}>
+                    <span style={{ fontSize: "12px", display: "inline-flex", alignItems: "center", gap: "4px", flexWrap: "wrap" }}>
+                      Preview:{" "}
+                      {draftFlagUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={draftFlagUrl}
+                          alt={draftFlagLabel || ""}
+                          width={18}
+                          height={12}
+                          style={{
+                            width: 18,
+                            height: 12,
+                            imageRendering: "pixelated",
+                            border: "1px solid rgba(0,0,0,0.25)",
+                          }}
+                        />
+                      )}
+                      <b style={{ color: draftColor }}>&lt;{user.username}&gt;</b> hello!
+                    </span>
+                    <div style={{ display: "flex", gap: "6px", flexWrap: "wrap", alignItems: "center" }}>
+                      <label
+                        style={{
+                          padding: "3px 8px",
+                          fontSize: "11px",
+                          fontWeight: "bold",
+                          border: "1px solid #404040",
+                          background: "linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%)",
+                          cursor: "pointer",
+                        }}
+                      >
+                        Upload Photo
+                        <input
+                          type="file"
+                          accept="image/jpeg,image/png,image/webp,image/gif"
+                          style={{ display: "none" }}
+                          onChange={(e) => void handleAvatarChange(e.target.files?.[0])}
+                        />
+                      </label>
+                      {draftAvatar && (
+                        <button
+                          type="button"
+                          onClick={() => setDraftAvatar(null)}
+                          style={{ fontSize: "10px", padding: "3px 6px", cursor: "pointer" }}
+                        >
+                          Remove
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <b style={{ fontSize: "11px" }}>Flag:</b>
+                  {draftFlagUrl ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={draftFlagUrl}
+                      alt={draftFlagLabel || ""}
+                      title={draftFlagLabel || undefined}
+                      width={24}
+                      height={16}
+                      style={{
+                        width: 24,
+                        height: 16,
+                        imageRendering: "pixelated",
+                        border: "1px solid #404040",
+                        flexShrink: 0,
+                      }}
+                    />
+                  ) : (
+                    <span
+                      style={{
+                        display: "inline-grid",
+                        placeItems: "center",
+                        width: 24,
+                        height: 16,
+                        border: "1px dashed #999",
+                        fontSize: "9px",
+                        color: "#666",
+                        flexShrink: 0,
+                      }}
+                    >
+                      --
+                    </span>
+                  )}
+                  <select
+                    aria-label="Select flag"
+                    value={draftFlag || ""}
+                    onChange={(e) => setDraftFlag(e.target.value || null)}
+                    style={{
+                      flex: 1,
+                      minWidth: "150px",
+                      height: "26px",
+                      fontSize: "11px",
+                      border: "1px solid #a87b86",
+                      background: "#ffffff",
+                      color: "#000000",
+                    }}
+                  >
+                    <option value="">No flag</option>
+                    {flagOptions.map((opt) => (
+                      <option key={opt.code} value={opt.code}>
+                        {opt.name} ({opt.code.toUpperCase()})
+                      </option>
+                    ))}
+                  </select>
+                  {draftFlag && (
+                    <button
+                      type="button"
+                      onClick={() => setDraftFlag(null)}
+                      style={{ fontSize: "10px", padding: "3px 6px", cursor: "pointer" }}
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+
+                <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                  <b style={{ fontSize: "11px" }}>Username color:</b>
+                  {COLOR_SWATCHES.map((sw) => (
+                    <button
+                      key={sw}
+                      type="button"
+                      aria-label={`Set color ${sw}`}
+                      onClick={() => setDraftColor(sw)}
+                      style={{
+                        width: 18,
+                        height: 18,
+                        border: draftColor.toLowerCase() === sw ? "2px solid #000" : "1px solid #666",
+                        background: sw,
+                        cursor: "pointer",
+                        padding: 0,
+                      }}
+                    />
+                  ))}
+                  <input
+                    type="color"
+                    value={draftColor}
+                    aria-label="Custom username color"
+                    onChange={(e) => setDraftColor(e.target.value)}
+                    style={{ width: 24, height: 22, padding: 0, border: "1px solid #666", cursor: "pointer" }}
+                  />
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={busy}
+                  style={{
+                    height: "28px",
+                    background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                    color: "#ffffff",
+                    border: "1px solid #4a0f1c",
+                    fontWeight: "bold",
+                    cursor: "pointer",
+                  }}
+                >
+                  {busy ? "Saving..." : "Save Profile"}
+                </button>
+              </form>
 
               <div style={{ display: "flex", justifyContent: "flex-end" }}>
                 <button

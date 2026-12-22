@@ -12,12 +12,20 @@ import {
   handleAdminDeleteUser,
   handleAdminListUsers,
   handleSendVerificationEmail,
+  handleUpdateProfile,
   handleUpgradeToT2,
   handleUserLogin,
   handleUserLogout,
   handleUserRegister,
   handleVerifyEmailToken,
 } from "./app/lib/user-auth-http";
+import { loadUsers } from "./app/lib/user-auth";
+import {
+  attachLeaderboardProfiles,
+  loadTetrisLeaderboard,
+  submitTetrisScore,
+  TETRIS_LEADERBOARD_LIMIT,
+} from "./app/lib/tetris-leaderboard";
 import {
   authorizeAdminMutation,
   getAdminSessionStatus,
@@ -507,6 +515,9 @@ function handleLocalContentRequest(
             case "/api/auth/upgrade-t2":
               void handleUpgradeToT2(reqHeaders, body).then(sendAuth);
               return;
+            case "/api/auth/profile":
+              sendAuth(handleUpdateProfile(reqHeaders, body));
+              return;
             default:
               sendJson(res, 404, { error: "Not found." });
           }
@@ -726,9 +737,39 @@ function handleLocalContentRequest(
       return active;
     };
 
+    const attachProfiles = (
+      msgs: Array<{ id?: string; user?: string; text?: string; createdAt?: string }>,
+    ) => {
+      const users = loadUsers();
+      const map = new Map<string, { color: string | null; avatarUrl: string | null; flag: string | null }>();
+      for (const u of users) {
+        if (u.username) {
+          map.set(u.username.toLowerCase(), {
+            color: u.color || null,
+            avatarUrl: u.avatarUrl || null,
+            flag: u.flag || null,
+          });
+        }
+      }
+      return msgs.map((m) => {
+        const prof = m.user ? map.get(m.user.toLowerCase()) : undefined;
+        return {
+          ...m,
+          color: prof?.color || null,
+          avatarUrl: prof?.avatarUrl || null,
+          flag: prof?.flag || null,
+        };
+      });
+    };
+
     if (req.method === "GET") {
       const active = pruneExpired(readChat());
-      sendJson(res, 200, { messages: active.slice(-100) }, { "Cache-Control": "no-store" });
+      sendJson(
+        res,
+        200,
+        { messages: attachProfiles(active.slice(-100)) },
+        { "Cache-Control": "no-store" },
+      );
       return;
     }
 
@@ -765,7 +806,69 @@ function handleLocalContentRequest(
           };
           const next = [...current, msg].slice(-200);
           writeChat(next);
-          sendJson(res, 201, { ok: true, message: msg, messages: next.slice(-100) });
+          const enriched = attachProfiles(next.slice(-100));
+          sendJson(res, 201, { ok: true, message: enriched[enriched.length - 1], messages: enriched });
+        })
+        .catch(() => {
+          sendJson(res, 400, { error: "Invalid JSON body." });
+        });
+      return;
+    }
+  }
+
+  // 5d. Persistent Tetris leaderboard (top 100, stored in data/tetris-leaderboard.json)
+  if (url.pathname === "/api/tetris/leaderboard") {
+    if (req.method === "GET") {
+      const entries = attachLeaderboardProfiles(loadTetrisLeaderboard());
+      sendJson(
+        res,
+        200,
+        { entries, limit: TETRIS_LEADERBOARD_LIMIT },
+        { "Cache-Control": "no-store" },
+      );
+      return;
+    }
+
+    if (req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin leaderboard requests are not allowed." });
+        return;
+      }
+
+      const sessionRes = getAuthSession(reqHeaders);
+      if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
+        req.resume();
+        sendJson(res, 401, { error: "Sign in or create an account to save your score." });
+        return;
+      }
+
+      const userObj = sessionRes.body.user as { id?: string; username?: string } | undefined;
+      const userId = userObj?.id || "";
+      const username = (userObj?.username || "player").slice(0, 24);
+
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = submitTetrisScore({
+            userId,
+            username,
+            score: body.score,
+            lines: body.lines,
+            level: body.level,
+          });
+          if (!result.ok) {
+            sendJson(res, result.status, { error: result.error });
+            return;
+          }
+          sendJson(res, 201, {
+            ok: true,
+            entry: result.entry,
+            rank: result.rank,
+            madeLeaderboard: result.madeLeaderboard,
+            entries: result.entries,
+            limit: TETRIS_LEADERBOARD_LIMIT,
+          });
         })
         .catch(() => {
           sendJson(res, 400, { error: "Invalid JSON body." });

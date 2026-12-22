@@ -1,13 +1,31 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  clearPendingScore,
+  getSafeNextPath,
+  loadPendingScore,
+  type PendingTetrisScore,
+} from "@/app/tetris/pending-score";
 
 export default function LoginPage() {
   const [identifier, setIdentifier] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingScore, setPendingScore] = useState<PendingTetrisScore | null>(null);
+  const [nextPath, setNextPath] = useState<string>("/");
+
+  useEffect(() => {
+    const id = window.setTimeout(() => {
+      const pending = loadPendingScore();
+      setPendingScore(pending);
+      const rawNext = new URLSearchParams(window.location.search).get("next");
+      setNextPath(getSafeNextPath(rawNext, pending ? "/tetris" : "/"));
+    }, 0);
+    return () => window.clearTimeout(id);
+  }, []);
 
   async function handleSubmit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -24,11 +42,27 @@ export default function LoginPage() {
         setError(data.error || "Sign in failed.");
         return;
       }
-      const raw = new URLSearchParams(window.location.search).get("next") ?? "/";
-      const safe = raw.startsWith("/") && !raw.startsWith("//") && !raw.includes("\\") && !raw.startsWith("/login")
-        ? raw
-        : "/";
-      window.location.assign(safe);
+
+      const pending = loadPendingScore();
+      if (pending) {
+        try {
+          const scoreRes = await fetch("/api/tetris/leaderboard", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              score: pending.score,
+              lines: pending.lines,
+              level: pending.level,
+            }),
+          });
+          if (scoreRes.ok || scoreRes.status === 400) {
+            clearPendingScore();
+          }
+        } catch {
+          // Leave pending score in storage so TetrisApp retries automatically on load
+        }
+      }
+      window.location.assign(nextPath);
     } catch {
       setError("Network error. Please try again.");
     } finally {
@@ -78,6 +112,22 @@ export default function LoginPage() {
         </div>
 
         <form onSubmit={handleSubmit} style={{ padding: "18px", display: "grid", gap: "12px" }}>
+          {pendingScore && (
+            <div
+              role="status"
+              style={{
+                padding: "8px 10px",
+                fontSize: "11px",
+                lineHeight: 1.35,
+                background: "#ecfdf5",
+                border: "1px solid #15803d",
+                color: "#065f46",
+              }}
+            >
+              <b>Tetris score saved:</b> {pendingScore.score.toLocaleString()} pts (Lv {pendingScore.level},{" "}
+              {pendingScore.lines} lines). Sign in to post it to the leaderboard!
+            </div>
+          )}
           <label style={{ display: "grid", gap: "5px", fontSize: "12px", fontWeight: "bold" }}>
             Username or Email
             <input
@@ -144,7 +194,10 @@ export default function LoginPage() {
 
           <div style={{ fontSize: "11px", textAlign: "center" }}>
             Need an account?{" "}
-            <Link href="/signup" style={{ color: "#0000ee", fontWeight: "bold" }}>
+            <Link
+              href={pendingScore ? `/signup?next=${encodeURIComponent(nextPath)}` : "/signup"}
+              style={{ color: "#0000ee", fontWeight: "bold" }}
+            >
               Create account
             </Link>
           </div>

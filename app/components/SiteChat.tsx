@@ -10,11 +10,16 @@ import {
   type PointerEvent as ReactPointerEvent,
 } from "react";
 
+import { getFlagUrl } from "@/app/lib/flags";
+
 type ChatMessage = {
   id: string;
   user: string;
   text: string;
   createdAt: string;
+  color?: string | null;
+  avatarUrl?: string | null;
+  flag?: string | null;
 };
 
 function formatTime(iso: string): string {
@@ -190,12 +195,51 @@ export function SiteChat() {
             {!loading && messages.length === 0 && (
               <div className="win-chat-time">No messages in the last 24h. Say hi!</div>
             )}
-            {messages.map((m) => (
-              <div key={m.id} className="win-chat-msg">
-                <span className="win-chat-time">[{formatTime(m.createdAt)}]</span>{" "}
-                <b>&lt;{m.user}&gt;</b> {m.text}
-              </div>
-            ))}
+            {messages.map((m) => {
+              const flagUrl = getFlagUrl(m.flag);
+              return (
+                <div key={m.id} className="win-chat-msg">
+                  <span className="win-chat-time">[{formatTime(m.createdAt)}]</span>{" "}
+                  {flagUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={flagUrl}
+                      alt=""
+                      title={m.flag ? m.flag.toUpperCase() : undefined}
+                      width={15}
+                      height={10}
+                      style={{
+                        width: 15,
+                        height: 10,
+                        imageRendering: "pixelated",
+                        verticalAlign: "middle",
+                        marginRight: 3,
+                        border: "1px solid rgba(0,0,0,0.22)",
+                      }}
+                    />
+                  )}
+                  {m.avatarUrl && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={m.avatarUrl}
+                      alt=""
+                      width={14}
+                      height={14}
+                      style={{
+                        width: 14,
+                        height: 14,
+                        borderRadius: "50%",
+                        objectFit: "cover",
+                        verticalAlign: "text-bottom",
+                        marginRight: 3,
+                        border: "1px solid rgba(0,0,0,0.2)",
+                      }}
+                    />
+                  )}
+                  <b style={m.color ? { color: m.color } : undefined}>&lt;{m.user}&gt;</b> {m.text}
+                </div>
+              );
+            })}
           </div>
 
           {error && (
