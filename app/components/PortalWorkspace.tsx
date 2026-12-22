@@ -64,14 +64,12 @@ function AppBody({
   active,
   visible,
   initialLink,
-  openLeaderboardSignal,
   onRoute,
 }: {
   id: AppId;
   active: boolean;
   visible: boolean;
   initialLink?: DeepLinkState & { key: number };
-  openLeaderboardSignal?: number;
   onRoute: (state: DeepLinkState) => void;
 }) {
   switch (id) {
@@ -104,7 +102,7 @@ function AppBody({
         />
       );
     case "tetris":
-      return <TetrisApp startPaused openLeaderboardSignal={openLeaderboardSignal} />;
+      return <TetrisApp startPaused />;
   }
 }
 
@@ -114,13 +112,13 @@ export function PortalWorkspace() {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
-  const [openLeaderboardSignal, setOpenLeaderboardSignal] = useState(0);
   const [sessionUser, setSessionUser] = useState<{
     username?: string;
     email?: string;
     role?: "admin" | "user";
     flag?: string | null;
     color?: string | null;
+    avatarUrl?: string | null;
   } | null>(null);
   const dragRef = useRef<{
     id: AppId;
@@ -215,6 +213,7 @@ export function PortalWorkspace() {
             role?: "admin" | "user";
             flag?: string | null;
             color?: string | null;
+            avatarUrl?: string | null;
           };
         } | null;
         if (data?.authenticated && data.user) setSessionUser(data.user);
@@ -308,33 +307,35 @@ export function PortalWorkspace() {
           />
         </div>
         <div className="portal-header-links">
-          <button
-            type="button"
-            onClick={() => {
-              openApp("tetris");
-              setOpenLeaderboardSignal((n) => n + 1);
-            }}
-          >
-            LEADERBOARD
-          </button>
-          <span>|</span>
           {sessionUser ? (
             <>
-              <Link href="/account">
-                {getFlagUrl(sessionUser.flag) && (
+              <div className="portal-header-account">
+                {sessionUser.avatarUrl && (
                   /* eslint-disable-next-line @next/next/no-img-element */
                   <img
-                    src={getFlagUrl(sessionUser.flag)!}
+                    src={sessionUser.avatarUrl}
                     alt=""
-                    width={15}
-                    height={10}
-                    className="portal-header-flag"
+                    width={22}
+                    height={22}
+                    className="portal-header-avatar"
                   />
                 )}
-                <span style={sessionUser.color ? { color: sessionUser.color } : undefined}>
-                  {sessionUser.username || "ACCOUNT"}
-                </span>
-              </Link>
+                <Link href="/account">
+                  {getFlagUrl(sessionUser.flag) && (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={getFlagUrl(sessionUser.flag)!}
+                      alt=""
+                      width={15}
+                      height={10}
+                      className="portal-header-flag"
+                    />
+                  )}
+                  <span style={sessionUser.color ? { color: sessionUser.color } : undefined}>
+                    {sessionUser.username || "ACCOUNT"}
+                  </span>
+                </Link>
+              </div>
               {sessionUser.role === "admin" && (
                 <>
                   <span>|</span>
@@ -478,7 +479,6 @@ export function PortalWorkspace() {
                   active={isFocused}
                   visible={!win.minimized}
                   initialLink={initialLinks[win.id]}
-                  openLeaderboardSignal={win.id === "tetris" ? openLeaderboardSignal : undefined}
                   onRoute={handleRoute}
                 />
               </Suspense>

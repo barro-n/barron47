@@ -112,6 +112,23 @@
   border-color: #a23049;
 }
 
+.portal-header-account {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.portal-header-avatar {
+  display: block;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid #ffffff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  flex-shrink: 0;
+}
+
 .portal-header-flag {
   display: inline-block;
   width: 15px;

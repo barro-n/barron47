@@ -205,13 +205,7 @@ type AuthUser = {
   flag?: string | null;
 };
 
-export default function TetrisApp({
-  startPaused = false,
-  openLeaderboardSignal = 0,
-}: {
-  startPaused?: boolean;
-  openLeaderboardSignal?: number;
-} = {}) {
+export default function TetrisApp({ startPaused = false }: { startPaused?: boolean } = {}) {
   const rootRef = useRef<HTMLDivElement>(null);
   const controlsRef = useRef<HTMLDivElement>(null);
 
@@ -384,17 +378,6 @@ export default function TetrisApp({
     }
     void loadLeaderboard();
   }, [loadLeaderboard]);
-
-  const lastLeaderboardSignalRef = useRef(0);
-  useEffect(() => {
-    if (openLeaderboardSignal > 0 && openLeaderboardSignal !== lastLeaderboardSignalRef.current) {
-      lastLeaderboardSignalRef.current = openLeaderboardSignal;
-      const t = window.setTimeout(() => {
-        openLeaderboard();
-      }, 0);
-      return () => window.clearTimeout(t);
-    }
-  }, [openLeaderboardSignal, openLeaderboard]);
 
   const closeLeaderboard = useCallback(() => {
     showLeaderboardRef.current = false;
@@ -979,25 +962,6 @@ export default function TetrisApp({
       }}
     >
       <div ref={controlsRef} className="tetris-controls">
-      {hud.gameOver && (
-        <div
-          role="alert"
-          style={{
-            width: "100%",
-            background: "#b91c1c",
-            color: "#ffffff",
-            textAlign: "center",
-            fontWeight: "bold",
-            fontSize: "14px",
-            letterSpacing: "0.5px",
-            padding: "8px 12px",
-            marginBottom: "8px",
-            border: "2px solid #7f1d1d",
-          }}
-        >
-          I am bad at tetris
-        </div>
-      )}
       <div className="tetris-layout">
         <aside className="tetris-col tetris-left">
           <div className="tetris-panel">

@@ -352,33 +352,37 @@
 
 .tetris-lb-row {
   align-items: center;
-  background: rgba(255, 255, 255, 0.04);
+  background: #ffffff;
+  border: 1px solid rgba(0, 0, 0, 0.18);
+  color: #111111;
   display: grid;
   font-size: 10px;
   gap: 4px;
   grid-template-columns: 28px minmax(0, 1fr) auto;
-  padding: 3px 4px;
+  padding: 3px 5px;
 }
 
 .tetris-lb-row-me {
-  background: rgba(180, 76, 255, 0.22);
-  outline: 1px solid rgba(226, 184, 255, 0.55);
+  background: #f3e8ff;
+  border-color: #7e22ce;
+  outline: 1px solid #9333ea;
 }
 
 .tetris-lb-rank {
-  color: var(--soft-text);
+  color: #555555;
   font-variant-numeric: tabular-nums;
+  font-weight: 700;
 }
 
 .tetris-lb-user {
   align-items: center;
   display: flex;
-  gap: 3px;
+  gap: 4px;
   min-width: 0;
 }
 
 .tetris-lb-flag {
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  border: 1px solid rgba(0, 0, 0, 0.28);
   flex-shrink: 0;
   height: 10px;
   image-rendering: pixelated;
@@ -386,7 +390,7 @@
 }
 
 .tetris-lb-avatar {
-  border: 1px solid rgba(255, 255, 255, 0.3);
+  border: 1px solid rgba(0, 0, 0, 0.28);
   border-radius: 50%;
   flex-shrink: 0;
   height: 13px;
@@ -395,6 +399,7 @@
 }
 
 .tetris-lb-name {
+  color: #111111;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -402,7 +407,7 @@
 }
 
 .tetris-lb-score {
-  color: #fde047;
+  color: #6d1a2c;
   font-variant-numeric: tabular-nums;
   font-weight: 700;
 }
