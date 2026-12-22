@@ -119,6 +119,13 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const [frOpen, setFrOpen] = useState(false);
+  const [frName, setFrName] = useState("");
+  const [frEmail, setFrEmail] = useState("");
+  const [frMessage, setFrMessage] = useState("");
+  const [frBusy, setFrBusy] = useState(false);
+  const [frError, setFrError] = useState<string | null>(null);
+  const [frSent, setFrSent] = useState(false);
   const [sessionUser, setSessionUser] = useState<{
     username?: string;
     email?: string;
@@ -522,8 +529,19 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       <SiteChat />
 
       <footer className="portal-footer">
-        <div>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
           <b>barron47.com</b>
+          <button
+            type="button"
+            className="portal-footer-btn"
+            onClick={() => {
+              setFrError(null);
+              setFrSent(false);
+              setFrOpen(true);
+            }}
+          >
+            Feature Request
+          </button>
         </div>
         <div>
           <Link href="/">Home</Link> |{" "}
@@ -546,6 +564,224 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           )}
         </div>
       </footer>
+
+      {frOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Submit a feature request"
+          onClick={() => {
+            if (!frBusy) setFrOpen(false);
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 120,
+            background: "rgba(0, 0, 0, 0.55)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "380px",
+              background: "#f8f8fa",
+              border: "2px solid #4a0f1c",
+              boxShadow: "0 12px 32px rgba(0,0,0,0.38)",
+              overflow: "hidden",
+              fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+              color: "#000000",
+            }}
+          >
+            <div
+              style={{
+                background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                color: "#ffffff",
+                fontWeight: "bold",
+                fontSize: "12px",
+                padding: "7px 10px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+              }}
+            >
+              <span>Feature Request</span>
+              <button
+                type="button"
+                aria-label="Close"
+                onClick={() => setFrOpen(false)}
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  color: "#ffffff",
+                  fontWeight: "bold",
+                  fontSize: "14px",
+                  cursor: "pointer",
+                  lineHeight: 1,
+                  padding: 0,
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            {frSent ? (
+              <div style={{ padding: "16px", display: "grid", gap: "12px", fontSize: "12px" }}>
+                <p style={{ margin: 0, fontWeight: "bold", color: "#065f46" }}>
+                  Sent! Thanks for the feedback.
+                </p>
+                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFrOpen(false);
+                      setFrSent(false);
+                    }}
+                    style={{
+                      padding: "4px 12px",
+                      border: "1px solid #404040",
+                      background: "linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%)",
+                      fontWeight: "bold",
+                      cursor: "pointer",
+                      fontSize: "11px",
+                    }}
+                  >
+                    Close
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <form
+                style={{ padding: "14px", display: "grid", gap: "9px", fontSize: "12px" }}
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  setFrBusy(true);
+                  setFrError(null);
+                  void fetch("/api/feature-request", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      name: frName,
+                      email: frEmail,
+                      message: frMessage,
+                    }),
+                  })
+                    .then(async (res) => {
+                      const data = (await res.json().catch(() => ({}))) as { error?: string };
+                      if (!res.ok) {
+                        setFrError(data.error || "Could not send request.");
+                        return;
+                      }
+                      setFrSent(true);
+                      setFrName("");
+                      setFrEmail("");
+                      setFrMessage("");
+                    })
+                    .catch(() => setFrError("Network error. Please try again."))
+                    .finally(() => setFrBusy(false));
+                }}
+              >
+                <label style={{ display: "grid", gap: "3px", fontWeight: "bold", fontSize: "11px" }}>
+                  Name (optional)
+                  <input
+                    type="text"
+                    maxLength={60}
+                    value={frName}
+                    onChange={(e) => setFrName(e.target.value)}
+                    style={{
+                      padding: "5px 7px",
+                      border: "1px solid #a87b86",
+                      background: "#ffffff",
+                      color: "#000000",
+                      fontSize: "12px",
+                    }}
+                  />
+                </label>
+
+                <label style={{ display: "grid", gap: "3px", fontWeight: "bold", fontSize: "11px" }}>
+                  Email for reply (optional)
+                  <input
+                    type="email"
+                    maxLength={120}
+                    value={frEmail}
+                    onChange={(e) => setFrEmail(e.target.value)}
+                    style={{
+                      padding: "5px 7px",
+                      border: "1px solid #a87b86",
+                      background: "#ffffff",
+                      color: "#000000",
+                      fontSize: "12px",
+                    }}
+                  />
+                </label>
+
+                <label style={{ display: "grid", gap: "3px", fontWeight: "bold", fontSize: "11px" }}>
+                  Message
+                  <textarea
+                    required
+                    minLength={5}
+                    maxLength={2000}
+                    rows={4}
+                    value={frMessage}
+                    onChange={(e) => setFrMessage(e.target.value)}
+                    style={{
+                      padding: "5px 7px",
+                      border: "1px solid #a87b86",
+                      background: "#ffffff",
+                      color: "#000000",
+                      fontSize: "12px",
+                      fontFamily: "inherit",
+                      resize: "vertical",
+                    }}
+                  />
+                </label>
+
+                {frError && (
+                  <p role="alert" style={{ margin: 0, color: "#991b1b", fontSize: "11px", fontWeight: "bold" }}>
+                    {frError}
+                  </p>
+                )}
+
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px", marginTop: "2px" }}>
+                  <button
+                    type="button"
+                    disabled={frBusy}
+                    onClick={() => setFrOpen(false)}
+                    style={{
+                      padding: "4px 10px",
+                      border: "1px solid #404040",
+                      background: "linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%)",
+                      fontWeight: "bold",
+                      cursor: "pointer",
+                      fontSize: "11px",
+                    }}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={frBusy}
+                    style={{
+                      padding: "4px 12px",
+                      border: "1px solid #4a0f1c",
+                      background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+                      color: "#ffffff",
+                      fontWeight: "bold",
+                      cursor: frBusy ? "wait" : "pointer",
+                      fontSize: "11px",
+                    }}
+                  >
+                    {frBusy ? "Sending…" : "Send"}
+                  </button>
+                </div>
+              </form>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

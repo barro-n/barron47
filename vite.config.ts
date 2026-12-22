@@ -5,7 +5,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
-import { isSameOriginRequest } from "./app/lib/admin-auth";
+import { isSameOriginRequest, extractClientIp } from "./app/lib/admin-auth";
+import { sendFeatureRequestEmail } from "./app/lib/email";
 import {
   getAuthSession,
   handleAdminCreateUser,
@@ -346,6 +347,21 @@ function listLocalMediaFiles(): Array<{ filename: string; sizeBytes: number; mim
     }
   }
   return results;
+}
+
+const featureRequestHistory = new Map<string, number[]>();
+
+function checkFeatureRequestRateLimit(ip: string): boolean {
+  const now = Date.now();
+  const windowMs = 15 * 60 * 1000;
+  const recent = (featureRequestHistory.get(ip) ?? []).filter((ts) => now - ts < windowMs);
+  if (recent.length >= 5) {
+    featureRequestHistory.set(ip, recent);
+    return false;
+  }
+  recent.push(now);
+  featureRequestHistory.set(ip, recent);
+  return true;
 }
 
 function handleLocalContentRequest(
@@ -1232,6 +1248,79 @@ function handleLocalContentRequest(
     const username = decodeURIComponent(url.pathname.slice("/api/users/".length));
     const result = handleGetPublicProfile(username);
     sendJson(res, result.status, result.body, { "Cache-Control": "no-store" });
+    return;
+  }
+
+  // 5i. Feature request web form (persists to data/feature-requests.json + emails via Resend)
+  if (url.pathname === "/api/feature-request" && req.method === "POST") {
+    if (!isSameOriginRequest(reqHeaders)) {
+      req.resume();
+      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    const clientIp = extractClientIp(reqHeaders);
+    if (!checkFeatureRequestRateLimit(clientIp)) {
+      req.resume();
+      sendJson(res, 429, { error: "Too many submissions. Please wait a bit before sending another." });
+      return;
+    }
+    const sessionRes = getAuthSession(reqHeaders);
+    const sessionUser =
+      sessionRes.status === 200 && sessionRes.body.authenticated
+        ? (sessionRes.body.user as { username?: string } | undefined)
+        : undefined;
+
+    void readRequestBody(req, 32 * 1024)
+      .then(async (buf) => {
+        const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+        const name = typeof body.name === "string" ? body.name.trim().slice(0, 60) : "";
+        const email = typeof body.email === "string" ? body.email.trim().slice(0, 120) : "";
+        const message = typeof body.message === "string" ? body.message.trim().slice(0, 2000) : "";
+
+        if (message.length < 5) {
+          sendJson(res, 400, { error: "Please enter at least 5 characters." });
+          return;
+        }
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+          sendJson(res, 400, { error: "Enter a valid email address or leave it blank." });
+          return;
+        }
+
+        const record = {
+          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          name: name || null,
+          email: email || null,
+          username: sessionUser?.username || null,
+          message,
+          createdAt: new Date().toISOString(),
+        };
+
+        // Always persist locally so no request is ever lost even if email isn't configured
+        const reqFile = path.join(resolveStorageDirs().dataDir, "feature-requests.json");
+        try {
+          let existing: unknown[] = [];
+          try {
+            const parsed = JSON.parse(fs.readFileSync(reqFile, "utf8"));
+            if (Array.isArray(parsed)) existing = parsed;
+          } catch {
+            existing = [];
+          }
+          fs.mkdirSync(path.dirname(reqFile), { recursive: true });
+          fs.writeFileSync(reqFile, JSON.stringify([record, ...existing].slice(0, 500), null, 2) + "\n", "utf8");
+        } catch {
+          // Continue to email delivery
+        }
+
+        const mailed = await sendFeatureRequestEmail({
+          name: record.name,
+          replyTo: record.email,
+          username: record.username,
+          message: record.message,
+        });
+
+        sendJson(res, 201, { ok: true, emailed: mailed.ok });
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
     return;
   }
 
