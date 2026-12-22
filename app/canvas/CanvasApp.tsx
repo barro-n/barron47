@@ -10,10 +10,10 @@ import {
 } from "react";
 import "./canvas.css";
 
-const BOARD_WIDTH = 2400;
-const BOARD_HEIGHT = 1600;
-const MIN_ZOOM = 0.18;
-const MAX_ZOOM = 6;
+const WORLD_MIN = -50000;
+const WORLD_MAX = 50000;
+const MIN_ZOOM = 0.08;
+const MAX_ZOOM = 8;
 const POLL_INTERVAL_MS = 1200;
 
 type CanvasBrush = "pen" | "marker" | "spray" | "calligraphy" | "neon" | "eraser";
@@ -69,6 +69,23 @@ function hashSeed(str: string): number {
 function nextRand(state: { seed: number }): number {
   state.seed = (state.seed * 1664525 + 1013904223) >>> 0;
   return state.seed / 0xffffffff;
+}
+
+function strokeIntersectsView(
+  stroke: CanvasStroke,
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+): boolean {
+  const pad = Math.max(16, stroke.size * 2.2);
+  for (let i = 0; i < stroke.points.length; i++) {
+    const [px, py] = stroke.points[i];
+    if (px + pad >= minX && px - pad <= maxX && py + pad >= minY && py - pad <= maxY) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function drawStroke(
@@ -185,7 +202,6 @@ function drawStroke(
     ctx.stroke();
   }
 
-  // Add bright core for neon brush
   if (stroke.brush === "neon" && pts.length > 0) {
     ctx.shadowBlur = 0;
     ctx.strokeStyle = "#ffffff";
@@ -208,10 +224,10 @@ export default function CanvasApp() {
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
 
-  const [zoom, setZoom] = useState(0.5);
-  const [pan, setPan] = useState({ x: 20, y: 20 });
-  const zoomRef = useRef(0.5);
-  const panRef = useRef({ x: 20, y: 20 });
+  const [zoom, setZoom] = useState(1);
+  const [camCoord, setCamCoord] = useState({ x: 0, y: 0 });
+  const zoomRef = useRef(1);
+  const panRef = useRef({ x: 0, y: 0 });
 
   const [strokeCount, setStrokeCount] = useState(0);
   const [lastAuthor, setLastAuthor] = useState<string | null>(null);
@@ -226,115 +242,203 @@ export default function CanvasApp() {
   const myStrokeIdsRef = useRef<string[]>([]);
   const activeStrokeRef = useRef<CanvasStroke | null>(null);
   const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const rafRef = useRef<number | null>(null);
 
-  const applyView = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
-    const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
-    zoomRef.current = clampedZoom;
-    panRef.current = nextPan;
-    setZoom(clampedZoom);
-    setPan(nextPan);
+  const clampPan = useCallback((nextZoom: number, nextPan: { x: number; y: number }) => {
+    const vp = viewportRef.current;
+    const vw = vp?.clientWidth ?? 800;
+    const vh = vp?.clientHeight ?? 600;
+    // Keep camera inside the huge [WORLD_MIN, WORLD_MAX] drawable space
+    const minPanX = vw - WORLD_MAX * nextZoom;
+    const maxPanX = -WORLD_MIN * nextZoom;
+    const minPanY = vh - WORLD_MAX * nextZoom;
+    const maxPanY = -WORLD_MIN * nextZoom;
+    return {
+      x: Math.max(minPanX, Math.min(maxPanX, nextPan.x)),
+      y: Math.max(minPanY, Math.min(maxPanY, nextPan.y)),
+    };
   }, []);
 
-  const fitToViewport = useCallback(() => {
+  const renderViewport = useCallback(() => {
+    const canvas = canvasRef.current;
     const vp = viewportRef.current;
-    if (!vp) return;
+    if (!canvas || !vp) return;
     const vw = vp.clientWidth;
     const vh = vp.clientHeight;
     if (vw <= 0 || vh <= 0) return;
-    const scale = Math.max(MIN_ZOOM, Math.min(1, Math.min((vw - 32) / BOARD_WIDTH, (vh - 32) / BOARD_HEIGHT)));
-    const x = Math.round((vw - BOARD_WIDTH * scale) / 2);
-    const y = Math.round((vh - BOARD_HEIGHT * scale) / 2);
-    applyView(scale, { x, y });
-  }, [applyView]);
 
-  const redrawAll = useCallback(() => {
-    const canvas = canvasRef.current;
-    if (!canvas) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.floor(vw * dpr);
+    const targetH = Math.floor(vh * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
+
+    // Fill entire viewport with solid pure white drawable space
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+    ctx.fillRect(0, 0, targetW, targetH);
+
+    const z = zoomRef.current;
+    const p = panRef.current;
+    ctx.setTransform(dpr * z, 0, 0, dpr * z, dpr * p.x, dpr * p.y);
+
+    // Viewport bounds in world coords for fast culling
+    const minX = -p.x / z;
+    const minY = -p.y / z;
+    const maxX = (vw - p.x) / z;
+    const maxY = (vh - p.y) / z;
+
     for (const s of strokesRef.current) {
-      drawStroke(ctx, s);
+      if (strokeIntersectsView(s, minX, minY, maxX, maxY)) {
+        drawStroke(ctx, s);
+      }
     }
     if (activeStrokeRef.current) {
       drawStroke(ctx, activeStrokeRef.current);
     }
   }, []);
 
-  const fetchDelta = useCallback(async (forceFull = false) => {
-    try {
-      const since = forceFull ? 0 : lastSeqRef.current;
-      const res = await fetch(`/api/canvas?since=${since}`, { cache: "no-store" });
-      if (!res.ok) return;
-      const data = (await res.json()) as {
-        nextSeq?: number;
-        resetAt?: string | null;
-        strokes?: CanvasStroke[];
-      };
+  const scheduleRender = useCallback(() => {
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      renderViewport();
+    });
+  }, [renderViewport]);
 
-      const incomingReset = data.resetAt ?? null;
-      if (forceFull || (incomingReset && incomingReset !== resetAtRef.current)) {
-        resetAtRef.current = incomingReset;
-        if (!forceFull && since > 0) {
-          // Canvas was cleared or a stroke was undone — do a clean full resync
-          const fullRes = await fetch("/api/canvas?since=0", { cache: "no-store" });
-          if (!fullRes.ok) return;
-          const fullData = (await fullRes.json()) as {
-            resetAt?: string | null;
-            strokes?: CanvasStroke[];
-          };
-          resetAtRef.current = fullData.resetAt ?? incomingReset;
-          const full = Array.isArray(fullData.strokes) ? fullData.strokes : [];
+  const applyView = useCallback(
+    (nextZoom: number, nextPan: { x: number; y: number }) => {
+      const clampedZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, nextZoom));
+      const clampedPan = clampPan(clampedZoom, nextPan);
+      zoomRef.current = clampedZoom;
+      panRef.current = clampedPan;
+      setZoom(clampedZoom);
+
+      const vp = viewportRef.current;
+      const cx = vp ? Math.round(((vp.clientWidth / 2 - clampedPan.x) / clampedZoom)) : 0;
+      const cy = vp ? Math.round(((vp.clientHeight / 2 - clampedPan.y) / clampedZoom)) : 0;
+      setCamCoord({ x: cx, y: cy });
+      scheduleRender();
+    },
+    [clampPan, scheduleRender],
+  );
+
+  const centerView = useCallback(() => {
+    const vp = viewportRef.current;
+    const vw = vp?.clientWidth ?? 800;
+    const vh = vp?.clientHeight ?? 600;
+    const targetZoom = 1;
+    // Center on existing artwork if present, otherwise origin (0, 0)
+    const strokes = strokesRef.current;
+    let cx = 0;
+    let cy = 0;
+    if (strokes.length > 0) {
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const s of strokes) {
+        for (const [px, py] of s.points) {
+          if (px < minX) minX = px;
+          if (px > maxX) maxX = px;
+          if (py < minY) minY = py;
+          if (py > maxY) maxY = py;
+        }
+      }
+      if (Number.isFinite(minX)) {
+        cx = (minX + maxX) / 2;
+        cy = (minY + maxY) / 2;
+      }
+    }
+    applyView(targetZoom, {
+      x: vw / 2 - cx * targetZoom,
+      y: vh / 2 - cy * targetZoom,
+    });
+  }, [applyView]);
+
+  const fetchDelta = useCallback(
+    async (forceFull = false) => {
+      try {
+        const since = forceFull ? 0 : lastSeqRef.current;
+        const res = await fetch(`/api/canvas?since=${since}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          nextSeq?: number;
+          resetAt?: string | null;
+          strokes?: CanvasStroke[];
+        };
+
+        const incomingReset = data.resetAt ?? null;
+        if (forceFull || (incomingReset && incomingReset !== resetAtRef.current)) {
+          resetAtRef.current = incomingReset;
+          if (!forceFull && since > 0) {
+            const fullRes = await fetch("/api/canvas?since=0", { cache: "no-store" });
+            if (!fullRes.ok) return;
+            const fullData = (await fullRes.json()) as {
+              resetAt?: string | null;
+              strokes?: CanvasStroke[];
+            };
+            resetAtRef.current = fullData.resetAt ?? incomingReset;
+            const full = Array.isArray(fullData.strokes) ? fullData.strokes : [];
+            strokesRef.current = full;
+            lastSeqRef.current = full.reduce((m, s) => (s.seq > m ? s.seq : m), 0);
+            setStrokeCount(full.length);
+            setLastAuthor(full[full.length - 1]?.author ?? null);
+            scheduleRender();
+            return;
+          }
+          const full = Array.isArray(data.strokes) ? data.strokes : [];
           strokesRef.current = full;
           lastSeqRef.current = full.reduce((m, s) => (s.seq > m ? s.seq : m), 0);
           setStrokeCount(full.length);
           setLastAuthor(full[full.length - 1]?.author ?? null);
-          redrawAll();
+          scheduleRender();
           return;
         }
-        const full = Array.isArray(data.strokes) ? data.strokes : [];
-        strokesRef.current = full;
-        lastSeqRef.current = full.reduce((m, s) => (s.seq > m ? s.seq : m), 0);
-        setStrokeCount(full.length);
-        setLastAuthor(full[full.length - 1]?.author ?? null);
-        redrawAll();
-        return;
-      }
 
-      if (Array.isArray(data.strokes) && data.strokes.length > 0) {
-        const seen = new Set(strokesRef.current.map((s) => s.id));
-        const canvas = canvasRef.current;
-        const ctx = canvas?.getContext("2d");
-        let added = 0;
-        for (const s of data.strokes) {
-          if (seen.has(s.id)) continue;
-          seen.add(s.id);
-          strokesRef.current.push(s);
-          if (s.seq > lastSeqRef.current) lastSeqRef.current = s.seq;
-          if (ctx) drawStroke(ctx, s);
-          added += 1;
+        if (Array.isArray(data.strokes) && data.strokes.length > 0) {
+          const seen = new Set(strokesRef.current.map((s) => s.id));
+          let added = 0;
+          for (const s of data.strokes) {
+            if (seen.has(s.id)) continue;
+            seen.add(s.id);
+            strokesRef.current.push(s);
+            if (s.seq > lastSeqRef.current) lastSeqRef.current = s.seq;
+            added += 1;
+          }
+          if (added > 0) {
+            setStrokeCount(strokesRef.current.length);
+            const last = strokesRef.current[strokesRef.current.length - 1];
+            if (last) setLastAuthor(last.author);
+            scheduleRender();
+          }
         }
-        if (added > 0) {
-          setStrokeCount(strokesRef.current.length);
-          const last = strokesRef.current[strokesRef.current.length - 1];
-          if (last) setLastAuthor(last.author);
-        }
+        setError(null);
+      } catch {
+        // Ignore transient polling failures
       }
-      setError(null);
-    } catch {
-      // Ignore transient polling failures
-    }
-  }, [redrawAll]);
+    },
+    [scheduleRender],
+  );
 
-  // Initial fit, auth check, initial load, and live polling
+  // Initial load, resize observer, auth check, and live polling
   useEffect(() => {
+    const vp = viewportRef.current;
     const initTimer = window.setTimeout(() => {
-      fitToViewport();
-      redrawAll();
-      void fetchDelta(true);
+      void fetchDelta(true).then(() => {
+        centerView();
+      });
     }, 0);
+
+    const observer = new ResizeObserver(() => {
+      scheduleRender();
+    });
+    if (vp) observer.observe(vp);
 
     fetch("/api/auth/session", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -353,22 +457,20 @@ export default function CanvasApp() {
     return () => {
       window.clearTimeout(initTimer);
       window.clearInterval(pollId);
+      observer.disconnect();
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
     };
-  }, [fetchDelta, fitToViewport, redrawAll]);
+  }, [centerView, fetchDelta, scheduleRender]);
 
   // Spacebar temporary pan mode
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA")) return;
-      if (e.code === "Space") {
-        setSpaceHeld(true);
-      }
+      if (e.code === "Space") setSpaceHeld(true);
     };
     const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === "Space") {
-        setSpaceHeld(false);
-      }
+      if (e.code === "Space") setSpaceHeld(false);
     };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
@@ -380,14 +482,12 @@ export default function CanvasApp() {
 
   const effectivePanMode = toolMode === "pan" || spaceHeld;
 
-  const clientToBoard = useCallback((clientX: number, clientY: number): CanvasPoint | null => {
+  const clientToWorld = useCallback((clientX: number, clientY: number): CanvasPoint | null => {
     const vp = viewportRef.current;
     if (!vp) return null;
     const rect = vp.getBoundingClientRect();
-    const vx = clientX - rect.left;
-    const vy = clientY - rect.top;
-    const x = (vx - panRef.current.x) / zoomRef.current;
-    const y = (vy - panRef.current.y) / zoomRef.current;
+    const x = (clientX - rect.left - panRef.current.x) / zoomRef.current;
+    const y = (clientY - rect.top - panRef.current.y) / zoomRef.current;
     return [x, y];
   }, []);
 
@@ -403,21 +503,31 @@ export default function CanvasApp() {
       const newZoom = Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, oldZoom * factor));
       if (newZoom === oldZoom) return;
 
-      const boardX = (focalX - panRef.current.x) / oldZoom;
-      const boardY = (focalY - panRef.current.y) / oldZoom;
-      const nextPan = {
-        x: focalX - boardX * newZoom,
-        y: focalY - boardY * newZoom,
-      };
-      applyView(newZoom, nextPan);
+      const worldX = (focalX - panRef.current.x) / oldZoom;
+      const worldY = (focalY - panRef.current.y) / oldZoom;
+      applyView(newZoom, {
+        x: focalX - worldX * newZoom,
+        y: focalY - worldY * newZoom,
+      });
     },
     [applyView],
   );
 
+  // Wheel: Ctrl/Cmd+wheel (pinch) zooms at cursor, normal wheel pans smoothly in all directions!
+  // Hold Shift to pan horizontally on mice without side-scroll.
   const handleWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
-    zoomAt(factor, e.clientX, e.clientY);
+    if (e.ctrlKey || e.metaKey) {
+      const factor = Math.exp(-e.deltaY * 0.01);
+      zoomAt(factor, e.clientX, e.clientY);
+      return;
+    }
+    const dx = e.shiftKey ? -e.deltaY : -e.deltaX;
+    const dy = e.shiftKey ? 0 : -e.deltaY;
+    applyView(zoomRef.current, {
+      x: panRef.current.x + dx,
+      y: panRef.current.y + dy,
+    });
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -436,9 +546,8 @@ export default function CanvasApp() {
     }
 
     if (e.button !== 0) return;
-    const pt = clientToBoard(e.clientX, e.clientY);
+    const pt = clientToWorld(e.clientX, e.clientY);
     if (!pt) return;
-    if (pt[0] < 0 || pt[1] < 0 || pt[0] > BOARD_WIDTH || pt[1] > BOARD_HEIGHT) return;
 
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -449,13 +558,18 @@ export default function CanvasApp() {
       brush,
       color,
       size,
-      points: [[Math.round(pt[0] * 10) / 10, Math.round(pt[1] * 10) / 10]],
+      points: [
+        [
+          Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[0] * 10) / 10)),
+          Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[1] * 10) / 10)),
+        ],
+      ],
       author: currentUser?.username || "guest",
       userId: currentUser?.id || null,
       createdAt: new Date().toISOString(),
     };
     activeStrokeRef.current = localStroke;
-    redrawAll();
+    scheduleRender();
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
@@ -466,37 +580,26 @@ export default function CanvasApp() {
     }
 
     if (panDragRef.current) {
-      const dx = e.clientX - panDragRef.current.startX;
-      const dy = e.clientY - panDragRef.current.startY;
       applyView(zoomRef.current, {
-        x: panDragRef.current.origX + dx,
-        y: panDragRef.current.origY + dy,
+        x: panDragRef.current.origX + (e.clientX - panDragRef.current.startX),
+        y: panDragRef.current.origY + (e.clientY - panDragRef.current.startY),
       });
       return;
     }
 
     const active = activeStrokeRef.current;
     if (!active) return;
-    const pt = clientToBoard(e.clientX, e.clientY);
+    const pt = clientToWorld(e.clientX, e.clientY);
     if (!pt) return;
     const clamped: CanvasPoint = [
-      Math.max(0, Math.min(BOARD_WIDTH, Math.round(pt[0] * 10) / 10)),
-      Math.max(0, Math.min(BOARD_HEIGHT, Math.round(pt[1] * 10) / 10)),
+      Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[0] * 10) / 10)),
+      Math.max(WORLD_MIN, Math.min(WORLD_MAX, Math.round(pt[1] * 10) / 10)),
     ];
     const prev = active.points[active.points.length - 1];
-    if (prev && Math.hypot(clamped[0] - prev[0], clamped[1] - prev[1]) < 1.5) return;
+    if (prev && Math.hypot(clamped[0] - prev[0], clamped[1] - prev[1]) < 1.5 / zoomRef.current) return;
 
     active.points.push(clamped);
-    const canvas = canvasRef.current;
-    const ctx = canvas?.getContext("2d");
-    if (ctx) {
-      if (active.brush === "pen" || active.brush === "marker" || active.brush === "eraser" || active.brush === "calligraphy") {
-        // Fast incremental segment render for silky smooth drawing
-        drawStroke(ctx, { ...active, points: [prev, clamped] });
-      } else {
-        redrawAll();
-      }
-    }
+    scheduleRender();
   };
 
   const finishPointer = () => {
@@ -510,12 +613,11 @@ export default function CanvasApp() {
     if (!active) return;
     activeStrokeRef.current = null;
 
-    // Commit optimistically
     const tempId = active.id;
     strokesRef.current.push(active);
     setStrokeCount(strokesRef.current.length);
     setLastAuthor(active.author);
-    redrawAll();
+    scheduleRender();
 
     void fetch("/api/canvas", {
       method: "POST",
@@ -601,7 +703,7 @@ export default function CanvasApp() {
             type="button"
             className={`canvas-btn${effectivePanMode ? " active" : ""}`}
             onClick={() => setToolMode((m) => (m === "pan" ? "draw" : "pan"))}
-            title="Hold Space or drag with middle mouse to pan anytime"
+            title="Hold Space, scroll, or drag with middle mouse to move around"
           >
             Pan
           </button>
@@ -687,8 +789,8 @@ export default function CanvasApp() {
           <button type="button" className="canvas-btn" onClick={() => zoomAt(1.25)}>
             +
           </button>
-          <button type="button" className="canvas-btn" onClick={fitToViewport}>
-            Fit
+          <button type="button" className="canvas-btn" onClick={centerView}>
+            Center
           </button>
           <button type="button" className="canvas-btn" disabled={!canUndo} onClick={() => void handleUndo()}>
             Undo
@@ -722,21 +824,7 @@ export default function CanvasApp() {
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
-        <div
-          className="canvas-stage"
-          style={{
-            width: BOARD_WIDTH,
-            height: BOARD_HEIGHT,
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-          }}
-        >
-          <canvas
-            ref={canvasRef}
-            width={BOARD_WIDTH}
-            height={BOARD_HEIGHT}
-            className="canvas-surface"
-          />
-        </div>
+        <canvas ref={canvasRef} className="canvas-surface" />
 
         {!effectivePanMode && cursorPos && (
           <div
@@ -763,8 +851,8 @@ export default function CanvasApp() {
           {error && <span className="canvas-status-err">{error}</span>}
         </div>
         <div className="canvas-status-group">
-          <span>Scroll to zoom · Hold Space / middle-drag to pan</span>
-          <span>{BOARD_WIDTH}×{BOARD_HEIGHT}</span>
+          <span>Scroll to pan · Ctrl/Pinch to zoom · Hold Space to drag</span>
+          <span>({camCoord.x}, {camCoord.y})</span>
         </div>
       </div>
     </div>

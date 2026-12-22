@@ -1,5 +1,5 @@
 .canvas-app {
-  background: #d4d0c8;
+  background: #ffffff;
   color: #000000;
   display: grid;
   font-family: Tahoma, Verdana, Arial, sans-serif;
@@ -125,14 +125,7 @@
 }
 
 .canvas-viewport {
-  background-color: #b8b3a8;
-  background-image:
-    linear-gradient(45deg, rgba(255, 255, 255, 0.22) 25%, transparent 25%),
-    linear-gradient(-45deg, rgba(255, 255, 255, 0.22) 25%, transparent 25%),
-    linear-gradient(45deg, transparent 75%, rgba(255, 255, 255, 0.22) 75%),
-    linear-gradient(-45deg, transparent 75%, rgba(255, 255, 255, 0.22) 75%);
-  background-position: 0 0, 0 10px, 10px -10px, -10px 0;
-  background-size: 20px 20px;
+  background: #ffffff;
   min-height: 0;
   overflow: hidden;
   position: relative;
@@ -151,18 +144,10 @@
   cursor: grabbing;
 }
 
-.canvas-stage {
-  background: #ffffff;
-  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px #4a0f1c;
-  left: 0;
-  position: absolute;
-  top: 0;
-  transform-origin: 0 0;
-  will-change: transform;
-}
-
 .canvas-surface {
   display: block;
+  height: 100%;
+  width: 100%;
 }
 
 .canvas-cursor-ring {

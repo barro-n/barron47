@@ -1,8 +1,10 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
-export const CANVAS_WIDTH = 2400;
-export const CANVAS_HEIGHT = 1600;
+export const CANVAS_WIDTH = 100000;
+export const CANVAS_HEIGHT = 100000;
+export const CANVAS_MIN_COORD = -50000;
+export const CANVAS_MAX_COORD = 50000;
 export const MAX_CANVAS_STROKES = 5000;
 export const MAX_POINTS_PER_STROKE = 600;
 
@@ -127,8 +129,8 @@ export function addCanvasStroke(input: {
     const y = Number(pt[1]);
     if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
     points.push([
-      Math.max(0, Math.min(CANVAS_WIDTH, Math.round(x * 10) / 10)),
-      Math.max(0, Math.min(CANVAS_HEIGHT, Math.round(y * 10) / 10)),
+      Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(x * 10) / 10)),
+      Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(y * 10) / 10)),
     ]);
   }
   // Always include final point for accurate stroke endpoints
@@ -138,8 +140,8 @@ export function addCanvasStroke(input: {
     const ly = Number(lastRaw[1]);
     if (Number.isFinite(lx) && Number.isFinite(ly)) {
       const clamped: CanvasPoint = [
-        Math.max(0, Math.min(CANVAS_WIDTH, Math.round(lx * 10) / 10)),
-        Math.max(0, Math.min(CANVAS_HEIGHT, Math.round(ly * 10) / 10)),
+        Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(lx * 10) / 10)),
+        Math.max(CANVAS_MIN_COORD, Math.min(CANVAS_MAX_COORD, Math.round(ly * 10) / 10)),
       ];
       const prev = points[points.length - 1];
       if (!prev || prev[0] !== clamped[0] || prev[1] !== clamped[1]) {
