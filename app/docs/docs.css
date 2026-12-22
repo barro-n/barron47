@@ -59,6 +59,21 @@
   width: 28px;
 }
 
+.docsite-wordmark {
+  display: block;
+  height: 22px;
+  object-fit: contain;
+  width: auto;
+}
+
+.docsite-hero-logo {
+  display: block;
+  height: auto;
+  margin: 4px 0 24px;
+  max-width: 260px;
+  width: 100%;
+}
+
 .docsite-brand-badge {
   background: #ffffff;
   color: #000000;

@@ -149,10 +149,12 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
     <div className="docsite-shell">
       <header className="docsite-header">
         <div className="docsite-header-inner">
-          <Link href="/docs" className="docsite-brand">
-            <img src="/docs-logo.png" alt="barron47 logo" className="docsite-logo" />
-            <span>barron47</span>
-            <span className="docsite-brand-badge">DOCS</span>
+          <Link href="/docs" className="docsite-brand" aria-label="barron47 docs home">
+            <img
+              src="/docslogos/barron47-wordmark-white.png"
+              alt="barron47"
+              className="docsite-wordmark"
+            />
           </Link>
           <nav className="docsite-nav" aria-label="Docs navigation">
             <Link href="/docs">All Docs</Link>
