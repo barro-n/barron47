@@ -132,6 +132,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [frBusy, setFrBusy] = useState(false);
   const [frError, setFrError] = useState<string | null>(null);
   const [frSent, setFrSent] = useState(false);
+  const [promoOpen, setPromoOpen] = useState(false);
   const [sessionUser, setSessionUser] = useState<{
     username?: string;
     email?: string;
@@ -277,6 +278,18 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       window.cancelAnimationFrame(frame);
     };
   }, [sessionChecked, assetsReady]);
+
+  // Show the barronGPT launch popup once on the home page until dismissed
+  useEffect(() => {
+    if (!assetsReady || initialApp) return;
+    try {
+      if (window.localStorage.getItem("barron47-promo-barrongpt-v1") === "dismissed") return;
+    } catch {
+      // ignore storage errors
+    }
+    const timer = window.setTimeout(() => setPromoOpen(true), 200);
+    return () => window.clearTimeout(timer);
+  }, [assetsReady, initialApp]);
 
   // Read incoming deep link query params (or initialApp route) on mount
   useEffect(() => {
@@ -877,6 +890,156 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 </div>
               </form>
             )}
+          </div>
+        </div>
+      )}
+
+      {promoOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Introducing barronGPT"
+          onClick={() => {
+            setPromoOpen(false);
+            try {
+              window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
+            } catch {
+              // ignore storage errors
+            }
+          }}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 130,
+            background: "rgba(0, 0, 0, 0.72)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "420px",
+              background: "#111111",
+              color: "#ffffff",
+              border: "2px solid #6d1a2c",
+              boxShadow: "0 20px 60px rgba(0, 0, 0, 0.7)",
+              overflow: "hidden",
+              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
+            }}
+          >
+            <div
+              style={{
+                background: "#000000",
+                borderBottom: "3px solid #6d1a2c",
+                padding: "9px 12px",
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+              }}
+            >
+              <span
+                style={{
+                  fontSize: "10px",
+                  fontWeight: 700,
+                  letterSpacing: "0.08em",
+                  textTransform: "uppercase",
+                  background: "#6d1a2c",
+                  color: "#ffffff",
+                  padding: "2px 7px",
+                }}
+              >
+                NEW RELEASE
+              </span>
+              <button
+                type="button"
+                aria-label="Close popup"
+                onClick={() => {
+                  setPromoOpen(false);
+                  try {
+                    window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
+                  } catch {
+                    // ignore storage errors
+                  }
+                }}
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  color: "#d4d4d8",
+                  fontSize: "18px",
+                  fontWeight: 700,
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  padding: "0 2px",
+                }}
+              >
+                ×
+              </button>
+            </div>
+
+            <div style={{ padding: "26px 24px 24px", display: "grid", gap: "14px", textAlign: "center", justifyItems: "center" }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/docslogos/b-mark-white.png"
+                alt="barronGPT"
+                style={{ height: "26px", width: "auto", display: "block" }}
+              />
+              <h2 style={{ margin: 0, fontSize: "26px", fontWeight: 700, letterSpacing: "-0.02em", color: "#ffffff" }}>
+                Meet barronGPT
+              </h2>
+              <p style={{ margin: 0, fontSize: "13px", lineHeight: 1.5, color: "#d4d4d8", maxWidth: "330px" }}>
+                Now live on barron47.com — running locally on the server with your own private 24-hour chat history.
+              </p>
+              <div style={{ display: "flex", gap: "10px", marginTop: "4px", flexWrap: "wrap", justifyContent: "center" }}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromoOpen(false);
+                    try {
+                      window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
+                    } catch {
+                      // ignore storage errors
+                    }
+                    openApp("barrongpt");
+                  }}
+                  style={{
+                    padding: "9px 20px",
+                    background: "#ffffff",
+                    color: "#000000",
+                    border: "1px solid #ffffff",
+                    fontWeight: 700,
+                    fontSize: "12px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Open barronGPT
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPromoOpen(false);
+                    try {
+                      window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
+                    } catch {
+                      // ignore storage errors
+                    }
+                  }}
+                  style={{
+                    padding: "9px 16px",
+                    background: "transparent",
+                    color: "#d4d4d8",
+                    border: "1px solid #3f3f46",
+                    fontWeight: 600,
+                    fontSize: "12px",
+                    cursor: "pointer",
+                  }}
+                >
+                  Close
+                </button>
+              </div>
+            </div>
           </div>
         </div>
       )}
