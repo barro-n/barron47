@@ -32,7 +32,13 @@ function formatLastOnline(iso: string | null): { text: string; online: boolean }
   return { text: `Last online ${new Date(ms).toLocaleDateString()}`, online: false };
 }
 
-export function ProfileView({ username }: { username: string }) {
+export function ProfileView({
+  username,
+  embedded = false,
+}: {
+  username: string;
+  embedded?: boolean;
+}) {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -122,59 +128,7 @@ export function ProfileView({ username }: { username: string }) {
   const flagLabel = getFlagLabel(profile?.flag);
   const lastOnline = formatLastOnline(profile?.lastSeenAt ?? null);
 
-  return (
-    <main
-      style={{
-        minHeight: "100dvh",
-        display: "grid",
-        placeItems: "center",
-        padding: "24px",
-        background: "#e8e8ec",
-        color: "#000000",
-        fontFamily: "Tahoma, Verdana, Arial, sans-serif",
-      }}
-    >
-      {!ready && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 200,
-            background: "#ffffff",
-          }}
-        >
-          <AppLoadingBar name={username} />
-        </div>
-      )}
-      <section
-        style={{
-          width: "100%",
-          maxWidth: "460px",
-          background: "#f8f8fa",
-          border: "2px solid #4a0f1c",
-          borderRadius: "6px 6px 0 0",
-          boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
-          overflow: "hidden",
-        }}
-      >
-        <div
-          style={{
-            background: "linear-gradient(180deg, #a23049 0%, #7d1d32 18%, #6d1a2c 82%, #4a0f1c 100%)",
-            color: "#ffffff",
-            fontWeight: "bold",
-            fontSize: "12px",
-            padding: "6px 10px",
-            display: "flex",
-            justifyContent: "space-between",
-            alignItems: "center",
-          }}
-        >
-          <span>barron47.com &mdash; Profile</span>
-          <Link href="/" style={{ color: "#ffffff", fontSize: "11px" }}>
-            Home
-          </Link>
-        </div>
-
+  const bodyContent = (
         <div style={{ padding: "18px", display: "grid", gap: "14px", fontSize: "12px" }}>
           {loading && <div>Loading profile…</div>}
 
@@ -373,6 +327,76 @@ export function ProfileView({ username }: { username: string }) {
             </>
           )}
         </div>
+  );
+
+  if (embedded) {
+    return (
+      <div
+        style={{
+          background: "#f8f8fa",
+          color: "#000000",
+          fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+          minHeight: "100%",
+        }}
+      >
+        {loading ? <AppLoadingBar name={username} /> : bodyContent}
+      </div>
+    );
+  }
+
+  return (
+    <main
+      style={{
+        minHeight: "100dvh",
+        display: "grid",
+        placeItems: "center",
+        padding: "24px",
+        background: "#e8e8ec",
+        color: "#000000",
+        fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+      }}
+    >
+      {!ready && (
+        <div
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 200,
+            background: "#ffffff",
+          }}
+        >
+          <AppLoadingBar name={username} />
+        </div>
+      )}
+      <section
+        style={{
+          width: "100%",
+          maxWidth: "460px",
+          background: "#f8f8fa",
+          border: "2px solid #4a0f1c",
+          borderRadius: "6px 6px 0 0",
+          boxShadow: "0 8px 24px rgba(0,0,0,0.28)",
+          overflow: "hidden",
+        }}
+      >
+        <div
+          style={{
+            background: "linear-gradient(180deg, #a23049 0%, #7d1d32 18%, #6d1a2c 82%, #4a0f1c 100%)",
+            color: "#ffffff",
+            fontWeight: "bold",
+            fontSize: "12px",
+            padding: "6px 10px",
+            display: "flex",
+            justifyContent: "space-between",
+            alignItems: "center",
+          }}
+        >
+          <span>barron47.com &mdash; Profile</span>
+          <Link href="/" style={{ color: "#ffffff", fontSize: "11px" }}>
+            Home
+          </Link>
+        </div>
+        {bodyContent}
       </section>
     </main>
   );

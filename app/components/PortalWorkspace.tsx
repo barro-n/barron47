@@ -6,6 +6,7 @@ import { ActivityTicker } from "@/app/components/ActivityTicker";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
+import { ProfileView } from "@/app/u/[username]/ProfileView";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
 import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
@@ -133,6 +134,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [frError, setFrError] = useState<string | null>(null);
   const [frSent, setFrSent] = useState(false);
   const [promoOpen, setPromoOpen] = useState(false);
+  const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [sessionUser, setSessionUser] = useState<{
     username?: string;
     email?: string;
@@ -278,6 +280,30 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       window.cancelAnimationFrame(frame);
     };
   }, [sessionChecked, assetsReady]);
+
+  // Open any /u/<username> link clicked inside the portal as a popout window
+  useEffect(() => {
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!anchor || anchor.target === "_blank") return;
+      const href = anchor.getAttribute("href") || "";
+      if (!href.startsWith("/u/")) return;
+      const rawUser = href.slice(3).split(/[?#]/)[0];
+      if (!rawUser) return;
+      e.preventDefault();
+      try {
+        setProfilePopup(decodeURIComponent(rawUser));
+      } catch {
+        setProfilePopup(rawUser);
+      }
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, []);
 
   // Show the barronGPT launch popup once on the home page until dismissed
   useEffect(() => {
@@ -1039,6 +1065,78 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   Close
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {profilePopup && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`${profilePopup}'s profile`}
+          onClick={() => setProfilePopup(null)}
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 140,
+            background: "rgba(0, 0, 0, 0.55)",
+            display: "grid",
+            placeItems: "center",
+            padding: "16px",
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              width: "100%",
+              maxWidth: "460px",
+              maxHeight: "90dvh",
+              display: "flex",
+              flexDirection: "column",
+              background: "#f8f8fa",
+              border: "2px solid #4a0f1c",
+              borderRadius: "6px 6px 0 0",
+              boxShadow: "0 14px 40px rgba(0, 0, 0, 0.45)",
+              overflow: "hidden",
+              fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+            }}
+          >
+            <div
+              style={{
+                background: "#000000",
+                borderBottom: "3px solid #6d1a2c",
+                color: "#ffffff",
+                fontWeight: "bold",
+                fontSize: "12px",
+                padding: "7px 10px",
+                display: "flex",
+                justifyContent: "space-between",
+                alignItems: "center",
+                flexShrink: 0,
+              }}
+            >
+              <span>barron47.com — {profilePopup}</span>
+              <button
+                type="button"
+                aria-label="Close profile"
+                onClick={() => setProfilePopup(null)}
+                style={{
+                  background: "transparent",
+                  border: 0,
+                  color: "#ffffff",
+                  fontSize: "16px",
+                  fontWeight: "bold",
+                  lineHeight: 1,
+                  cursor: "pointer",
+                  padding: "0 2px",
+                }}
+              >
+                ×
+              </button>
+            </div>
+            <div style={{ overflowY: "auto", minHeight: 0 }}>
+              <ProfileView username={profilePopup} embedded />
             </div>
           </div>
         </div>
