@@ -2,6 +2,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
+import { ActivityTicker } from "@/app/components/ActivityTicker";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
@@ -424,6 +425,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           )}
         </div>
       </header>
+
+      <ActivityTicker />
 
       <div className="portal-page">
         <aside className="portal-rail" aria-label="Utility shortcuts">
