@@ -6,7 +6,7 @@ import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
 import { isSameOriginRequest, extractClientIp } from "./app/lib/admin-auth";
-import { sendFeatureRequestEmail } from "./app/lib/email";
+import { sendDirectMessageEmail, sendFeatureRequestEmail } from "./app/lib/email";
 import {
   getAuthSession,
   handleAdminCreateUser,
@@ -520,7 +520,17 @@ function handleLocalContentRequest(
     };
 
     if (url.pathname === "/api/auth/session" && req.method === "GET") {
-      sendAuth(getAuthSession(reqHeaders));
+      const authRes = getAuthSession(reqHeaders);
+      const userObj =
+        authRes.status === 200 && authRes.body.authenticated
+          ? (authRes.body.user as { role?: string } | undefined)
+          : undefined;
+      const devCookie = /(?:^|;\s*)barron47_dev_mode=1(?:;|$)/.test(reqHeaders.cookie || "");
+      const devMode = Boolean(userObj?.role === "admin" && devCookie);
+      sendAuth({
+        ...authRes,
+        body: { ...authRes.body, ...(devMode ? { devMode: true } : {}) },
+      });
       return;
     }
 
@@ -567,6 +577,44 @@ function handleLocalContentRequest(
             default:
               sendJson(res, 404, { error: "Not found." });
           }
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+  }
+
+  // 5b-dev-mode. Admin Development Mode toggle (HttpOnly cookie; only respected for signed-in admins)
+  if (url.pathname === "/api/admin/dev-mode") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    const cookieHeader = reqHeaders.cookie || "";
+    const isEnabled = /(?:^|;\s*)barron47_dev_mode=1(?:;|$)/.test(cookieHeader);
+    if (req.method === "GET") {
+      sendJson(res, 200, { enabled: isEnabled }, { "Cache-Control": "no-store" });
+      return;
+    }
+    if (req.method === "POST") {
+      void readRequestBody(req, 4 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const nextEnabled = Boolean(body.enabled);
+          const secureFlag =
+            reqHeaders.forwardedProto === "https" || process.env.NODE_ENV === "production"
+              ? "; Secure"
+              : "";
+          const cookie = nextEnabled
+            ? `barron47_dev_mode=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${secureFlag}`
+            : `barron47_dev_mode=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`;
+          res.writeHead(200, {
+            "Content-Type": "application/json; charset=utf-8",
+            "Cache-Control": "no-store",
+            "Set-Cookie": cookie,
+          });
+          res.end(JSON.stringify({ ok: true, enabled: nextEnabled }));
         })
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
@@ -1346,6 +1394,18 @@ function handleLocalContentRequest(
           if (!result.ok) {
             sendJson(res, result.status, { error: result.error });
             return;
+          }
+          // Notify barron/admin via email on incoming DMs (best-effort, non-blocking)
+          const recipient = loadUsers().find((u) => u.id === toUserId);
+          if (recipient && (recipient.role === "admin" || recipient.username.toLowerCase() === "barron")) {
+            const sender = loadUsers().find((u) => u.id === sessionUser.id);
+            const notifyTo =
+              recipient.email?.trim() || process.env.CONTACT_EMAIL?.trim() || "barron47@proton.me";
+            void sendDirectMessageEmail({
+              toEmail: notifyTo,
+              fromUsername: sender?.username || "someone",
+              message: result.message.text,
+            });
           }
           sendJson(res, 201, { ok: true, message: result.message });
         })

@@ -8,7 +8,7 @@ import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
 import { getFlagUrl } from "@/app/lib/flags";
-import { apps, ids, type AppId } from "@/app/workspace/apps";
+import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
@@ -121,6 +121,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
+  const [devMode, setDevMode] = useState(false);
   const [assetsReady, setAssetsReady] = useState(false);
   const [frOpen, setFrOpen] = useState(false);
   const [frEmail, setFrEmail] = useState("");
@@ -223,6 +224,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       .then((raw) => {
         const data = raw as {
           authenticated?: boolean;
+          devMode?: boolean;
           user?: {
             username?: string;
             email?: string;
@@ -233,6 +235,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           };
         } | null;
         if (data?.authenticated && data.user) setSessionUser(data.user);
+        setDevMode(Boolean(data?.authenticated && data?.user?.role === "admin" && data?.devMode));
       })
       .catch(() => {})
       .finally(() => setSessionChecked(true));
@@ -406,6 +409,22 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   </span>
                 </Link>
               </div>
+              {sessionUser.role === "admin" && devMode && (
+                <>
+                  <span className="portal-header-sep" aria-hidden="true">|</span>
+                  <Link
+                    href="/admin"
+                    title="Development Mode is active"
+                    style={{
+                      background: "#6d1a2c",
+                      color: "#ffffff",
+                      borderColor: "#a23049",
+                    }}
+                  >
+                    DEV
+                  </Link>
+                </>
+              )}
               {sessionUser.role === "admin" && (
                 <>
                   <span>|</span>
@@ -435,28 +454,31 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             <li>
               &raquo; <Link href="/">Home</Link>
             </li>
-            {ids.map((id) => {
-              const win = windows.find((w) => w.id === id);
-              return (
-                <li key={id}>
-                  &raquo;{" "}
-                  <button
-                    type="button"
-                    className="portal-rail-btn"
-                    onClick={() => openApp(id)}
-                  >
-                    {apps[id].name}
-                  </button>
-                  {id === "news" && <span className="portal-tag">LIVE</span>}
-                  {win && (
-                    <span
-                      className={`portal-win-dot${win.minimized ? " min" : ""}`}
-                      aria-hidden="true"
-                    />
-                  )}
-                </li>
-              );
-            })}
+            {ids
+              .filter((id) => !isDevOnlyApp(id) || devMode)
+              .map((id) => {
+                const win = windows.find((w) => w.id === id);
+                return (
+                  <li key={id}>
+                    &raquo;{" "}
+                    <button
+                      type="button"
+                      className="portal-rail-btn"
+                      onClick={() => openApp(id)}
+                    >
+                      {apps[id].name}
+                    </button>
+                    {id === "news" && <span className="portal-tag">LIVE</span>}
+                    {isDevOnlyApp(id) && <span className="portal-tag">DEV</span>}
+                    {win && (
+                      <span
+                        className={`portal-win-dot${win.minimized ? " min" : ""}`}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </li>
+                );
+              })}
           </ul>
 
           <h2>* System *</h2>
@@ -466,7 +488,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 <li>
                   &raquo; <Link href="/account">Account</Link>
                 </li>
-                {sessionUser.role === "admin" && (
+              {sessionUser.role === "admin" && (
                   <li>
                     &raquo; <Link href="/admin">Admin Panel</Link>
                   </li>

@@ -135,3 +135,55 @@ export async function sendFeatureRequestEmail(params: {
     };
   }
 }
+
+/** Notify barron/admin via Resend when they receive a new direct message. */
+export async function sendDirectMessageEmail(params: {
+  toEmail: string;
+  fromUsername: string;
+  message: string;
+}): Promise<{ ok: true } | { ok: false; error: string }> {
+  const apiKey = process.env.RESEND_API_KEY?.trim();
+  if (!apiKey) {
+    return {
+      ok: false,
+      error: "Email sending is not configured (missing RESEND_API_KEY).",
+    };
+  }
+  const from = process.env.EMAIL_FROM?.trim() || "barron47 <noreply@barron47.com>";
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from,
+        to: [params.toEmail],
+        subject: `[barron47] New message from ${params.fromUsername}`,
+        text: `New direct message from ${params.fromUsername}:\n\n${params.message}\n\nOpen barron47 chat to reply: https://barron47.com`,
+        html: `
+          <div style="font-family: Tahoma, Arial, sans-serif; color: #111; line-height: 1.5;">
+            <h2 style="margin: 0 0 10px; color: #6d1a2c;">New Message from ${escapeEmailHtml(params.fromUsername)}</h2>
+            <div style="background: #f4f4f5; border: 1px solid #d4d4d8; padding: 12px; white-space: pre-wrap; font-size: 13px; margin-bottom: 12px;">${escapeEmailHtml(params.message)}</div>
+            <p style="font-size: 12px; margin: 0;">
+              <a href="https://barron47.com" style="color: #6d1a2c; font-weight: bold;">Open barron47.com to reply</a>
+            </p>
+          </div>
+        `,
+      }),
+    });
+
+    if (!res.ok) {
+      const detail = await res.text().catch(() => "");
+      return { ok: false, error: detail || `Resend returned HTTP ${res.status}.` };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to send email.",
+    };
+  }
+}

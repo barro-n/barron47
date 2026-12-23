@@ -1,3 +1,12 @@
+export type AppMeta = {
+  section: string;
+  name: string;
+  group: string;
+  path: string;
+  /** When true, only visible to signed-in admins with Development Mode enabled. */
+  devOnly?: boolean;
+};
+
 export const apps = {
   reader: {
     section: "Applications",
@@ -10,6 +19,10 @@ export const apps = {
   tetris: { section: "Utilities", name: "Tetris", group: "Play", path: "/tetris" },
   typesite: { section: "Utilities", name: "TypeSite", group: "Type", path: "/typesite" },
   canvas: { section: "Applications", name: "Canvas", group: "Draw", path: "/canvas" },
-};
+} satisfies Record<string, AppMeta>;
 export type AppId = keyof typeof apps;
 export const ids = Object.keys(apps) as AppId[];
+
+export function isDevOnlyApp(id: AppId): boolean {
+  return Boolean((apps[id] as AppMeta).devOnly);
+}

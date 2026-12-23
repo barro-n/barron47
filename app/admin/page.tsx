@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { apps, ids, isDevOnlyApp } from "@/app/workspace/apps";
 import {
   APP_REGISTRY,
   STARTER_READER_ITEMS,
@@ -172,6 +173,8 @@ export default function AdminPage() {
   const [chatConfirmClear, setChatConfirmClear] = useState<boolean>(false);
   const [previewUser, setPreviewUser] = useState<PreviewSessionUser | null>(null);
   const [previewBusy, setPreviewBusy] = useState<boolean>(false);
+  const [devMode, setDevMode] = useState<boolean>(false);
+  const [devModeBusy, setDevModeBusy] = useState<boolean>(false);
 
   // Leaderboard management state
   const [lbApp, setLbApp] = useState<"tetris" | "typesite">("tetris");
@@ -1154,6 +1157,13 @@ export default function AdminPage() {
                   setPreviewUser(data?.authenticated && data.user ? data.user : null);
                 })
                 .catch(() => setPreviewUser(null));
+              void fetch("/api/admin/dev-mode", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as { enabled?: boolean } | null;
+                  setDevMode(Boolean(data?.enabled));
+                })
+                .catch(() => setDevMode(false));
             }}
           >
             View As
@@ -2895,6 +2905,61 @@ export default function AdminPage() {
                 >
                   Exit Preview (Sign Out)
                 </button>
+              </div>
+
+              <div className="admin-panel-head" style={{ marginTop: "6px" }}>
+                <h2>Development Mode</h2>
+                <span>{devMode ? "Enabled" : "Off"}</span>
+              </div>
+              <p className="admin-help" style={{ margin: 0 }}>
+                When enabled, apps marked <code>devOnly: true</code> in{" "}
+                <code>app/workspace/apps.ts</code> appear on the portal for your admin session only.
+              </p>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: "10px" }}>
+                <button
+                  type="button"
+                  className={devMode ? "admin-btn-danger" : "admin-btn-primary"}
+                  disabled={devModeBusy}
+                  onClick={() => {
+                    const next = !devMode;
+                    setDevModeBusy(true);
+                    void fetch("/api/admin/dev-mode", {
+                      method: "POST",
+                      credentials: "same-origin",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ enabled: next }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json().catch(() => ({}))) as {
+                          enabled?: boolean;
+                          error?: string;
+                        };
+                        if (!res.ok) throw new Error(data.error || "Could not toggle dev mode.");
+                        setDevMode(Boolean(data.enabled));
+                        setStatusMessage(
+                          data.enabled
+                            ? "Development Mode enabled (visible only to your admin session)."
+                            : "Development Mode disabled.",
+                        );
+                      })
+                      .catch((err) => {
+                        setStatusMessage(
+                          err instanceof Error ? err.message : "Could not toggle dev mode.",
+                        );
+                      })
+                      .finally(() => setDevModeBusy(false));
+                  }}
+                >
+                  {devMode ? "Disable Dev Mode" : "Enable Dev Mode"}
+                </button>
+                <span style={{ fontSize: "12px", opacity: 0.8 }}>
+                  {(() => {
+                    const devApps = ids.filter((id) => isDevOnlyApp(id)).map((id) => apps[id].name);
+                    return devApps.length > 0
+                      ? `Dev-only apps: ${devApps.join(", ")}`
+                      : "No dev-only apps registered yet.";
+                  })()}
+                </span>
               </div>
 
               <div className="admin-panel-head" style={{ marginTop: "6px" }}>
