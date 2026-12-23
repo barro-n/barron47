@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- Renders local public/docslogos/b-mark-white.png asset. */
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import "./barrongpt.css";
 
@@ -79,6 +80,7 @@ export default function BarronGptApp() {
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [signedIn, setSignedIn] = useState(false);
   const [storageKey, setStorageKey] = useState<string>(getStorageKey(null));
   const [available, setAvailable] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -92,6 +94,7 @@ export default function BarronGptApp() {
         if (!active) return;
         const data = raw as { authenticated?: boolean; user?: { id?: string } } | null;
         const userId = data?.authenticated && data.user?.id ? data.user.id : null;
+        setSignedIn(Boolean(userId));
         const key = getStorageKey(userId);
         setStorageKey(key);
         const saved = loadSavedConversations(key);
@@ -106,6 +109,7 @@ export default function BarronGptApp() {
       })
       .catch(() => {
         if (!active) return;
+        setSignedIn(false);
         const key = getStorageKey(null);
         setStorageKey(key);
         const saved = loadSavedConversations(key);
@@ -184,7 +188,7 @@ export default function BarronGptApp() {
 
   async function sendPrompt(rawText: string) {
     const prompt = rawText.trim();
-    if (!prompt || busy || available === false) return;
+    if (!prompt || busy || !signedIn || available === false) return;
 
     setInput("");
     setBusy(true);
@@ -290,6 +294,7 @@ export default function BarronGptApp() {
   }
 
   const isUnavailable = available === false;
+  const composerDisabled = isUnavailable || !hydrated || !signedIn;
 
   return (
     <div className={`bgpt-app${sidebarOpen ? "" : " sidebar-closed"}`}>
@@ -400,7 +405,46 @@ export default function BarronGptApp() {
         </header>
 
         <div className="bgpt-scroll" ref={scrollRef}>
-          {isUnavailable ? (
+          {hydrated && !signedIn ? (
+            <div className="bgpt-empty">
+              <img src="/docslogos/b-mark-white.png" alt="barronGPT" className="bgpt-empty-mark" />
+              <h1>Sign in to use barronGPT</h1>
+              <p style={{ margin: 0, fontSize: "13px", color: "#a3a3a3" }}>
+                You need at least a T1 account to chat with barronGPT.
+              </p>
+              <div style={{ display: "flex", gap: "10px", flexWrap: "wrap", justifyContent: "center" }}>
+                <Link
+                  href="/signup?next=/barrongpt"
+                  style={{
+                    padding: "9px 18px",
+                    background: "#ffffff",
+                    color: "#000000",
+                    textDecoration: "none",
+                    borderRadius: "999px",
+                    fontWeight: 600,
+                    fontSize: "13px",
+                  }}
+                >
+                  Create T1 Account
+                </Link>
+                <Link
+                  href="/login?next=/barrongpt"
+                  style={{
+                    padding: "9px 18px",
+                    background: "#2f2f2f",
+                    color: "#ffffff",
+                    textDecoration: "none",
+                    border: "1px solid #424242",
+                    borderRadius: "999px",
+                    fontWeight: 600,
+                    fontSize: "13px",
+                  }}
+                >
+                  Sign In
+                </Link>
+              </div>
+            </div>
+          ) : isUnavailable ? (
             <div className="bgpt-empty">
               <img src="/docslogos/b-mark-white.png" alt="barronGPT" className="bgpt-empty-mark" />
               <h1>barronGPT is temporarily unavailable</h1>
@@ -452,17 +496,23 @@ export default function BarronGptApp() {
           <form className="bgpt-composer" onSubmit={handleSubmit}>
             <textarea
               rows={1}
-              placeholder={isUnavailable ? "barronGPT is temporarily unavailable" : "Message barronGPT"}
+              placeholder={
+                hydrated && !signedIn
+                  ? "Sign in with a T1 account to chat"
+                  : isUnavailable
+                    ? "barronGPT is temporarily unavailable"
+                    : "Message barronGPT"
+              }
               value={input}
               maxLength={600}
-              disabled={isUnavailable}
+              disabled={composerDisabled}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
             />
             <button
               type="submit"
               className="bgpt-send-btn"
-              disabled={busy || isUnavailable || !input.trim()}
+              disabled={busy || composerDisabled || !input.trim()}
               aria-label="Send message"
             >
               ↑

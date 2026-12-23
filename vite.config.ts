@@ -1466,6 +1466,12 @@ function handleLocalContentRequest(
       sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
       return;
     }
+    const sessionRes = getAuthSession(reqHeaders);
+    if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
+      req.resume();
+      sendJson(res, 401, { error: "Sign in with a T1 account to use barronGPT." });
+      return;
+    }
     void readRequestBody(req, 24 * 1024)
       .then(async (buf) => {
         const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
