@@ -135,6 +135,17 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [frSent, setFrSent] = useState(false);
   const [promoOpen, setPromoOpen] = useState(false);
   const [profilePopup, setProfilePopup] = useState<string | null>(null);
+  const [profileWinPos, setProfileWinPos] = useState<{ x: number; y: number; min: boolean }>({
+    x: 240,
+    y: 96,
+    min: false,
+  });
+  const profileDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const [sessionUser, setSessionUser] = useState<{
     username?: string;
     email?: string;
@@ -307,9 +318,16 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       e.preventDefault();
       e.stopPropagation();
       try {
-        setProfilePopup(decodeURIComponent(rawUser));
+        const nextUser = decodeURIComponent(rawUser);
+        setProfilePopup(nextUser);
+        setProfileWinPos((p) => ({
+          x: p.x || Math.max(24, Math.round((window.innerWidth - 440) / 2)),
+          y: p.y || 96,
+          min: false,
+        }));
       } catch {
         setProfilePopup(rawUser);
+        setProfileWinPos((p) => ({ ...p, min: false }));
       }
     };
     document.addEventListener("click", onClick, true);
@@ -1082,75 +1100,81 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       )}
 
       {profilePopup && (
-        <div
-          role="dialog"
-          aria-modal="true"
+        <section
           aria-label={`${profilePopup}'s profile`}
-          onClick={() => setProfilePopup(null)}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 140,
-            background: "rgba(0, 0, 0, 0.55)",
-            display: "grid",
-            placeItems: "center",
-            padding: "16px",
-          }}
+          className="win-app focused"
+          style={
+            profileWinPos.min
+              ? {
+                  left: Math.max(12, profileWinPos.x),
+                  top: Math.max(12, profileWinPos.y),
+                  width: 240,
+                  height: "auto",
+                  zIndex: 85,
+                }
+              : {
+                  left: Math.max(0, profileWinPos.x),
+                  top: Math.max(0, profileWinPos.y),
+                  width: 440,
+                  maxWidth: "calc(100vw - 16px)",
+                  maxHeight: "calc(100dvh - 32px)",
+                  zIndex: 85,
+                }
+          }
         >
           <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: "460px",
-              maxHeight: "90dvh",
-              display: "flex",
-              flexDirection: "column",
-              background: "#f8f8fa",
-              border: "2px solid #4a0f1c",
-              borderRadius: "6px 6px 0 0",
-              boxShadow: "0 14px 40px rgba(0, 0, 0, 0.45)",
-              overflow: "hidden",
-              fontFamily: "Tahoma, Verdana, Arial, sans-serif",
+            className="win-app-title"
+            onPointerDown={(e) => {
+              if ((e.target as HTMLElement).closest("button")) return;
+              if (e.button !== 0) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              profileDragRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: profileWinPos.x,
+                origY: profileWinPos.y,
+              };
+            }}
+            onPointerMove={(e) => {
+              const d = profileDragRef.current;
+              if (!d) return;
+              const nextX = Math.max(0, Math.min(window.innerWidth - 120, d.origX + (e.clientX - d.startX)));
+              const nextY = Math.max(0, Math.min(window.innerHeight - 48, d.origY + (e.clientY - d.startY)));
+              setProfileWinPos((p) => ({ ...p, x: Math.round(nextX), y: Math.round(nextY) }));
+            }}
+            onPointerUp={() => {
+              profileDragRef.current = null;
+            }}
+            onPointerCancel={() => {
+              profileDragRef.current = null;
             }}
           >
-            <div
-              style={{
-                background: "#000000",
-                borderBottom: "3px solid #6d1a2c",
-                color: "#ffffff",
-                fontWeight: "bold",
-                fontSize: "12px",
-                padding: "7px 10px",
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "center",
-                flexShrink: 0,
-              }}
-            >
-              <span>barron47.com — {profilePopup}</span>
+            <span>Profile — {profilePopup}</span>
+            <div className="win-app-controls">
               <button
                 type="button"
+                title={profileWinPos.min ? "Restore" : "Minimize"}
+                aria-label={profileWinPos.min ? "Restore profile" : "Minimize profile"}
+                onClick={() => setProfileWinPos((p) => ({ ...p, min: !p.min }))}
+              >
+                {profileWinPos.min ? "+" : "_"}
+              </button>
+              <button
+                type="button"
+                title="Close"
                 aria-label="Close profile"
                 onClick={() => setProfilePopup(null)}
-                style={{
-                  background: "transparent",
-                  border: 0,
-                  color: "#ffffff",
-                  fontSize: "16px",
-                  fontWeight: "bold",
-                  lineHeight: 1,
-                  cursor: "pointer",
-                  padding: "0 2px",
-                }}
               >
                 ×
               </button>
             </div>
-            <div style={{ overflowY: "auto", minHeight: 0 }}>
+          </div>
+          {!profileWinPos.min && (
+            <div className="win-app-body" style={{ overflowY: "auto" }}>
               <ProfileView username={profilePopup} embedded />
             </div>
-          </div>
-        </div>
+          )}
+        </section>
       )}
     </div>
   );
