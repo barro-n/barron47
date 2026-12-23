@@ -60,39 +60,39 @@ export function ActivityTicker() {
     };
   }, []);
 
-  if (batch.length === 0) return null;
-
   // Scale scroll duration so single notices and short batches move at a comfortable pace
   const totalChars = batch.reduce((sum, ev) => sum + ev.text.length + 6, 0);
   const durationSec = Math.max(11, Math.min(36, Math.round(totalChars * 0.22 + 9)));
 
   return (
     <div className="portal-ticker" role="status" aria-label="Recent site activity">
-      <div
-        key={batchKey}
-        className="portal-ticker-track once"
-        style={{ animationDuration: `${durationSec}s` }}
-        onAnimationEnd={() => {
-          showingRef.current = false;
-          if (pendingRef.current.length > 0) {
-            const next = pendingRef.current.splice(0, pendingRef.current.length);
-            showingRef.current = true;
-            setBatch(next);
-            setBatchKey((k) => k + 1);
-          } else {
-            setBatch([]);
-          }
-        }}
-      >
-        {batch.map((ev) => (
-          <span key={ev.id} className="portal-ticker-item">
-            <span className="portal-ticker-dot" aria-hidden="true">
-              •
+      {batch.length > 0 && (
+        <div
+          key={batchKey}
+          className="portal-ticker-track once"
+          style={{ animationDuration: `${durationSec}s` }}
+          onAnimationEnd={() => {
+            showingRef.current = false;
+            if (pendingRef.current.length > 0) {
+              const next = pendingRef.current.splice(0, pendingRef.current.length);
+              showingRef.current = true;
+              setBatch(next);
+              setBatchKey((k) => k + 1);
+            } else {
+              setBatch([]);
+            }
+          }}
+        >
+          {batch.map((ev) => (
+            <span key={ev.id} className="portal-ticker-item">
+              <span className="portal-ticker-dot" aria-hidden="true">
+                •
+              </span>
+              {ev.text}
             </span>
-            {ev.text}
-          </span>
-        ))}
-      </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
