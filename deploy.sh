@@ -9,7 +9,7 @@
 
 set -euo pipefail
 
-DEPLOY_HOST="${DEPLOY_HOST:-barron@barron47.com}"
+DEPLOY_HOST="${DEPLOY_HOST:-barron@ssh.barron47.com}"
 DEPLOY_DIR="${DEPLOY_DIR:-/barron47}"
 COMMIT_MSG="${1:-Update site}"
 
