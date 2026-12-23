@@ -11,6 +11,8 @@ import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/de
 import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 
+import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persistence";
+
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
 const NewsApp = lazy(() => import("@/app/news/NewsApp"));
@@ -356,18 +358,39 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           : initialApp && ids.includes(initialApp)
             ? initialApp
             : null;
+      let restored: WinState[] = [];
+      const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
+      if (!targetId || navigation?.type === "reload") {
+        try {
+          restored = restoreWindows(window.localStorage.getItem(WORKSPACE_STORAGE_KEY), ids, window.innerWidth, window.innerHeight) as WinState[];
+        } catch { /* Storage may be unavailable. */ }
+      }
       if (targetId) {
         const effectiveLink: DeepLinkState =
           parsed.app === targetId ? parsed : { ...parsed, app: targetId };
         setInitialLinks({ [targetId]: { ...effectiveLink, key: 1 } });
         setSelections({ [targetId]: effectiveLink });
-        setWindows([{ id: targetId, ...defaultRect(targetId, 0), minimized: false, maximized: false }]);
+        setWindows(restored.some((win) => win.id === targetId)
+          ? restored
+          : [...restored, { id: targetId, ...defaultRect(targetId, 0), minimized: false, maximized: false }]);
         setFocusId(targetId);
+      } else {
+        setWindows(restored);
+        setFocusId(restored.filter((win) => !win.minimized).at(-1)?.id ?? null);
       }
       setHydrated(true);
     });
     return () => cancelAnimationFrame(frame);
   }, [initialApp]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    const timer = window.setTimeout(() => {
+      try { window.localStorage.setItem(WORKSPACE_STORAGE_KEY, JSON.stringify(windows)); }
+      catch { /* Keep the desktop usable when storage is unavailable. */ }
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [hydrated, windows]);
 
   // Keep address bar in sync with the focused open window & its live selection
   useEffect(() => {

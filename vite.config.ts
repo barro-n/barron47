@@ -1,3 +1,4 @@
+import { getHealth, recordHttpError } from "./app/lib/health";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -386,6 +387,16 @@ function handleLocalContentRequest(
   if (!req.url) return next();
   const url = new URL(req.url, "http://localhost");
   const reqHeaders = normalizeNodeHeaders(req);
+
+  res.once("finish", () => recordHttpError(req.method || "GET", res.statusCode));
+  if (url.pathname === "/api/admin/health" && req.method === "GET") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) { sendJson(res, auth.status, { error: auth.error }); return; }
+    void getHealth(resolveStorageDirs())
+      .then((snapshot) => sendJson(res, 200, snapshot, { "Cache-Control": "no-store" }))
+      .catch(() => sendJson(res, 500, { error: "Health checks failed." }, { "Cache-Control": "no-store" }));
+    return;
+  }
 
   // 0. Admin authentication & URL extraction endpoints
   if (url.pathname === "/api/admin/session" && req.method === "GET") {

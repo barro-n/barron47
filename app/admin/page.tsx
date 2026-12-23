@@ -26,6 +26,7 @@ import {
   formatFileSize,
   shelfCatalogToContentItems,
 } from "@/app/shelf/catalog";
+import HealthDashboard from "./HealthDashboard";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getFlagUrl } from "@/app/lib/flags";
 import "./admin.css";
@@ -39,7 +40,8 @@ type AdminTab =
   | "users"
   | "docs"
   | "barrongpt"
-  | "preview";
+  | "preview"
+  | "health";
 
 type BarronGptConfig = {
   enabled: boolean;
@@ -1153,6 +1155,7 @@ export default function AdminPage() {
         </div>
 
         <nav className="admin-nav" aria-label="Admin sections">
+          <button type="button" className={tab === "health" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("health")}>Health</button>
           {["shelf", "reader"].map((app) => (
             <button key={app} type="button"
               className={isContentTab && indexFilterApp === app ? "admin-tab active" : "admin-tab"}
@@ -1305,6 +1308,7 @@ export default function AdminPage() {
 
       <div className="admin-content">
         <section className="admin-main">
+          {tab === "health" && <HealthDashboard />}
           {isContentTab && (
             <nav className="admin-subnav" aria-label="Content tools">
               <button type="button" className={tab === "index" ? "admin-subtab active" : "admin-subtab"}

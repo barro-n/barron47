@@ -970,3 +970,9 @@ Recheck vendor limits, terms and dashboard labels at the time of a change.
 - [Netdata listener configuration](https://learn.netdata.cloud/docs/netdata-agent/configuration/securing-agents/web-server-reference), [Resend with Cloudflare](https://resend.com/docs/guides/dns/cloudflare), [Namecheap forwarding](https://www.namecheap.com/support/knowledgebase/article.aspx/308/2214/how-to-set-up-free-email-forwarding/) and [Namecheap dynamic DNS](https://www.namecheap.com/support/knowledgebase/article.aspx/33/11/what-is-dynamic-dns/).
 
 **Keep this guide current.** When changing a route, port, file path, quota, credential flow or service, update its owner, dependency, test and rollback together. Record the revision, date, environment and what was actually verified.
+
+### Workspace persistence and admin health
+
+The portal saves window order, geometry, minimized and maximized states to browser-local `barron47-workspace-v1`. Home visits and reloads restore validated layouts, clamped to the viewport. Fresh direct links open the requested app. App contents and playback are not saved by this layout feature.
+
+Admin's Health tab polls `/api/admin/health` once per minute while visible. The endpoint requires an admin role and returns no-store responses with storage file usage and filesystem capacity, latest known chat archive, Ollama availability, process uptime and the latest 30 middleware-observed HTTP 5xx events since restart. Directory scans are bounded to 10,000 entries and skip symbolic links; incomplete scans are labeled. Chat archives are not full-site backups. Host logs, framework exceptions, Caddy, Cloudflare and external uptime are not monitored by this tab.
