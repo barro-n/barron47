@@ -24,7 +24,6 @@ export const apps = {
     name: "barronGPT",
     group: "Chat",
     path: "/barrongpt",
-    devOnly: true,
   },
 } satisfies Record<string, AppMeta>;
 export type AppId = keyof typeof apps;

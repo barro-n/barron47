@@ -15,33 +15,49 @@ type Msg = {
 type Conversation = {
   id: string;
   title: string;
+  updatedAt: number;
   messages: Msg[];
 };
 
-const STORAGE_KEY = "barron47-barrongpt-chats-v1";
+const STORAGE_PREFIX = "barron47-barrongpt-chats-v2";
+const CHAT_TTL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+function getStorageKey(userId: string | null): string {
+  return userId ? `${STORAGE_PREFIX}:user:${userId}` : `${STORAGE_PREFIX}:guest`;
+}
+
+function pruneExpired(conversations: Conversation[]): Conversation[] {
+  const cutoff = Date.now() - CHAT_TTL_MS;
+  return conversations.filter((c) => {
+    const ts = typeof c.updatedAt === "number" && Number.isFinite(c.updatedAt) ? c.updatedAt : 0;
+    return ts >= cutoff;
+  });
+}
 
 function createId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function loadSavedConversations(): Conversation[] {
+function loadSavedConversations(storageKey: string): Conversation[] {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(storageKey);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Conversation[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    return pruneExpired(parsed as Conversation[]);
   } catch {
     return [];
   }
 }
 
-function persistConversations(conversations: Conversation[]): void {
+function persistConversations(storageKey: string, conversations: Conversation[]): void {
   try {
-    if (conversations.length === 0) {
-      window.localStorage.removeItem(STORAGE_KEY);
+    const fresh = pruneExpired(conversations);
+    if (fresh.length === 0) {
+      window.localStorage.removeItem(storageKey);
       return;
     }
-    const cleaned = conversations.slice(0, 20).map((c) => ({
+    const cleaned = fresh.slice(0, 20).map((c) => ({
       ...c,
       messages: c.messages.map((m) => ({
         id: m.id,
@@ -49,7 +65,7 @@ function persistConversations(conversations: Conversation[]): void {
         content: m.content,
       })),
     }));
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+    window.localStorage.setItem(storageKey, JSON.stringify(cleaned));
   } catch {
     // Ignore storage errors
   }
@@ -63,20 +79,45 @@ export default function BarronGptApp() {
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [storageKey, setStorageKey] = useState<string>(getStorageKey(null));
   const [available, setAvailable] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      const saved = loadSavedConversations();
-      if (saved.length > 0) {
-        setConversations(saved);
-        setActiveId(saved[0].id);
-      }
-      setHydrated(true);
-    });
-    return () => window.cancelAnimationFrame(frame);
+    let active = true;
+    void fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        if (!active) return;
+        const data = raw as { authenticated?: boolean; user?: { id?: string } } | null;
+        const userId = data?.authenticated && data.user?.id ? data.user.id : null;
+        const key = getStorageKey(userId);
+        setStorageKey(key);
+        const saved = loadSavedConversations(key);
+        if (saved.length > 0) {
+          setConversations(saved);
+          setActiveId(saved[0].id);
+        } else {
+          setConversations([]);
+          setActiveId(null);
+        }
+        setHydrated(true);
+      })
+      .catch(() => {
+        if (!active) return;
+        const key = getStorageKey(null);
+        setStorageKey(key);
+        const saved = loadSavedConversations(key);
+        if (saved.length > 0) {
+          setConversations(saved);
+          setActiveId(saved[0].id);
+        }
+        setHydrated(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {
@@ -98,8 +139,8 @@ export default function BarronGptApp() {
 
   useEffect(() => {
     if (!hydrated) return;
-    persistConversations(conversations);
-  }, [hydrated, conversations]);
+    persistConversations(storageKey, conversations);
+  }, [hydrated, storageKey, conversations]);
 
   useEffect(() => {
     return () => {
@@ -163,6 +204,7 @@ export default function BarronGptApp() {
           c.id === convId
             ? {
                 ...c,
+                updatedAt: Date.now(),
                 messages: [
                   ...c.messages,
                   userMsg,
@@ -176,6 +218,7 @@ export default function BarronGptApp() {
         {
           id: convId,
           title: prompt.slice(0, 36),
+          updatedAt: Date.now(),
           messages: [
             userMsg,
             { id: assistantMsgId, role: "assistant", content: "", streaming: true },
@@ -342,7 +385,6 @@ export default function BarronGptApp() {
             <span className="bgpt-model-badge">
               <img src="/docslogos/b-mark-white.png" alt="" />
               <span>barronGPT</span>
-              <span className="bgpt-dev-pill">DEV</span>
             </span>
           </div>
           <button

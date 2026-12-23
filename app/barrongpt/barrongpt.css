@@ -75,9 +75,11 @@
 .bgpt-history {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   overflow-y: auto;
-  display: grid;
-  align-content: start;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
   gap: 2px;
 }
 
@@ -93,8 +95,11 @@
 .bgpt-history-row {
   display: flex;
   align-items: center;
+  width: 100%;
+  min-width: 0;
   border-radius: 8px;
   gap: 2px;
+  flex-shrink: 0;
 }
 
 .bgpt-history-row:hover {
@@ -106,14 +111,14 @@
 }
 
 .bgpt-history-item {
-  flex: 1;
+  flex: 1 1 auto;
   min-width: 0;
   text-align: left;
   border: 0;
   background: transparent;
   color: #d4d4d4;
   font-size: 12px;
-  padding: 7px 6px 7px 9px;
+  padding: 7px 4px 7px 9px;
   border-radius: 8px;
   cursor: pointer;
   overflow: hidden;
@@ -130,27 +135,28 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 24px;
-  height: 24px;
-  margin-right: 4px;
+  width: 26px;
+  height: 26px;
+  margin-right: 3px;
   border: 0;
   border-radius: 6px;
   background: transparent;
-  color: #8e8e8e;
+  color: #a3a3a3;
   cursor: pointer;
   opacity: 0;
-  flex-shrink: 0;
+  flex: 0 0 26px;
   transition: opacity 120ms ease, color 120ms ease, background 120ms ease;
 }
 
 .bgpt-history-row:hover .bgpt-history-del,
+.bgpt-history-row.active .bgpt-history-del,
 .bgpt-history-del:focus-visible {
   opacity: 1;
 }
 
 .bgpt-history-del:hover {
   color: #ef4444;
-  background: rgba(239, 68, 68, 0.12);
+  background: rgba(239, 68, 68, 0.14);
 }
 
 .bgpt-sidebar-foot {
