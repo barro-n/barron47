@@ -579,26 +579,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       <SiteChat />
 
       <footer className="portal-footer">
-        <div>
-          <Link href="/u/barron" style={{ textDecoration: "none", fontWeight: "bold" }}>
-            made by barron
-          </Link>
-        </div>
-        <div>
-          <Link href="/">Home</Link> |{" "}
-          {ids.map((id, i) => (
-            <span key={id}>
-              {i > 0 && " | "}
-              <button
-                type="button"
-                className="portal-footer-btn"
-                onClick={() => openApp(id)}
-              >
-                {id === "reader" ? "Intercept" : apps[id].name}
-              </button>
-            </span>
-          ))}
-          {" "}|{" "}
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
+          <b>barron47.com</b>
           <button
             type="button"
             className="portal-footer-btn"
@@ -610,11 +592,11 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           >
             Feature Request
           </button>
-          {sessionUser?.role === "admin" && (
-            <>
-              {" "}| <Link href="/admin">Admin</Link>
-            </>
-          )}
+        </div>
+        <div>
+          <Link href="/u/barron" style={{ textDecoration: "none", fontWeight: "bold" }}>
+            made by barron
+          </Link>
         </div>
       </footer>
 

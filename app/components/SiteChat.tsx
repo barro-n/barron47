@@ -78,6 +78,7 @@ export function SiteChat() {
 
   const logRef = useRef<HTMLDivElement>(null);
   const dmLogRef = useRef<HTMLDivElement>(null);
+  const activePeerIdRef = useRef<string | null>(null);
   const resizeRef = useRef<{
     startX: number;
     startY: number;
@@ -132,7 +133,8 @@ export function SiteChat() {
           messages?: DirectMessage[];
           totalUnread?: number;
         };
-        if (data.peer) setActivePeer(data.peer);
+        // Ignore stale responses if the user pressed Back or switched threads
+        if (activePeerIdRef.current !== peerId) return;
         if (Array.isArray(data.messages)) setThread(data.messages);
         if (typeof data.totalUnread === "number") broadcastUnread(data.totalUnread);
       } catch {
@@ -175,6 +177,12 @@ export function SiteChat() {
     };
   }, [minimized, tab, loadMessages]);
 
+  const activePeerId = activePeer?.id ?? null;
+
+  useEffect(() => {
+    activePeerIdRef.current = activePeerId;
+  }, [activePeerId]);
+
   // Poll DM conversations / unread count when signed in (even while minimized)
   useEffect(() => {
     if (!currentUser) {
@@ -183,14 +191,14 @@ export function SiteChat() {
     }
     const init = window.setTimeout(() => {
       void loadConversations();
-      if (!minimized && tab === "messages" && activePeer) {
-        void loadThread(activePeer.id);
+      if (!minimized && tab === "messages" && activePeerId) {
+        void loadThread(activePeerId);
       }
     }, 0);
     const id = window.setInterval(() => {
       if (document.hidden) return;
-      if (!minimized && tab === "messages" && activePeer) {
-        void loadThread(activePeer.id);
+      if (!minimized && tab === "messages" && activePeerId) {
+        void loadThread(activePeerId);
       } else {
         void loadConversations();
       }
@@ -199,7 +207,7 @@ export function SiteChat() {
       window.clearTimeout(init);
       window.clearInterval(id);
     };
-  }, [currentUser, minimized, tab, activePeer, loadConversations, loadThread, broadcastUnread]);
+  }, [currentUser, minimized, tab, activePeerId, loadConversations, loadThread]);
 
   // Allow clicking the top-left header notification badge to jump right into Messages
   useEffect(() => {
@@ -337,6 +345,7 @@ export function SiteChat() {
   }
 
   function openPeer(peer: PublicUser) {
+    activePeerIdRef.current = peer.id;
     setActivePeer(peer);
     setThread([]);
     setDmError(null);
@@ -348,7 +357,7 @@ export function SiteChat() {
   return (
     <section
       className={`win-chat${minimized ? " minimized" : ""}`}
-      aria-label="Site chat"
+      aria-label="barron47 chat"
       style={minimized ? undefined : { width: size.w, height: size.h }}
     >
       {!minimized && (
@@ -364,7 +373,7 @@ export function SiteChat() {
 
       <div className="win-chat-title">
         <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
-          <span>■ Site Chat</span>
+          <span>■ barron47 chat</span>
           {totalUnread > 0 && (
             <button
               type="button"
@@ -382,7 +391,7 @@ export function SiteChat() {
         <div className="win-chat-controls">
           <button
             type="button"
-            aria-label={minimized ? "Restore site chat" : "Minimize site chat"}
+            aria-label={minimized ? "Restore barron47 chat" : "Minimize barron47 chat"}
             onClick={() => setMinimized((m) => !m)}
           >
             {minimized ? "+" : "_"}
@@ -516,7 +525,10 @@ export function SiteChat() {
                   type="button"
                   className="win-dm-back"
                   onClick={() => {
+                    activePeerIdRef.current = null;
                     setActivePeer(null);
+                    setThread([]);
+                    setDmError(null);
                     void loadConversations();
                   }}
                 >
