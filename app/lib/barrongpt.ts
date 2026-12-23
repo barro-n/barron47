@@ -237,63 +237,78 @@ export function generateBarronReply(rawPrompt: string): string {
   return `${opener}${body}${closer}`;
 }
 
+export async function checkBarronGptAvailable(): Promise<boolean> {
+  const cfg = loadBarronGptConfig();
+  if (!cfg.enabled) return false;
+  try {
+    const res = await fetch(`${cfg.ollamaUrl}/api/tags`, {
+      method: "GET",
+      signal: AbortSignal.timeout(3_000),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export async function generateBarronReplyAsync(
   rawPrompt: string,
   history: Array<{ role: "user" | "assistant"; content: string }> = [],
-): Promise<{ reply: string; engine: "ollama" | "markov"; model: string }> {
+): Promise<
+  | { ok: true; reply: string; engine: "ollama"; model: string }
+  | { ok: false; status: number; error: string }
+> {
   const cfg = loadBarronGptConfig();
   const prompt = rawPrompt.trim().slice(0, 600);
 
-  if (cfg.enabled) {
-    const safeHistory = history
-      .filter(
-        (m) =>
-          (m.role === "user" || m.role === "assistant") &&
-          typeof m.content === "string" &&
-          m.content.trim().length > 0,
-      )
-      .slice(-6)
-      .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 400) }));
-
-    const messages = [
-      ...(cfg.systemPrompt ? [{ role: "system", content: cfg.systemPrompt }] : []),
-      ...safeHistory,
-      { role: "user", content: prompt },
-    ];
-
-    try {
-      const res = await fetch(`${cfg.ollamaUrl}/api/chat`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model: cfg.model,
-          stream: false,
-          messages,
-          options: {
-            temperature: cfg.temperature,
-            top_p: cfg.topP,
-            num_predict: cfg.maxTokens,
-          },
-        }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      if (res.ok) {
-        const data = (await res.json().catch(() => null)) as {
-          message?: { content?: string };
-        } | null;
-        const text = data?.message?.content?.trim();
-        if (text) {
-          return { reply: text, engine: "ollama", model: cfg.model };
-        }
-      }
-    } catch {
-      // Fall back to local Markov chain if Ollama is down or unreachable
-    }
+  if (!cfg.enabled) {
+    return { ok: false, status: 503, error: "barronGPT is temporarily unavailable." };
   }
 
-  return {
-    reply: generateBarronReply(prompt),
-    engine: "markov",
-    model: "markov-fallback",
-  };
+  const safeHistory = history
+    .filter(
+      (m) =>
+        (m.role === "user" || m.role === "assistant") &&
+        typeof m.content === "string" &&
+        m.content.trim().length > 0,
+    )
+    .slice(-6)
+    .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 400) }));
+
+  const messages = [
+    ...(cfg.systemPrompt ? [{ role: "system", content: cfg.systemPrompt }] : []),
+    ...safeHistory,
+    { role: "user", content: prompt },
+  ];
+
+  try {
+    const res = await fetch(`${cfg.ollamaUrl}/api/chat`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: cfg.model,
+        stream: false,
+        messages,
+        options: {
+          temperature: cfg.temperature,
+          top_p: cfg.topP,
+          num_predict: cfg.maxTokens,
+        },
+      }),
+      signal: AbortSignal.timeout(20_000),
+    });
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        message?: { content?: string };
+      } | null;
+      const text = data?.message?.content?.trim();
+      if (text) {
+        return { ok: true, reply: text, engine: "ollama", model: cfg.model };
+      }
+    }
+  } catch {
+    // Ollama is unreachable
+  }
+
+  return { ok: false, status: 503, error: "barronGPT is temporarily unavailable." };
 }

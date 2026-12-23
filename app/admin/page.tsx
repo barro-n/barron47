@@ -2839,7 +2839,7 @@ export default function AdminPage() {
             <div className="admin-panel" style={{ display: "grid", gap: "14px", maxWidth: "760px" }}>
               <div className="admin-panel-head">
                 <h2>barronGPT Configuration</h2>
-                <span>{bgptConfig.enabled ? `Ollama · ${bgptConfig.model}` : "Markov only"}</span>
+                <span>{bgptConfig.enabled ? `Ollama · ${bgptConfig.model}` : "Disabled"}</span>
               </div>
 
               <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: "bold", cursor: "pointer" }}>
@@ -2849,7 +2849,7 @@ export default function AdminPage() {
                   checked={bgptConfig.enabled}
                   onChange={(e) => setBgptConfig((c) => ({ ...c, enabled: e.target.checked }))}
                 />
-                Use local Ollama LLM (automatically falls back to Markov chain if unreachable)
+                Enable barronGPT (Ollama LLM)
               </label>
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>

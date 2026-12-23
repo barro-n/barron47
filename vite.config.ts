@@ -28,6 +28,7 @@ import { censorProfanity } from "./app/lib/profanity";
 import { writeNonOverlappingChatBackup } from "./app/lib/chat-backup";
 import { listActivity, recordActivity } from "./app/lib/activity-store";
 import {
+  checkBarronGptAvailable,
   generateBarronReplyAsync,
   loadBarronGptConfig,
   saveBarronGptConfig,
@@ -1451,7 +1452,14 @@ function handleLocalContentRequest(
     }
   }
 
-  // 5k. barronGPT reply endpoint (calls local Ollama when enabled, falls back to Markov chain)
+  // 5k. barronGPT status + reply endpoint (Ollama only; returns 503 when disabled/offline)
+  if (url.pathname === "/api/barrongpt" && req.method === "GET") {
+    void checkBarronGptAvailable()
+      .then((available) => sendJson(res, 200, { available }, { "Cache-Control": "no-store" }))
+      .catch(() => sendJson(res, 200, { available: false }, { "Cache-Control": "no-store" }));
+    return;
+  }
+
   if (url.pathname === "/api/barrongpt" && req.method === "POST") {
     if (!isSameOriginRequest(reqHeaders)) {
       req.resume();
@@ -1470,7 +1478,16 @@ function handleLocalContentRequest(
           ? (body.history as Array<{ role: "user" | "assistant"; content: string }>)
           : [];
         const result = await generateBarronReplyAsync(prompt, history);
-        sendJson(res, 200, result, { "Cache-Control": "no-store" });
+        if (!result.ok) {
+          sendJson(res, result.status, { error: result.error }, { "Cache-Control": "no-store" });
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          { reply: result.reply, engine: result.engine, model: result.model },
+          { "Cache-Control": "no-store" },
+        );
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
     return;

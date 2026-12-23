@@ -20,13 +20,6 @@ type Conversation = {
 
 const STORAGE_KEY = "barron47-barrongpt-chats-v1";
 
-const STARTERS = [
-  "Should I deploy this right now?",
-  "Give me honest advice on my Tetris score",
-  "How is the server holding up?",
-  "Explain barron47.com in one chaotic sentence",
-];
-
 function createId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
@@ -42,6 +35,26 @@ function loadSavedConversations(): Conversation[] {
   }
 }
 
+function persistConversations(conversations: Conversation[]): void {
+  try {
+    if (conversations.length === 0) {
+      window.localStorage.removeItem(STORAGE_KEY);
+      return;
+    }
+    const cleaned = conversations.slice(0, 20).map((c) => ({
+      ...c,
+      messages: c.messages.map((m) => ({
+        id: m.id,
+        role: m.role,
+        content: m.content,
+      })),
+    }));
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export default function BarronGptApp() {
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [conversations, setConversations] = useState<Conversation[]>([]);
@@ -49,6 +62,8 @@ export default function BarronGptApp() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+  const [available, setAvailable] = useState<boolean | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const streamTimerRef = useRef<number | null>(null);
 
@@ -59,26 +74,32 @@ export default function BarronGptApp() {
         setConversations(saved);
         setActiveId(saved[0].id);
       }
+      setHydrated(true);
     });
     return () => window.cancelAnimationFrame(frame);
   }, []);
 
   useEffect(() => {
-    if (conversations.length === 0) return;
-    try {
-      const cleaned = conversations.slice(0, 20).map((c) => ({
-        ...c,
-        messages: c.messages.map((m) => ({
-          id: m.id,
-          role: m.role,
-          content: m.content,
-        })),
-      }));
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(cleaned));
-    } catch {
-      // Ignore storage errors
-    }
-  }, [conversations]);
+    let active = true;
+    void fetch("/api/barrongpt", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        if (!active) return;
+        const data = raw as { available?: boolean } | null;
+        setAvailable(Boolean(data?.available));
+      })
+      .catch(() => {
+        if (active) setAvailable(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    persistConversations(conversations);
+  }, [hydrated, conversations]);
 
   useEffect(() => {
     return () => {
@@ -105,9 +126,24 @@ export default function BarronGptApp() {
     setInput("");
   }
 
+  function deleteChat(id: string) {
+    setConversations((prev) => {
+      const next = prev.filter((c) => c.id !== id);
+      if (activeId === id) {
+        if (streamTimerRef.current !== null) {
+          window.clearInterval(streamTimerRef.current);
+          streamTimerRef.current = null;
+        }
+        setBusy(false);
+        setActiveId(next[0]?.id ?? null);
+      }
+      return next;
+    });
+  }
+
   async function sendPrompt(rawText: string) {
     const prompt = rawText.trim();
-    if (!prompt || busy) return;
+    if (!prompt || busy || available === false) return;
 
     setInput("");
     setBusy(true);
@@ -115,6 +151,10 @@ export default function BarronGptApp() {
     const userMsg: Msg = { id: createId(), role: "user", content: prompt };
     const assistantMsgId = createId();
     const convId = activeId ?? createId();
+    const history = messages.slice(-6).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
 
     setConversations((prev) => {
       const existing = prev.find((c) => c.id === convId);
@@ -146,27 +186,25 @@ export default function BarronGptApp() {
     });
     setActiveId(convId);
 
-    const history = messages.slice(-6).map((m) => ({
-      role: m.role,
-      content: m.content,
-    }));
-
-    let reply = "honestly just ship it and see what happens.";
+    let reply = "barronGPT is temporarily unavailable.";
     try {
       const res = await fetch("/api/barrongpt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt, history }),
       });
-      const data = (await res.json().catch(() => ({}))) as { reply?: string };
-      if (res.ok && typeof data.reply === "string" && data.reply.trim()) {
+      const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+      if (!res.ok) {
+        setAvailable(false);
+        reply = data.error || "barronGPT is temporarily unavailable.";
+      } else if (typeof data.reply === "string" && data.reply.trim()) {
         reply = data.reply.trim();
       }
     } catch {
-      reply = "network died for a second which is actually very on brand.";
+      setAvailable(false);
+      reply = "barronGPT is temporarily unavailable.";
     }
 
-    // Stream word-by-word like ChatGPT
     const words = reply.split(/\s+/);
     let idx = 0;
     if (streamTimerRef.current !== null) window.clearInterval(streamTimerRef.current);
@@ -208,12 +246,14 @@ export default function BarronGptApp() {
     }
   }
 
+  const isUnavailable = available === false;
+
   return (
     <div className={`bgpt-app${sidebarOpen ? "" : " sidebar-closed"}`}>
       {sidebarOpen && (
         <aside className="bgpt-sidebar" aria-label="barronGPT chats">
           <div className="bgpt-sidebar-top">
-            <button type="button" className="bgpt-new-btn" onClick={startNewChat}>
+            <button type="button" className="bgpt-new-btn" onClick={startNewChat} disabled={isUnavailable}>
               <span>+</span>
               <span>New chat</span>
             </button>
@@ -233,14 +273,46 @@ export default function BarronGptApp() {
               <>
                 <div className="bgpt-history-label">Recent</div>
                 {conversations.map((c) => (
-                  <button
+                  <div
                     key={c.id}
-                    type="button"
-                    className={`bgpt-history-item${c.id === activeId ? " active" : ""}`}
-                    onClick={() => setActiveId(c.id)}
+                    className={`bgpt-history-row${c.id === activeId ? " active" : ""}`}
                   >
-                    {c.title}
-                  </button>
+                    <button
+                      type="button"
+                      className="bgpt-history-item"
+                      onClick={() => setActiveId(c.id)}
+                    >
+                      {c.title}
+                    </button>
+                    <button
+                      type="button"
+                      className="bgpt-history-del"
+                      title="Delete chat"
+                      aria-label={`Delete ${c.title}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        deleteChat(c.id);
+                      }}
+                    >
+                      <svg
+                        width="13"
+                        height="13"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <polyline points="3 6 5 6 21 6" />
+                        <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                        <path d="M10 11v6" />
+                        <path d="M14 11v6" />
+                        <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
+                      </svg>
+                    </button>
+                  </div>
                 ))}
               </>
             )}
@@ -273,28 +345,28 @@ export default function BarronGptApp() {
               <span className="bgpt-dev-pill">DEV</span>
             </span>
           </div>
-          <button type="button" className="bgpt-icon-btn" onClick={startNewChat} title="New chat" aria-label="New chat">
+          <button
+            type="button"
+            className="bgpt-icon-btn"
+            onClick={startNewChat}
+            disabled={isUnavailable}
+            title="New chat"
+            aria-label="New chat"
+          >
             ✎
           </button>
         </header>
 
         <div className="bgpt-scroll" ref={scrollRef}>
-          {messages.length === 0 ? (
+          {isUnavailable ? (
             <div className="bgpt-empty">
               <img src="/docslogos/b-mark-white.png" alt="barronGPT" className="bgpt-empty-mark" />
-              <h1>What can I break for you?</h1>
-              <div className="bgpt-starters">
-                {STARTERS.map((s) => (
-                  <button
-                    key={s}
-                    type="button"
-                    className="bgpt-starter"
-                    onClick={() => void sendPrompt(s)}
-                  >
-                    {s}
-                  </button>
-                ))}
-              </div>
+              <h1>barronGPT is temporarily unavailable</h1>
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="bgpt-empty">
+              <img src="/docslogos/b-mark-white.png" alt="barronGPT" className="bgpt-empty-mark" />
+              <h1>What is your issue</h1>
             </div>
           ) : (
             <div className="bgpt-thread">
@@ -338,23 +410,24 @@ export default function BarronGptApp() {
           <form className="bgpt-composer" onSubmit={handleSubmit}>
             <textarea
               rows={1}
-              placeholder="Message barronGPT"
+              placeholder={isUnavailable ? "barronGPT is temporarily unavailable" : "Message barronGPT"}
               value={input}
               maxLength={600}
+              disabled={isUnavailable}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
             />
             <button
               type="submit"
               className="bgpt-send-btn"
-              disabled={busy || !input.trim()}
+              disabled={busy || isUnavailable || !input.trim()}
               aria-label="Send message"
             >
               ↑
             </button>
           </form>
           <p className="bgpt-disclaimer">
-            barronGPT runs locally on this server (Ollama smollm2:360m / Markov fallback).
+            barronGPT runs locally on this server.
           </p>
         </div>
       </div>
