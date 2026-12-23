@@ -1384,16 +1384,33 @@ function handleLocalContentRequest(
         const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
         const id = typeof body.id === "string" ? body.id.trim().slice(0, 80) : "";
         const title = typeof body.title === "string" ? body.title.trim().slice(0, 72) : "";
+        const kind = body.kind === "shelf" || body.kind === "doc" ? body.kind : "article";
         if (!id || !title) {
-          sendJson(res, 400, { error: "Missing article info." });
+          sendJson(res, 400, { error: "Missing item info." });
           return;
         }
-        recordActivity({
-          type: "article",
-          text: `${readerName} read "${title}"`,
-          dedupeKey: `article:${readerName.toLowerCase()}:${id}`,
-          cooldownMs: 10 * 60 * 1000,
-        });
+        if (kind === "shelf") {
+          recordActivity({
+            type: "shelf",
+            text: `${readerName} watched "${title}" on Shelf`,
+            dedupeKey: `shelf:${readerName.toLowerCase()}:${id}`,
+            cooldownMs: 15 * 60 * 1000,
+          });
+        } else if (kind === "doc") {
+          recordActivity({
+            type: "doc_read",
+            text: `${readerName} read doc "${title}"`,
+            dedupeKey: `docread:${readerName.toLowerCase()}:${id}`,
+            cooldownMs: 10 * 60 * 1000,
+          });
+        } else {
+          recordActivity({
+            type: "article",
+            text: `${readerName} read "${title}"`,
+            dedupeKey: `article:${readerName.toLowerCase()}:${id}`,
+            cooldownMs: 10 * 60 * 1000,
+          });
+        }
         sendJson(res, 200, { ok: true });
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));

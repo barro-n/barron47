@@ -435,6 +435,12 @@ export function handleUpdateProfile(
 
   users[idx] = { ...users[idx], ...updates };
   saveUsers(users);
+  recordActivity({
+    type: "profile",
+    text: `${users[idx].username} updated their profile`,
+    dedupeKey: `profile:${users[idx].id}`,
+    cooldownMs: 5 * 60 * 1000,
+  });
 
   return {
     status: 200,

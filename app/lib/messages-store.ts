@@ -29,6 +29,7 @@ export type ConversationSummary = {
 };
 
 const MAX_MESSAGES = 5000;
+const MAX_MESSAGE_AGE_MS = 3 * 24 * 60 * 60 * 1000; // 3 days
 
 function getMessagesFilePath(): string {
   const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
@@ -47,18 +48,38 @@ function toPublicUser(u: UserRecord): PublicChatUser {
 
 function loadMessages(): DirectMessage[] {
   const file = getMessagesFilePath();
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? (parsed as DirectMessage[]) : [];
+    parsed = JSON.parse(readFileSync(file, "utf8"));
   } catch {
     return [];
   }
+  if (!Array.isArray(parsed)) return [];
+  const all = parsed as DirectMessage[];
+  const cutoff = Date.now() - MAX_MESSAGE_AGE_MS;
+  const fresh = all.filter((m) => {
+    const ts = m?.createdAt ? Date.parse(m.createdAt) : NaN;
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
+  if (fresh.length !== all.length) {
+    try {
+      saveMessages(fresh);
+    } catch {
+      // ignore prune write failures on read
+    }
+  }
+  return fresh;
 }
 
 function saveMessages(messages: DirectMessage[]): void {
   const file = getMessagesFilePath();
+  const cutoff = Date.now() - MAX_MESSAGE_AGE_MS;
+  const fresh = messages.filter((m) => {
+    const ts = m?.createdAt ? Date.parse(m.createdAt) : NaN;
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
   mkdirSync(path.dirname(file), { recursive: true });
-  writeFileSync(file, JSON.stringify(messages.slice(-MAX_MESSAGES), null, 2) + "\n", "utf8");
+  writeFileSync(file, JSON.stringify(fresh.slice(-MAX_MESSAGES), null, 2) + "\n", "utf8");
 }
 
 export function searchPublicUsers(query: string, excludeUserId: string): PublicChatUser[] {

@@ -202,7 +202,7 @@ export function SiteChat() {
       } else {
         void loadConversations();
       }
-    }, 5000);
+    }, 3000);
     return () => {
       window.clearTimeout(init);
       window.clearInterval(id);
@@ -337,6 +337,7 @@ export function SiteChat() {
       } else {
         await loadThread(activePeer.id);
       }
+      void loadConversations();
     } catch {
       setDmError("Network error.");
     } finally {
@@ -518,8 +519,20 @@ export function SiteChat() {
                 to message users.
               </div>
             </div>
-          ) : activePeer ? (
+          ) : (
             <>
+              <div
+                style={{
+                  fontSize: "9px",
+                  color: "#666666",
+                  textAlign: "center",
+                  lineHeight: 1.2,
+                }}
+              >
+                Messages are deleted after 3 days.
+              </div>
+              {activePeer ? (
+                <>
               <div className="win-dm-head">
                 <button
                   type="button"
@@ -705,6 +718,8 @@ export function SiteChat() {
                   })
                 )}
               </div>
+                </>
+              )}
             </>
           )}
         </div>

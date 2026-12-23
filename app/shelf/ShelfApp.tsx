@@ -258,6 +258,11 @@ export default function ShelfApp({
       setSelectedMovie(null);
       lastSavedSecRef.current = 0;
       setPlayingMovie(movie);
+      void fetch("/api/activity/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ kind: "shelf", id: movie.id, title: movie.title }),
+      }).catch(() => {});
     },
     [isOnServer],
   );

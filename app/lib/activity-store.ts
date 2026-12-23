@@ -8,6 +8,9 @@ export type ActivityType =
   | "canvas"
   | "chat"
   | "article"
+  | "shelf"
+  | "doc_read"
+  | "profile"
   | "feature_request"
   | "doc";
 

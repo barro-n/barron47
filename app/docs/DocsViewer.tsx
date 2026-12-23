@@ -137,6 +137,15 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
     };
   }, [initialDoc]);
 
+  useEffect(() => {
+    if (!doc) return;
+    void fetch("/api/activity/read", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: "doc", id: doc.slug, title: doc.title }),
+    }).catch(() => {});
+  }, [doc]);
+
   const { blocks, toc } = useMemo(() => (doc ? parseMarkdown(doc.body) : { blocks: [], toc: [] }), [doc]);
   const updatedLabel = useMemo(() => {
     if (!doc) return "";
