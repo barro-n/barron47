@@ -251,9 +251,6 @@ export default function ReaderApp({
             >
               {loading ? "Syncing…" : "Refresh"}
             </button>
-            <a href="/admin" target="_blank" rel="noopener noreferrer" className="tci-util-btn solid">
-              + Import
-            </a>
           </div>
         </div>
 
@@ -565,21 +562,7 @@ export default function ReaderApp({
                     ? "Documents"
                     : "More Articles"}
               </div>
-              {sideColumnStories.length === 0 ? (
-                <p className="tci-side-empty">
-                  Import additional{" "}
-                  {filter === "pdf"
-                    ? "white papers"
-                    : filter === "document"
-                      ? "documents"
-                      : "web articles"}{" "}
-                  from{" "}
-                  <a href="/admin" target="_blank" rel="noopener noreferrer">
-                    /admin
-                  </a>{" "}
-                  to fill out this section.
-                </p>
-              ) : (
+              {sideColumnStories.length === 0 ? null : (
                 sideColumnStories.map((story) => (
                   <article
                     key={story.id}

@@ -4,6 +4,11 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { getFlagUrl } from "@/app/lib/flags";
+import {
+  clearPendingTypesiteScore,
+  loadPendingTypesiteScore,
+  savePendingTypesiteScore,
+} from "./pending-score";
 import { generateWords } from "./words";
 import "./typesite.css";
 
@@ -53,6 +58,8 @@ type TestResult = {
 export default function TypesiteApp() {
   const [view, setView] = useState<"test" | "leaderboard">("test");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const currentUserRef = useRef<AuthUser | null>(null);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [authChecked, setAuthChecked] = useState(false);
   const [bootProgress, setBootProgress] = useState(20);
 
@@ -109,11 +116,51 @@ export default function TypesiteApp() {
         .then((raw) => {
           if (!active) return;
           const data = raw as { authenticated?: boolean; user?: AuthUser } | null;
-          setCurrentUser(data?.authenticated && data.user?.username ? data.user : null);
+          const user = data?.authenticated && data.user?.username ? data.user : null;
+          currentUserRef.current = user;
+          setCurrentUser(user);
           setBootProgress((p) => Math.max(p, 85));
+
+          // Auto-submit a saved guest run right after account creation / sign-in
+          if (user) {
+            const pending = loadPendingTypesiteScore();
+            if (pending) {
+              void fetch("/api/typesite/leaderboard", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                  wpm: pending.wpm,
+                  rawWpm: pending.rawWpm,
+                  accuracy: pending.accuracy,
+                  elapsedSec: pending.elapsedSec,
+                }),
+              })
+                .then(async (res) => {
+                  if (!res.ok) return;
+                  const saved = (await res.json().catch(() => ({}))) as {
+                    entries?: LeaderboardEntry[];
+                    rank?: number | null;
+                    qualified?: boolean;
+                  };
+                  clearPendingTypesiteScore();
+                  if (Array.isArray(saved.entries)) setLeaderboard(saved.entries);
+                  if (saved.qualified && saved.rank) {
+                    setPendingNotice(
+                      `Saved your ${pending.wpm} wpm run — Rank #${saved.rank}.`,
+                    );
+                  } else if (saved.qualified) {
+                    setPendingNotice(`Saved your ${pending.wpm} wpm run.`);
+                  }
+                })
+                .catch(() => {});
+            }
+          }
         })
         .catch(() => {
-          if (active) setCurrentUser(null);
+          if (active) {
+            currentUserRef.current = null;
+            setCurrentUser(null);
+          }
         });
 
       void Promise.all([lbTask, sessionTask]).finally(() => {
@@ -154,13 +201,13 @@ export default function TypesiteApp() {
   }, []);
 
   useEffect(() => {
-    if (view === "test" && currentUser && !finished) {
+    if (view === "test" && !finished) {
       const frame = window.requestAnimationFrame(() => {
         updateCaret(wordIdx, (typedWords[wordIdx] || "").length);
       });
       return () => window.cancelAnimationFrame(frame);
     }
-  }, [view, currentUser, finished, wordIdx, typedWords, words, updateCaret]);
+  }, [view, finished, wordIdx, typedWords, words, updateCaret]);
 
   const drawChart = useCallback((samples: WpmSample[], finalWpm: number) => {
     const canvas = chartRef.current;
@@ -364,6 +411,15 @@ export default function TypesiteApp() {
     };
     setResult(nextResult);
 
+    // Save locally for guests until they sign in / create an account
+    if (!currentUserRef.current) {
+      if (accuracy >= 75) {
+        savePendingTypesiteScore({ wpm, rawWpm, accuracy, elapsedSec });
+      }
+      setResult(nextResult);
+      return;
+    }
+
     try {
       const res = await fetch("/api/typesite/leaderboard", {
         method: "POST",
@@ -551,6 +607,24 @@ export default function TypesiteApp() {
         </div>
       </header>
 
+      {pendingNotice && (
+        <div
+          className="ts-result-banner pb"
+          role="status"
+          style={{ margin: "10px 16px 0", display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}
+        >
+          <span>{pendingNotice}</span>
+          <button
+            type="button"
+            onClick={() => setPendingNotice(null)}
+            style={{ background: "transparent", border: 0, color: "inherit", cursor: "pointer", fontWeight: "bold" }}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       <main className="ts-main">
         {view === "leaderboard" ? (
           <div className="ts-lb-wrap">
@@ -602,24 +676,6 @@ export default function TypesiteApp() {
               </div>
             )}
           </div>
-        ) : !currentUser ? (
-          <div className="ts-gate">
-            <div className="ts-gate-card">
-              <h2>Account Required</h2>
-              <p>
-                You need at least a <strong>T1 account</strong> to play TypeSite and automatically
-                rank on the Top 100 leaderboard.
-              </p>
-              <div className="ts-gate-actions">
-                <Link href="/signup?next=/typesite" className="ts-btn ts-btn-primary">
-                  Create T1 Account
-                </Link>
-                <Link href="/login?next=/typesite" className="ts-btn ts-btn-ghost">
-                  Sign In
-                </Link>
-              </div>
-            </div>
-          </div>
         ) : finished && result ? (
           <div className="ts-results">
             <div
@@ -632,12 +688,24 @@ export default function TypesiteApp() {
                 ? result.saveError
                 : !result.qualified
                   ? `Accuracy ${result.accuracy}% is below the 75% minimum — run not ranked.`
-                  : result.isPersonalBest && result.rank
-                    ? `Auto-saved! New personal best — Rank #${result.rank} (${result.wpm} wpm)`
-                    : result.rank
-                      ? `Auto-saved! Current best remains Rank #${result.rank}.`
-                      : `Auto-saved! Submitted ${result.wpm} wpm.`}
+                  : !currentUser
+                    ? `Run saved locally (${result.wpm} wpm). Sign in or create a T1 account to post it to the leaderboard.`
+                    : result.isPersonalBest && result.rank
+                      ? `Auto-saved! New personal best — Rank #${result.rank} (${result.wpm} wpm)`
+                      : result.rank
+                        ? `Auto-saved! Current best remains Rank #${result.rank}.`
+                        : `Auto-saved! Submitted ${result.wpm} wpm.`}
             </div>
+            {!currentUser && result.qualified && (
+              <div className="ts-gate-actions" style={{ justifyContent: "center" }}>
+                <Link href="/signup?next=/typesite" className="ts-btn ts-btn-primary">
+                  Create T1 Account
+                </Link>
+                <Link href="/login?next=/typesite" className="ts-btn ts-btn-ghost">
+                  Sign In
+                </Link>
+              </div>
+            )}
 
             <div className="ts-result-grid">
               <div>
