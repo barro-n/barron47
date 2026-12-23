@@ -990,7 +990,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 Meet barronGPT
               </h2>
               <p style={{ margin: 0, fontSize: "13px", lineHeight: 1.5, color: "#d4d4d8", maxWidth: "330px" }}>
-                Now live on barron47.com — running locally on the server with your own private 24-hour chat history.
+                Now live on barron47.com
               </p>
               <div style={{ display: "flex", gap: "10px", marginTop: "4px", flexWrap: "wrap", justifyContent: "center" }}>
                 <button
