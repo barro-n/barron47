@@ -284,25 +284,36 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   // Open any /u/<username> link clicked inside the portal as a popout window
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) {
         return;
       }
       const target = e.target as HTMLElement | null;
       const anchor = target?.closest?.("a[href]") as HTMLAnchorElement | null;
       if (!anchor || anchor.target === "_blank") return;
       const href = anchor.getAttribute("href") || "";
-      if (!href.startsWith("/u/")) return;
-      const rawUser = href.slice(3).split(/[?#]/)[0];
+      let pathname = href;
+      if (/^https?:\/\//i.test(href)) {
+        try {
+          const parsed = new URL(href);
+          if (parsed.origin !== window.location.origin) return;
+          pathname = parsed.pathname;
+        } catch {
+          return;
+        }
+      }
+      if (!pathname.startsWith("/u/")) return;
+      const rawUser = pathname.slice(3).split(/[?#]/)[0];
       if (!rawUser) return;
       e.preventDefault();
+      e.stopPropagation();
       try {
         setProfilePopup(decodeURIComponent(rawUser));
       } catch {
         setProfilePopup(rawUser);
       }
     };
-    document.addEventListener("click", onClick);
-    return () => document.removeEventListener("click", onClick);
+    document.addEventListener("click", onClick, true);
+    return () => document.removeEventListener("click", onClick, true);
   }, []);
 
   // Show the barronGPT launch popup once on the home page until dismissed
