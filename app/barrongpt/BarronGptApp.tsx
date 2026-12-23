@@ -4,6 +4,7 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { MarkdownMessage } from "./MarkdownMessage";
 import "./barrongpt.css";
 
 type Msg = {
@@ -468,7 +469,7 @@ export default function BarronGptApp() {
                     </div>
                     <div className="bgpt-assistant-body">
                       <div className="bgpt-assistant-text">
-                        {m.content}
+                        <MarkdownMessage content={m.content} />
                         {m.streaming && <span className="bgpt-cursor" aria-hidden="true" />}
                       </div>
                       {!m.streaming && m.content && (
