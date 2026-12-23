@@ -197,6 +197,13 @@
   animation: portal-ticker-scroll 42s linear infinite;
 }
 
+.portal-ticker-track.once {
+  animation-name: portal-ticker-once;
+  animation-timing-function: linear;
+  animation-iteration-count: 1;
+  animation-fill-mode: forwards;
+}
+
 .portal-ticker:hover .portal-ticker-track {
   animation-play-state: paused;
 }
@@ -219,6 +226,15 @@
   }
   to {
     transform: translateX(-50%);
+  }
+}
+
+@keyframes portal-ticker-once {
+  from {
+    transform: translateX(100vw);
+  }
+  to {
+    transform: translateX(-100%);
   }
 }
 

@@ -21,7 +21,8 @@ export type ActivityEvent = {
   createdAt: string;
 };
 
-const MAX_EVENTS = 20;
+const MAX_EVENTS = 12;
+const EVENT_TTL_MS = 2 * 60 * 1000; // Global 2-minute window so events expire for everyone
 const cooldownMap = new Map<string, number>();
 
 function getActivityFilePath(): string {
@@ -33,7 +34,12 @@ export function listActivity(): ActivityEvent[] {
   const file = getActivityFilePath();
   try {
     const parsed = JSON.parse(readFileSync(file, "utf8"));
-    return Array.isArray(parsed) ? (parsed as ActivityEvent[]) : [];
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - EVENT_TTL_MS;
+    return (parsed as ActivityEvent[]).filter((ev) => {
+      const ts = ev?.createdAt ? Date.parse(ev.createdAt) : NaN;
+      return Number.isFinite(ts) && ts >= cutoff;
+    });
   } catch {
     return [];
   }
