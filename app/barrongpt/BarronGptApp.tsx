@@ -4,7 +4,8 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
-import { MarkdownMessage } from "./MarkdownMessage";
+import { MarkdownMessage, splitReply } from "./MarkdownMessage";
+import "katex/dist/katex.min.css";
 import "./barrongpt.css";
 
 type Msg = {
@@ -253,13 +254,13 @@ export default function BarronGptApp() {
       reply = "barronGPT is temporarily unavailable.";
     }
 
-    const words = reply.split(/\s+/);
+    const words = splitReply(reply);
     let idx = 0;
     if (streamTimerRef.current !== null) window.clearInterval(streamTimerRef.current);
     streamTimerRef.current = window.setInterval(() => {
       idx += 1;
       const done = idx >= words.length;
-      const partial = words.slice(0, idx).join(" ");
+      const partial = words.slice(0, idx).join("");
       setConversations((prev) =>
         prev.map((c) =>
           c.id === convId
