@@ -282,10 +282,10 @@ export const STARTER_READER_ITEMS: readonly ContentItem[] = [
   {
     id: "whitepaper-privacy-2026",
     title: "How barron47.com Handles Your Information",
-    kind: "pdf",
+    kind: "document",
     targetApp: "reader",
     createdAt: "2026-12-22T16:00:00.000Z",
-    tags: ["whitepaper", "privacy", "security"],
+    tags: ["docs", "privacy", "security"],
     summary:
       "A plain-English walkthrough of how accounts, passwords, sessions, self-hosted storage, chat logs, and leaderboards are handled on barron47.com.",
     sourceUrl: "https://docs.barron47.com/privacy",
@@ -712,7 +712,7 @@ export function sanitizeContentIndex(raw: unknown): ContentItem[] {
     }
     if (seen.has(rec.id)) continue;
     seen.add(rec.id);
-    items.push(rec as unknown as ContentItem);
+    items.push(normalizeContentItem(rec as unknown as ContentItem));
   }
   return items;
 }
@@ -728,10 +728,15 @@ export function linkedDoc(item: ContentItem) {
   }
 }
 
+/** Docs listings always belong to Documents, including legacy article/PDF records. */
+export function normalizeContentItem(item: ContentItem): ContentItem {
+  return linkedDoc(item) && item.kind !== "document" ? { ...item, kind: "document" } : item;
+}
+
 export function matchesReaderSection(item: ContentItem, section: "article" | "pdf" | "document") {
   if (item.hidden || item.targetApp !== "reader") return false;
-  // Docs links share the front page and Documents, including legacy white papers.
-  return item.kind === section || (section !== "pdf" && linkedDoc(item) !== null);
+  if (linkedDoc(item)) return section === "document";
+  return item.kind === section;
 }
 
 /** Merge server, localStorage, and starter Reader items, honoring edited overrides and hidden tombstones. */
@@ -747,7 +752,7 @@ export function mergeReaderItems(
       if (seen.has(item.id)) continue;
       seen.add(item.id);
       if (!item.hidden) {
-        merged.push(item);
+        merged.push(normalizeContentItem(item));
       }
     }
   }

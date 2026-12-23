@@ -5,6 +5,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
+import { normalizeContentItem, type ContentItem } from "./app/lib/content-index";
 import { isSameOriginRequest, extractClientIp } from "./app/lib/admin-auth";
 import { sendDirectMessageEmail, sendFeatureRequestEmail } from "./app/lib/email";
 import {
@@ -1655,15 +1656,16 @@ function handleLocalContentRequest(
 
       void readRequestBody(req)
         .then((buf) => {
-          const item = JSON.parse(buf.toString("utf8")) as { id?: string };
+          const item = JSON.parse(buf.toString("utf8")) as ContentItem;
           if (!item || typeof item.id !== "string") {
             sendJson(res, 400, { error: "Invalid content item." });
             return;
           }
+          const normalizedItem = normalizeContentItem(item);
           const existing = readServerIndex() as Array<{ id?: string }>;
-          const next = [item, ...existing.filter((entry) => entry?.id !== item.id)];
+          const next = [normalizedItem, ...existing.filter((entry) => entry?.id !== item.id)];
           writeServerIndex(next);
-          sendJson(res, 200, { item, items: next });
+          sendJson(res, 200, { item: normalizedItem, items: next });
         })
         .catch(() => {
           sendJson(res, 400, { error: "Invalid JSON body." });

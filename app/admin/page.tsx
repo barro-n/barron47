@@ -13,6 +13,7 @@ import {
   inferKindFromFilename,
   linkedDoc,
   loadLocalContentIndex,
+  normalizeContentItem,
   recomputeArticleMetrics,
   sanitizeContentIndex,
   saveLocalContentIndex,
@@ -438,6 +439,7 @@ export default function AdminPage() {
 
   const saveServerRecord = useCallback(
     async (item: ContentItem): Promise<ContentItem[]> => {
+      item = normalizeContentItem(item);
       const res = await fetch("/api/admin/index", {
         method: "POST",
         credentials: "same-origin",
@@ -923,7 +925,7 @@ export default function AdminPage() {
         sourceUrl: `https://docs.barron47.com/docs/${doc.slug}`,
         createdAt: new Date().toISOString(),
       });
-      setStatusMessage("Listed on the Cartesian front page and under Documents.");
+      setStatusMessage("Listed under Cartesian Documents.");
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : "Could not create listing.");
     } finally {
@@ -2716,7 +2718,7 @@ export default function AdminPage() {
                     const { item, isHidden, isBuiltin } = link;
                     return (
                       <div key={item.id} className="admin-index-controls">
-                        <span>{item.title} · {isHidden ? "Hidden" : "Listed"}</span>
+                        <span>{item.title} · {isHidden ? "Hidden" : "Listed under Documents"}</span>
                         <button type="button" className="admin-btn-ghost" onClick={() => startEditingItem(item)}>
                           Edit listing
                         </button>
@@ -2734,11 +2736,11 @@ export default function AdminPage() {
                   }) : (
                     <button type="button" className="admin-btn-ghost" disabled={docSaving || Boolean(docDirty) || storageMode !== "disk"}
                       onClick={() => void listDocument(currentDoc)}>
-                      List in Cartesian
+                      List under Documents
                     </button>
                   )}
                   <p className="admin-muted">
-                    Docs are public. Cartesian links to the saved document and has its own listing title and summary.
+                    Docs appear only under Cartesian Documents. Each listing has its own title and summary.
                     {storageMode !== "disk" && " Waiting for the server index to verify links."}
                     {docDirty && " Save changes before creating a listing."}
                     {docLinks.length > 0 && activeDocSlug !== "privacy" && " Unlink before deleting the document."}
@@ -3354,6 +3356,13 @@ export default function AdminPage() {
                   required
                 />
               </label>
+
+              {linkedDoc(editingItem) && (
+                <label>
+                  <span>Cartesian Section</span>
+                  <input type="text" value="Documents" disabled />
+                </label>
+              )}
 
               {supportsThumbnail(editingItem.kind) && (
                 <div className="admin-thumb-field">

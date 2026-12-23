@@ -21,7 +21,7 @@ import "./reader.css";
 type ReaderFilter = "article" | "pdf" | "document";
 
 function storyLabel(item: ContentItem) {
-  if (linkedDoc(item)) return item.kind === "pdf" ? "WHITE PAPER · DOCS ↗" : "DOCS ↗";
+  if (linkedDoc(item)) return "DOCS ↗";
   return item.article?.siteName ?? (item.kind === "pdf" ? "WHITE PAPER · PDF" : item.kind.toUpperCase());
 }
 
