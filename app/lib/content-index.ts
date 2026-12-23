@@ -717,6 +717,23 @@ export function sanitizeContentIndex(raw: unknown): ContentItem[] {
   return items;
 }
 
+export function linkedDoc(item: ContentItem) {
+  if (item.targetApp !== "reader" || item.fileUrl || !item.sourceUrl) return null;
+  try {
+    const url = new URL(item.sourceUrl);
+    if (url.origin !== "https://docs.barron47.com") return null;
+    return url.pathname.match(/^\/(?:docs\/)?([a-z0-9_-]+)\/?$/)?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export function matchesReaderSection(item: ContentItem, section: "article" | "pdf" | "document") {
+  if (item.hidden || item.targetApp !== "reader") return false;
+  // Docs links share the front page and Documents, including legacy white papers.
+  return item.kind === section || (section !== "pdf" && linkedDoc(item) !== null);
+}
+
 /** Merge server, localStorage, and starter Reader items, honoring edited overrides and hidden tombstones. */
 export function mergeReaderItems(
   serverItems: readonly ContentItem[],

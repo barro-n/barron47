@@ -11,6 +11,7 @@ import {
   createBlankArticle,
   inferDefaultTargetApp,
   inferKindFromFilename,
+  linkedDoc,
   loadLocalContentIndex,
   recomputeArticleMetrics,
   sanitizeContentIndex,
@@ -127,17 +128,6 @@ interface ManagedEntry {
 
 const appName = (id: string) =>
   APP_REGISTRY.find((app) => app.id === id)?.name ?? id;
-
-function linkedDoc(item: ContentItem) {
-  if (item.targetApp !== "reader" || item.fileUrl || !item.sourceUrl) return null;
-  try {
-    const url = new URL(item.sourceUrl);
-    if (url.origin !== "https://docs.barron47.com") return null;
-    return url.pathname.match(/^\/(?:docs\/)?([a-z0-9_-]+)\/?$/)?.[1] ?? null;
-  } catch {
-    return null;
-  }
-}
 
 const getDeepLinkHref = (item: ContentItem): string => {
   if (item.targetApp === "shelf") return `/?app=shelf&movie=${encodeURIComponent(item.id)}`;
@@ -933,7 +923,7 @@ export default function AdminPage() {
         sourceUrl: `https://docs.barron47.com/docs/${doc.slug}`,
         createdAt: new Date().toISOString(),
       });
-      setStatusMessage("Listed in Cartesian under Documents.");
+      setStatusMessage("Listed on the Cartesian front page and under Documents.");
     } catch (err) {
       setStatusMessage(err instanceof Error ? err.message : "Could not create listing.");
     } finally {

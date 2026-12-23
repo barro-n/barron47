@@ -5,7 +5,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import {
+  CONTENT_INDEX_STORAGE_KEY,
+  linkedDoc,
   loadLocalContentIndex,
+  matchesReaderSection,
   mergeReaderItems,
   sanitizeContentIndex,
   saveLocalContentIndex,
@@ -16,6 +19,11 @@ import { buildDeepLinkUrl } from "@/app/deep-link";
 import "./reader.css";
 
 type ReaderFilter = "article" | "pdf" | "document";
+
+function storyLabel(item: ContentItem) {
+  if (linkedDoc(item)) return item.kind === "pdf" ? "WHITE PAPER · DOCS ↗" : "DOCS ↗";
+  return item.article?.siteName ?? (item.kind === "pdf" ? "WHITE PAPER · PDF" : item.kind.toUpperCase());
+}
 
 export type ReaderDeepLink = {
   item?: string;
@@ -68,14 +76,16 @@ export default function ReaderApp({
 
   const loadItems = useCallback(async () => {
     setLoading(true);
-    const localItems = loadLocalContentIndex().filter((i) => i.targetApp === "reader");
+    let localItems = loadLocalContentIndex().filter((i) => i.targetApp === "reader");
     let serverItems: ContentItem[] = [];
     try {
       const response = await fetch("/api/admin/index", { cache: "no-store" });
       if (response.ok) {
         const data = (await response.json()) as { items?: unknown; storage?: string };
         const all = sanitizeContentIndex(data.items);
-        if (data.storage === "disk") {
+        if (data.storage === "disk" && Array.isArray(data.items)) {
+          // A successful server snapshot also accounts for unlinked documents.
+          localItems = [];
           saveLocalContentIndex(all);
         }
         serverItems = all.filter((i) => i.targetApp === "reader");
@@ -93,13 +103,20 @@ export default function ReaderApp({
     const frame = window.requestAnimationFrame(() => {
       void loadItems();
     });
-    return () => window.cancelAnimationFrame(frame);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === CONTENT_INDEX_STORAGE_KEY) void loadItems();
+    };
+    window.addEventListener("storage", onStorage);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("storage", onStorage);
+    };
   }, [loadItems]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
-      if (item.kind !== filter) return false;
+      if (!matchesReaderSection(item, filter)) return false;
       if (!q) return true;
       return (
         item.title.toLowerCase().includes(q) ||
@@ -126,7 +143,7 @@ export default function ReaderApp({
             body: JSON.stringify({ id: target.id, title: target.title }),
           }).catch(() => {});
         }
-        if (target && !target.fileUrl && target.sourceUrl?.startsWith("https://docs.barron47.com")) {
+        if (target && linkedDoc(target)) {
           window.open(target.sourceUrl, "_blank", "noopener,noreferrer");
           return;
         }
@@ -471,7 +488,7 @@ export default function ReaderApp({
           </div>
         ) : filtered.length === 0 ? (
           <div className="tci-empty">
-            <p>No articles match your current filter.</p>
+            <p>No selections match your current filter.</p>
             <button
               type="button"
               className="tci-util-btn"
@@ -501,7 +518,7 @@ export default function ReaderApp({
                 >
                   <div className="tci-lead-copy">
                     <span className="tci-kicker">
-                      {leadStory.article?.siteName ?? leadStory.kind.toUpperCase()}
+                      {storyLabel(leadStory)}
                       {leadStory.article ? ` · ${leadStory.article.readingMinutes} MIN READ` : ""}
                     </span>
                     <h2>{leadStory.title}</h2>
@@ -541,12 +558,7 @@ export default function ReaderApp({
                   }}
                 >
                   <span className="tci-kicker">
-                    {story.article?.siteName ??
-                      (story.kind === "pdf"
-                        ? story.sourceUrl?.startsWith("https://docs.barron47.com")
-                          ? "WHITE PAPER · DOCS ↗"
-                          : "WHITE PAPER · PDF"
-                        : story.kind.toUpperCase())}
+                    {storyLabel(story)}
                   </span>
                   <h3>{story.title}</h3>
                   <p>{story.summary}</p>
@@ -567,7 +579,7 @@ export default function ReaderApp({
                   ? "White Papers"
                   : filter === "document"
                     ? "Documents"
-                    : "More Articles"}
+                    : "More selections"}
               </div>
               {sideColumnStories.length === 0 ? null : (
                 sideColumnStories.map((story) => (
@@ -585,11 +597,7 @@ export default function ReaderApp({
                     }}
                   >
                     <span className="tci-kicker">
-                      {story.kind === "pdf"
-                        ? story.sourceUrl?.startsWith("https://docs.barron47.com")
-                          ? "WHITE PAPER · DOCS ↗"
-                          : "WHITE PAPER · PDF"
-                        : (story.article?.siteName ?? story.kind.toUpperCase())}
+                      {storyLabel(story)}
                     </span>
                     <h3>{story.title}</h3>
                     <p>{story.summary}</p>
