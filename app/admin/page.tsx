@@ -28,7 +28,26 @@ import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getFlagUrl } from "@/app/lib/flags";
 import "./admin.css";
 
-type AdminTab = "upload" | "article" | "index" | "chat" | "leaderboard" | "users" | "docs" | "preview";
+type AdminTab =
+  | "upload"
+  | "article"
+  | "index"
+  | "chat"
+  | "leaderboard"
+  | "users"
+  | "docs"
+  | "barrongpt"
+  | "preview";
+
+type BarronGptConfig = {
+  enabled: boolean;
+  ollamaUrl: string;
+  model: string;
+  systemPrompt: string;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+};
 
 type ManagedDoc = {
   slug: string;
@@ -175,6 +194,18 @@ export default function AdminPage() {
   const [previewBusy, setPreviewBusy] = useState<boolean>(false);
   const [devMode, setDevMode] = useState<boolean>(false);
   const [devModeBusy, setDevModeBusy] = useState<boolean>(false);
+  const [bgptConfig, setBgptConfig] = useState<BarronGptConfig>({
+    enabled: true,
+    ollamaUrl: "http://127.0.0.1:11434",
+    model: "smollm2:360m",
+    systemPrompt: "",
+    temperature: 1.15,
+    topP: 0.92,
+    maxTokens: 90,
+  });
+  const [bgptBusy, setBgptBusy] = useState<boolean>(false);
+  const [bgptTestPrompt, setBgptTestPrompt] = useState<string>("Say hi to barron47.com in one sentence.");
+  const [bgptTestReply, setBgptTestReply] = useState<string | null>(null);
 
   // Leaderboard management state
   const [lbApp, setLbApp] = useState<"tetris" | "typesite">("tetris");
@@ -1144,6 +1175,22 @@ export default function AdminPage() {
             }}
           >
             Docs
+          </button>
+          <button
+            type="button"
+            className={tab === "barrongpt" ? "admin-tab active" : "admin-tab"}
+            onClick={() => {
+              setTab("barrongpt");
+              void fetch("/api/admin/barrongpt", { credentials: "same-origin", cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as { config?: BarronGptConfig } | null;
+                  if (data?.config) setBgptConfig(data.config);
+                })
+                .catch(() => {});
+            }}
+          >
+            barronGPT
           </button>
           <button
             type="button"
@@ -2784,6 +2831,196 @@ export default function AdminPage() {
                     </button>
                   </div>
                 </form>
+              )}
+            </div>
+          )}
+
+          {tab === "barrongpt" && (
+            <div className="admin-panel" style={{ display: "grid", gap: "14px", maxWidth: "760px" }}>
+              <div className="admin-panel-head">
+                <h2>barronGPT Configuration</h2>
+                <span>{bgptConfig.enabled ? `Ollama · ${bgptConfig.model}` : "Markov only"}</span>
+              </div>
+
+              <label style={{ display: "inline-flex", alignItems: "center", gap: "8px", fontSize: "12px", fontWeight: "bold", cursor: "pointer" }}>
+                <input
+                  type="checkbox"
+                  style={{ width: "auto" }}
+                  checked={bgptConfig.enabled}
+                  onChange={(e) => setBgptConfig((c) => ({ ...c, enabled: e.target.checked }))}
+                />
+                Use local Ollama LLM (automatically falls back to Markov chain if unreachable)
+              </label>
+
+              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "12px" }}>
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: "bold" }}>
+                  Model
+                  <input
+                    type="text"
+                    value={bgptConfig.model}
+                    onChange={(e) => setBgptConfig((c) => ({ ...c, model: e.target.value }))}
+                  />
+                  <span style={{ display: "flex", gap: "6px", flexWrap: "wrap", fontWeight: "normal" }}>
+                    {["smollm2:360m", "qwen2.5:0.5b", "llama3.2:1b"].map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        className="admin-btn-ghost"
+                        style={{ minHeight: "22px", padding: "2px 7px", fontSize: "10px" }}
+                        onClick={() => setBgptConfig((c) => ({ ...c, model: m }))}
+                      >
+                        {m}
+                      </button>
+                    ))}
+                  </span>
+                </label>
+
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: "bold" }}>
+                  Ollama URL
+                  <input
+                    type="text"
+                    value={bgptConfig.ollamaUrl}
+                    onChange={(e) => setBgptConfig((c) => ({ ...c, ollamaUrl: e.target.value }))}
+                  />
+                </label>
+              </div>
+
+              <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: "bold" }}>
+                System Prompt
+                <textarea
+                  rows={4}
+                  value={bgptConfig.systemPrompt}
+                  onChange={(e) => setBgptConfig((c) => ({ ...c, systemPrompt: e.target.value }))}
+                />
+              </label>
+
+              <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: "12px" }}>
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: "bold" }}>
+                  Temperature ({bgptConfig.temperature.toFixed(2)})
+                  <input
+                    type="range"
+                    min="0"
+                    max="2"
+                    step="0.05"
+                    value={bgptConfig.temperature}
+                    onChange={(e) => setBgptConfig((c) => ({ ...c, temperature: Number(e.target.value) }))}
+                  />
+                </label>
+
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: "bold" }}>
+                  Top P ({bgptConfig.topP.toFixed(2)})
+                  <input
+                    type="range"
+                    min="0.1"
+                    max="1"
+                    step="0.02"
+                    value={bgptConfig.topP}
+                    onChange={(e) => setBgptConfig((c) => ({ ...c, topP: Number(e.target.value) }))}
+                  />
+                </label>
+
+                <label style={{ display: "grid", gap: "4px", fontSize: "12px", fontWeight: "bold" }}>
+                  Max Tokens
+                  <input
+                    type="number"
+                    min={20}
+                    max={300}
+                    value={bgptConfig.maxTokens}
+                    onChange={(e) => setBgptConfig((c) => ({ ...c, maxTokens: Number(e.target.value) }))}
+                  />
+                </label>
+              </div>
+
+              <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                <button
+                  type="button"
+                  className="admin-btn-primary"
+                  disabled={bgptBusy}
+                  onClick={() => {
+                    setBgptBusy(true);
+                    void fetch("/api/admin/barrongpt", {
+                      method: "PUT",
+                      credentials: "same-origin",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify(bgptConfig),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json().catch(() => ({}))) as {
+                          config?: BarronGptConfig;
+                          error?: string;
+                        };
+                        if (!res.ok) throw new Error(data.error || "Could not save barronGPT config.");
+                        if (data.config) setBgptConfig(data.config);
+                        setStatusMessage("Saved barronGPT configuration.");
+                      })
+                      .catch((err) => {
+                        setStatusMessage(
+                          err instanceof Error ? err.message : "Could not save barronGPT config.",
+                        );
+                      })
+                      .finally(() => setBgptBusy(false));
+                  }}
+                >
+                  {bgptBusy ? "Saving…" : "Save Config"}
+                </button>
+              </div>
+
+              <div className="admin-panel-head" style={{ marginTop: "6px" }}>
+                <h2>Quick Test</h2>
+              </div>
+              <div style={{ display: "flex", gap: "8px" }}>
+                <input
+                  type="text"
+                  value={bgptTestPrompt}
+                  onChange={(e) => setBgptTestPrompt(e.target.value)}
+                  placeholder="Test prompt..."
+                />
+                <button
+                  type="button"
+                  className="admin-btn-ghost"
+                  disabled={bgptBusy}
+                  onClick={() => {
+                    setBgptBusy(true);
+                    setBgptTestReply(null);
+                    void fetch("/api/barrongpt", {
+                      method: "POST",
+                      credentials: "same-origin",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ prompt: bgptTestPrompt }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json().catch(() => ({}))) as {
+                          reply?: string;
+                          engine?: string;
+                          model?: string;
+                          error?: string;
+                        };
+                        if (!res.ok) throw new Error(data.error || "Test failed.");
+                        setBgptTestReply(
+                          `[${data.engine || "unknown"} · ${data.model || "?"}] ${data.reply || ""}`,
+                        );
+                      })
+                      .catch((err) => {
+                        setBgptTestReply(err instanceof Error ? err.message : "Test failed.");
+                      })
+                      .finally(() => setBgptBusy(false));
+                  }}
+                >
+                  Test Reply
+                </button>
+              </div>
+              {bgptTestReply && (
+                <div
+                  style={{
+                    background: "#f8f8fa",
+                    border: "1px solid #d4d4d8",
+                    padding: "10px 12px",
+                    fontSize: "12px",
+                    whiteSpace: "pre-wrap",
+                  }}
+                >
+                  {bgptTestReply}
+                </div>
               )}
             </div>
           )}

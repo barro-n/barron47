@@ -1,5 +1,89 @@
-import { readFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+
+export type BarronGptConfig = {
+  enabled: boolean;
+  ollamaUrl: string;
+  model: string;
+  systemPrompt: string;
+  temperature: number;
+  topP: number;
+  maxTokens: number;
+};
+
+export const DEFAULT_BARRONGPT_CONFIG: BarronGptConfig = {
+  enabled: true,
+  ollamaUrl: "http://127.0.0.1:11434",
+  model: "smollm2:360m",
+  systemPrompt:
+    "You are barronGPT, the slightly unhinged, funny, deadpan assistant of barron47.com (a retro web portal with Tetris, TypeSite, a shared Canvas, Shelf movies, Intercept news, and barron47 chat). Keep replies short (1-3 sentences), witty, and chaotic without being mean or unsafe.",
+  temperature: 1.15,
+  topP: 0.92,
+  maxTokens: 90,
+};
+
+function getConfigFilePath(): string {
+  const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
+  return path.join(dataDir, "barrongpt-config.json");
+}
+
+function clampNum(val: unknown, fallback: number, min: number, max: number): number {
+  const n = typeof val === "number" ? val : Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+export function loadBarronGptConfig(): BarronGptConfig {
+  try {
+    const raw = JSON.parse(readFileSync(getConfigFilePath(), "utf8")) as Partial<BarronGptConfig>;
+    return {
+      enabled: typeof raw.enabled === "boolean" ? raw.enabled : DEFAULT_BARRONGPT_CONFIG.enabled,
+      ollamaUrl:
+        typeof raw.ollamaUrl === "string" && raw.ollamaUrl.trim()
+          ? raw.ollamaUrl.trim().replace(/\/+$/, "")
+          : DEFAULT_BARRONGPT_CONFIG.ollamaUrl,
+      model:
+        typeof raw.model === "string" && raw.model.trim()
+          ? raw.model.trim().slice(0, 80)
+          : DEFAULT_BARRONGPT_CONFIG.model,
+      systemPrompt:
+        typeof raw.systemPrompt === "string"
+          ? raw.systemPrompt.trim().slice(0, 2000)
+          : DEFAULT_BARRONGPT_CONFIG.systemPrompt,
+      temperature: clampNum(raw.temperature, DEFAULT_BARRONGPT_CONFIG.temperature, 0, 2),
+      topP: clampNum(raw.topP, DEFAULT_BARRONGPT_CONFIG.topP, 0.1, 1),
+      maxTokens: Math.round(clampNum(raw.maxTokens, DEFAULT_BARRONGPT_CONFIG.maxTokens, 20, 300)),
+    };
+  } catch {
+    return { ...DEFAULT_BARRONGPT_CONFIG };
+  }
+}
+
+export function saveBarronGptConfig(input: Record<string, unknown>): BarronGptConfig {
+  const current = loadBarronGptConfig();
+  const next: BarronGptConfig = {
+    enabled: typeof input.enabled === "boolean" ? input.enabled : current.enabled,
+    ollamaUrl:
+      typeof input.ollamaUrl === "string" && /^https?:\/\//i.test(input.ollamaUrl.trim())
+        ? input.ollamaUrl.trim().replace(/\/+$/, "").slice(0, 200)
+        : current.ollamaUrl,
+    model:
+      typeof input.model === "string" && input.model.trim()
+        ? input.model.trim().slice(0, 80)
+        : current.model,
+    systemPrompt:
+      typeof input.systemPrompt === "string"
+        ? input.systemPrompt.trim().slice(0, 2000)
+        : current.systemPrompt,
+    temperature: clampNum(input.temperature, current.temperature, 0, 2),
+    topP: clampNum(input.topP, current.topP, 0.1, 1),
+    maxTokens: Math.round(clampNum(input.maxTokens, current.maxTokens, 20, 300)),
+  };
+  const file = getConfigFilePath();
+  mkdirSync(path.dirname(file), { recursive: true });
+  writeFileSync(file, JSON.stringify(next, null, 2) + "\n", "utf8");
+  return next;
+}
 
 const SEED_CORPUS = [
   "honestly just deploy it and see what breaks",
@@ -151,4 +235,65 @@ export function generateBarronReply(rawPrompt: string): string {
   const opener = Math.random() < 0.65 ? `${pickRandom(OPENERS)} ` : "";
   const closer = pickRandom(CLOSERS);
   return `${opener}${body}${closer}`;
+}
+
+export async function generateBarronReplyAsync(
+  rawPrompt: string,
+  history: Array<{ role: "user" | "assistant"; content: string }> = [],
+): Promise<{ reply: string; engine: "ollama" | "markov"; model: string }> {
+  const cfg = loadBarronGptConfig();
+  const prompt = rawPrompt.trim().slice(0, 600);
+
+  if (cfg.enabled) {
+    const safeHistory = history
+      .filter(
+        (m) =>
+          (m.role === "user" || m.role === "assistant") &&
+          typeof m.content === "string" &&
+          m.content.trim().length > 0,
+      )
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.content.trim().slice(0, 400) }));
+
+    const messages = [
+      ...(cfg.systemPrompt ? [{ role: "system", content: cfg.systemPrompt }] : []),
+      ...safeHistory,
+      { role: "user", content: prompt },
+    ];
+
+    try {
+      const res = await fetch(`${cfg.ollamaUrl}/api/chat`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: cfg.model,
+          stream: false,
+          messages,
+          options: {
+            temperature: cfg.temperature,
+            top_p: cfg.topP,
+            num_predict: cfg.maxTokens,
+          },
+        }),
+        signal: AbortSignal.timeout(20_000),
+      });
+      if (res.ok) {
+        const data = (await res.json().catch(() => null)) as {
+          message?: { content?: string };
+        } | null;
+        const text = data?.message?.content?.trim();
+        if (text) {
+          return { reply: text, engine: "ollama", model: cfg.model };
+        }
+      }
+    } catch {
+      // Fall back to local Markov chain if Ollama is down or unreachable
+    }
+  }
+
+  return {
+    reply: generateBarronReply(prompt),
+    engine: "markov",
+    model: "markov-fallback",
+  };
 }

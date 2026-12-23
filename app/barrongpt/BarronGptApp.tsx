@@ -146,12 +146,17 @@ export default function BarronGptApp() {
     });
     setActiveId(convId);
 
+    const history = messages.slice(-6).map((m) => ({
+      role: m.role,
+      content: m.content,
+    }));
+
     let reply = "honestly just ship it and see what happens.";
     try {
       const res = await fetch("/api/barrongpt", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, history }),
       });
       const data = (await res.json().catch(() => ({}))) as { reply?: string };
       if (res.ok && typeof data.reply === "string" && data.reply.trim()) {
@@ -349,7 +354,7 @@ export default function BarronGptApp() {
             </button>
           </form>
           <p className="bgpt-disclaimer">
-            barronGPT runs locally on a Markov chain. It makes things up constantly.
+            barronGPT runs locally on this server (Ollama smollm2:360m / Markov fallback).
           </p>
         </div>
       </div>

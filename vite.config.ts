@@ -27,7 +27,11 @@ import { loadUsers } from "./app/lib/user-auth";
 import { censorProfanity } from "./app/lib/profanity";
 import { writeNonOverlappingChatBackup } from "./app/lib/chat-backup";
 import { listActivity, recordActivity } from "./app/lib/activity-store";
-import { generateBarronReply } from "./app/lib/barrongpt";
+import {
+  generateBarronReplyAsync,
+  loadBarronGptConfig,
+  saveBarronGptConfig,
+} from "./app/lib/barrongpt";
 import {
   getThreadMessages,
   listUserConversations,
@@ -1423,22 +1427,50 @@ function handleLocalContentRequest(
     return;
   }
 
-  // 5k. barronGPT local Markov-chain reply endpoint (zero external API calls)
+  // 5k-admin. Admin barronGPT config (GET / PUT, persisted to data/barrongpt-config.json)
+  if (url.pathname === "/api/admin/barrongpt") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    if (req.method === "GET") {
+      sendJson(res, 200, { config: loadBarronGptConfig() }, { "Cache-Control": "no-store" });
+      return;
+    }
+    if (req.method === "PUT") {
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const config = saveBarronGptConfig(body);
+          sendJson(res, 200, { ok: true, config }, { "Cache-Control": "no-store" });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+  }
+
+  // 5k. barronGPT reply endpoint (calls local Ollama when enabled, falls back to Markov chain)
   if (url.pathname === "/api/barrongpt" && req.method === "POST") {
     if (!isSameOriginRequest(reqHeaders)) {
       req.resume();
       sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
       return;
     }
-    void readRequestBody(req, 8 * 1024)
-      .then((buf) => {
+    void readRequestBody(req, 24 * 1024)
+      .then(async (buf) => {
         const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
         const prompt = typeof body.prompt === "string" ? body.prompt.trim().slice(0, 600) : "";
         if (!prompt) {
           sendJson(res, 400, { error: "Enter a prompt." });
           return;
         }
-        sendJson(res, 200, { reply: generateBarronReply(prompt) }, { "Cache-Control": "no-store" });
+        const history = Array.isArray(body.history)
+          ? (body.history as Array<{ role: "user" | "assistant"; content: string }>)
+          : [];
+        const result = await generateBarronReplyAsync(prompt, history);
+        sendJson(res, 200, result, { "Cache-Control": "no-store" });
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
     return;
