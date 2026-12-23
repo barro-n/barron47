@@ -16,6 +16,7 @@ const NewsApp = lazy(() => import("@/app/news/NewsApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
 const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
 const CanvasApp = lazy(() => import("@/app/canvas/CanvasApp"));
+const BarronGptApp = lazy(() => import("@/app/barrongpt/BarronGptApp"));
 
 type WinState = {
   id: AppId;
@@ -111,6 +112,8 @@ function AppBody({
       return <TypesiteApp />;
     case "canvas":
       return <CanvasApp />;
+    case "barrongpt":
+      return <BarronGptApp />;
   }
 }
 

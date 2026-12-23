@@ -1,6 +1,6 @@
 import type { SnowMode } from "./snow-drift";
 
-export type DeepLinkAppId = "shelf" | "reader" | "news" | "tetris" | "typesite" | "canvas";
+export type DeepLinkAppId = "shelf" | "reader" | "news" | "tetris" | "typesite" | "canvas" | "barrongpt";
 
 export type DeepLinkState = {
   app: DeepLinkAppId | null;
@@ -26,6 +26,8 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   type: "typesite",
   canvas: "canvas",
   draw: "canvas",
+  barrongpt: "barrongpt",
+  bgpt: "barrongpt",
 };
 
 const VALID_SNOW: ReadonlySet<SnowMode> = new Set(["gentle", "blizzard", "off"]);

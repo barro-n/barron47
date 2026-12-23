@@ -19,6 +19,13 @@ export const apps = {
   tetris: { section: "Utilities", name: "Tetris", group: "Play", path: "/tetris" },
   typesite: { section: "Utilities", name: "TypeSite", group: "Type", path: "/typesite" },
   canvas: { section: "Applications", name: "Canvas", group: "Draw", path: "/canvas" },
+  barrongpt: {
+    section: "Applications",
+    name: "barronGPT",
+    group: "Chat",
+    path: "/barrongpt",
+    devOnly: true,
+  },
 } satisfies Record<string, AppMeta>;
 export type AppId = keyof typeof apps;
 export const ids = Object.keys(apps) as AppId[];
