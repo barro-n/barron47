@@ -631,7 +631,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
               setFrOpen(true);
             }}
           >
-            Feature Request
+            Get in Touch
           </button>
         </div>
         <div>
@@ -645,7 +645,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Submit a feature request"
+          aria-label="Get in Touch"
           onClick={() => {
             if (!frBusy) setFrOpen(false);
           }}
@@ -684,7 +684,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 alignItems: "center",
               }}
             >
-              <span>Feature Request</span>
+              <span>Get in Touch</span>
               <button
                 type="button"
                 aria-label="Close"
@@ -732,7 +732,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             ) : !sessionUser?.username ? (
               <div style={{ padding: "16px", display: "grid", gap: "12px", fontSize: "12px" }}>
                 <p style={{ margin: 0 }}>
-                  Sign in or create an account to submit a feature request.
+                  Sign in or create an account to get in touch.
                 </p>
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                   <button

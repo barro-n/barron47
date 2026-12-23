@@ -596,9 +596,12 @@
     text-align: center;
   }
 
-  .tci-date-col,
-  .tci-utility-col {
+  .tci-date-col {
     justify-content: center;
+  }
+
+  .tci-utility-col {
+    display: none;
   }
 
   .tci-date-col {
