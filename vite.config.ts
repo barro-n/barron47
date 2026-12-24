@@ -104,6 +104,7 @@ const VIDEO_MIME: Record<string, string> = {
 
 const UPLOAD_MIME: Record<string, string> = {
   ...VIDEO_MIME,
+  ".vtt": "text/vtt; charset=utf-8",
   ".pdf": "application/pdf",
   ".md": "text/markdown; charset=utf-8",
   ".txt": "text/plain; charset=utf-8",

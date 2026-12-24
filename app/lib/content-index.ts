@@ -1,3 +1,5 @@
+import type { ShelfSubtitle } from "../shelf/subtitles.ts";
+
 export type ContentKind = "movie" | "music" | "article" | "pdf" | "document" | "other";
 
 export type ArticleBlock =
@@ -36,6 +38,7 @@ export type ContentItem = {
   sizeBytes?: number;
   // Optional thumbnail / poster artwork (only for movies & music)
   thumbnailUrl?: string;
+  subtitles?: ShelfSubtitle[];
   // Optional movie metadata
   year?: number;
   director?: string;

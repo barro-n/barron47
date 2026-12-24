@@ -1,3 +1,4 @@
+import type { ShelfSubtitle } from "./subtitles.ts";
 import type { ContentItem } from "../lib/content-index.ts";
 
 export type ShelfGenre = "Documentary" | "Crime" | "Thriller" | "Sci-Fi" | "Drama";
@@ -18,6 +19,7 @@ export type ShelfMovie = {
   container: "MP4" | "MKV";
   sizeBytes: number;
   featured?: boolean;
+  subtitles?: ShelfSubtitle[];
 };
 
 export type ServerFileRecord = {
@@ -267,6 +269,7 @@ export function shelfCatalogToContentItems(catalog: readonly ShelfMovie[] = SHEL
     mimeType: movie.container === "MKV" ? "video/x-matroska" : "video/mp4",
     sizeBytes: movie.sizeBytes,
     thumbnailUrl: movie.poster,
+    ...(movie.subtitles && { subtitles: movie.subtitles }),
     year: movie.year,
     director: movie.director,
     genre: movie.genre,
@@ -314,6 +317,7 @@ export function mergeShelfCatalog(
       genre: validGenre,
       synopsis: override?.summary || movie.synopsis,
       poster: override?.thumbnailUrl || movie.poster,
+      subtitles: override?.subtitles ?? movie.subtitles,
       filename,
       resolution: override?.resolution || movie.resolution,
       container: filename.toLowerCase().endsWith(".mkv") ? "MKV" : movie.container,
@@ -346,6 +350,7 @@ export function mergeShelfCatalog(
       director: item.director ?? "Uploaded",
       rating: "NR",
       synopsis: item.summary,
+      subtitles: item.subtitles,
       poster: item.thumbnailUrl || "/posters/surveillance-camera-man.svg",
       accent: "#e50914",
       filename,

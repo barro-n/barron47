@@ -1,5 +1,6 @@
 "use client";
 
+import SubtitleEditor, { saveSubtitles, type SubtitleDraft } from "./SubtitleEditor";
 import { useEffect, useState } from "react";
 import type { ContentItem } from "@/app/lib/content-index";
 import { formatFileSize, mediaStreamUrl, SHELF_GENRES, type ServerFileRecord } from "@/app/shelf/catalog";
@@ -19,6 +20,7 @@ export default function ExistingShelfFile({
   const [filename, setFilename] = useState("");
   const [title, setTitle] = useState("");
   const [poster, setPoster] = useState<File | null>(null);
+  const [subtitles, setSubtitles] = useState<SubtitleDraft[]>([]);
   const [saving, setSaving] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [saveError, setSaveError] = useState("");
@@ -74,6 +76,7 @@ export default function ExistingShelfFile({
         genre: text("genre"),
         resolution: text("resolution") || undefined,
         thumbnailUrl,
+        subtitles: await saveSubtitles(subtitles, uploadPoster),
       });
     } catch (error) {
       setSaveError(error instanceof Error ? error.message : "Could not create the listing.");
@@ -120,6 +123,7 @@ export default function ExistingShelfFile({
               <label><span>Poster</span><input type="file" accept="image/png,image/jpeg,image/webp,image/gif"
                 onChange={(event) => setPoster(event.target.files?.[0] ?? null)} /></label>
             </fieldset>
+            <SubtitleEditor drafts={subtitles} onChange={setSubtitles} disabled={saving} />
             {saveError && <p className="admin-error" role="alert">{saveError}</p>}
             <div className="admin-form-actions">
               <button className="admin-btn-primary" type="submit" disabled={!file || saving || !title.trim()}>

@@ -27,6 +27,7 @@ import {
   shelfCatalogToContentItems,
 } from "@/app/shelf/catalog";
 import { UPLOAD_CHUNK_BYTES } from "@/app/lib/upload-chunks";
+import SubtitleEditor, { saveSubtitles, type SubtitleDraft } from "./SubtitleEditor";
 import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
@@ -270,6 +271,8 @@ export default function AdminPage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // File upload form state
+  const [uploadSubtitles, setUploadSubtitles] = useState<SubtitleDraft[]>([]);
+  const [editSubtitles, setEditSubtitles] = useState<SubtitleDraft[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -579,6 +582,7 @@ export default function AdminPage() {
     setEditResolution(item.resolution ?? "");
     setEditThumbUrl(item.thumbnailUrl);
     setEditThumbFile(null);
+    setEditSubtitles((item.subtitles ?? []).map((track, index) => ({ ...track, id: String(index) })));
   }, []);
 
   const openLibrary = (app: string, status: IndexStatusFilter = "active") => {
@@ -615,6 +619,9 @@ export default function AdminPage() {
           .map((t) => t.trim())
           .filter(Boolean),
         summary: editSummary.trim(),
+        ...(existing.kind === "movie" && existing.targetApp === "shelf" && {
+          subtitles: await saveSubtitles(editSubtitles, uploadBinaryFile),
+        }),
         ...(supportsThumbnail(existing.kind) ? { thumbnailUrl: nextThumbUrl } : {}),
         ...(existing.kind === "movie"
           ? {
@@ -651,6 +658,7 @@ export default function AdminPage() {
   const applySelectedFile = (file: File) => {
     if (uploading) return;
     setUploadProgress(0);
+    setUploadSubtitles([]);
     setSelectedFile(file);
     setUploadError("");
     const inferredKind = inferKindFromFilename(file.name);
@@ -698,6 +706,9 @@ export default function AdminPage() {
         thumbnailUrl = uploadedThumb.fileUrl;
       }
 
+      if (uploadSubtitles.length) setUploadPhase("Saving subtitles");
+      const subtitles = fileKind === "movie" && resolvedApp === "shelf" && uploadSubtitles.length
+        ? await saveSubtitles(uploadSubtitles, uploadBinaryFile) : undefined;
       const item: ContentItem = {
         id: `${resolvedApp}-${uploadSessions.get(selectedFile)?.id ?? crypto.randomUUID()}`,
         title: fileTitle.trim() || filename,
@@ -714,6 +725,7 @@ export default function AdminPage() {
         mimeType,
         sizeBytes,
         ...(thumbnailUrl ? { thumbnailUrl } : {}),
+        ...(subtitles && { subtitles }),
         ...(fileKind === "movie"
           ? {
               year: Number.parseInt(movieYear, 10) || new Date().getFullYear(),
@@ -729,6 +741,7 @@ export default function AdminPage() {
       openLibrary(resolvedApp);
       setStatusMessage(`Uploaded "${item.title}" → ${resolvedApp}`);
       setSelectedFile(null);
+      setUploadSubtitles([]);
       setThumbnailFile(null);
       setFileTitle("");
       setFileSummary("");
@@ -1615,6 +1628,9 @@ export default function AdminPage() {
                 </label>
               </div>
 
+              {fileKind === "movie" && fileTargetApp === "shelf" && (
+                <SubtitleEditor drafts={uploadSubtitles} onChange={setUploadSubtitles} disabled={uploading} />
+              )}
               {selectedFile && (uploading || uploadError) && (
                 <div>
                   <progress aria-label="File saved on server" value={uploadProgress} max={selectedFile.size || 1} />
@@ -3456,6 +3472,9 @@ export default function AdminPage() {
                 </div>
               )}
 
+              {editingItem.kind === "movie" && editingItem.targetApp === "shelf" && (
+                <SubtitleEditor drafts={editSubtitles} onChange={setEditSubtitles} disabled={savingEdit} />
+              )}
               {editingItem.kind === "movie" && (
                 <div className="admin-edit-mini-grid">
                   <label>
