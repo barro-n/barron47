@@ -33,7 +33,7 @@ export async function saveUploadChunk(
   if (upload.destination !== destination || upload.total !== total || offset > upload.offset) {
     throw new UploadRequestError(409, "Upload details changed. Select the file again.");
   }
-  if (upload.busy) throw new UploadRequestError(409, "A chunk is still being saved. Retry in a moment.");
+  if (upload.busy) throw new UploadRequestError(425, "A chunk is still being saved. Retry in a moment.");
   clearTimeout(upload.timer);
   upload.busy = true;
   try {

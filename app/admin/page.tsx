@@ -154,7 +154,14 @@ class AdminAuthError extends Error {
 const uploadSessions = new WeakMap<File, { id: string; offset: number; result?: UploadedFile }>();
 type UploadedFile = { filename: string; sizeBytes: number; mime: string; fileUrl: string };
 
-async function uploadBinaryFile(file: File, onProgress?: (saved: number) => void): Promise<UploadedFile> {
+type ChunkPayload = Partial<UploadedFile> & { nextOffset?: number; error?: string };
+const uploadRetryDelays = [1000, 2500, 5000, 10000];
+
+async function uploadBinaryFile(
+  file: File,
+  onProgress?: (saved: number) => void,
+  onRetry?: (attempt: number, seconds: number) => void,
+): Promise<UploadedFile> {
   if (!file.size) throw new Error("Select a file that is not empty.");
   const session = uploadSessions.get(file) ?? { id: crypto.randomUUID(), offset: 0 };
   uploadSessions.set(file, session);
@@ -163,43 +170,68 @@ async function uploadBinaryFile(file: File, onProgress?: (saved: number) => void
 
   while (session.offset < file.size) {
     const end = Math.min(session.offset + UPLOAD_CHUNK_BYTES, file.size);
-    let response: Response;
-    try {
-      response = await fetch("/api/admin/upload", {
-        method: "POST",
-        credentials: "same-origin",
-        headers: {
-          "x-file-name": encodeURIComponent(file.name),
-          "x-upload-id": session.id,
-          "x-upload-offset": String(session.offset),
-          "x-upload-size": String(file.size),
-          "content-type": "application/octet-stream",
-        },
-        body: file.slice(session.offset, end),
-        signal: AbortSignal.timeout(120_000),
-      });
-    } catch {
-      throw new Error(`Connection interrupted after ${formatFileSize(session.offset)} was saved. Press Retry upload to continue.`);
-    }
-
-    const payload = await response.json().catch(() => ({})) as Partial<UploadedFile> & { nextOffset?: number; error?: string };
-    if (response.status === 401 || response.status === 403) {
-      throw new AdminAuthError(payload.error || "Admin session expired. Sign in again.");
-    }
-    if (response.status === 410) uploadSessions.delete(file);
-    if (!response.ok) throw new Error(payload.error || `Upload stopped (HTTP ${response.status}). Press Retry upload to continue.`);
-    if (payload.nextOffset !== end && payload.nextOffset !== file.size) {
-      throw new Error("The server could not confirm this chunk. Press Retry upload to continue.");
-    }
-    if (payload.nextOffset === file.size) {
-      if (!payload.filename || !payload.fileUrl || !payload.mime) {
-        throw new Error("The server did not confirm the completed file. Press Retry upload to continue.");
+    const body = file.slice(session.offset, end);
+    for (let attempt = 0; ; attempt++) {
+      let response: Response | undefined;
+      let payload: ChunkPayload = {};
+      try {
+        response = await fetch("/api/admin/upload", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: {
+            "x-file-name": encodeURIComponent(file.name),
+            "x-upload-id": session.id,
+            "x-upload-offset": String(session.offset),
+            "x-upload-size": String(file.size),
+            "content-type": "application/octet-stream",
+          },
+          body,
+          signal: AbortSignal.timeout(120_000),
+        });
+        const data: unknown = await response.json().catch(() => null);
+        if (data && typeof data === "object") payload = data as ChunkPayload;
+      } catch {
+        // A request may have reached disk even if the acknowledgement was lost.
       }
-      session.result = { filename: payload.filename, fileUrl: payload.fileUrl, mime: payload.mime, sizeBytes: file.size };
+
+      const status = response?.status;
+      if (status === 401 || status === 403) {
+        throw new AdminAuthError(payload.error || "Admin session expired. Sign in again.");
+      }
+      if (status === 410) {
+        uploadSessions.delete(file);
+        throw new Error("The server no longer has this upload session. Press Retry upload to start over.");
+      }
+      if (response?.ok && payload.nextOffset === end) {
+        if (end < file.size || (payload.filename && payload.fileUrl && payload.mime)) {
+          session.offset = end;
+          onProgress?.(end);
+          if (payload.filename && payload.fileUrl && payload.mime && end === file.size) {
+            session.result = { filename: payload.filename, fileUrl: payload.fileUrl, mime: payload.mime, sizeBytes: file.size };
+            return session.result;
+          }
+          break;
+        }
+      }
+
+      const temporary = status === undefined || response?.ok ||
+        [408, 425, 429, 502, 503, 504, 520, 521, 522, 523, 524].includes(status ?? 0);
+      if (!temporary) throw new Error(payload.error || `Upload stopped (HTTP ${status}).`);
+      if (attempt === uploadRetryDelays.length) {
+        const reason = response?.ok ? "The server did not confirm the chunk" :
+          status === undefined ? "The connection was interrupted" : `The server returned HTTP ${status}`;
+        throw new Error(`${reason}. ${formatFileSize(session.offset)} of ${formatFileSize(file.size)} confirmed. Press Retry upload to continue.`);
+      }
+      const retryAfter = response?.headers.get("Retry-After");
+      const retryAfterMs = retryAfter && /^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 :
+        retryAfter ? Date.parse(retryAfter) - Date.now() : 0;
+      if (retryAfterMs > 60_000) {
+        throw new Error(`The server asked to wait ${Math.ceil(retryAfterMs / 1000)} seconds before retrying. Your progress is saved.`);
+      }
+      const delay = Math.max(uploadRetryDelays[attempt], retryAfterMs || 0);
+      onRetry?.(attempt + 1, Math.ceil(delay / 1000));
+      await new Promise<void>((resolve) => window.setTimeout(resolve, delay));
     }
-    session.offset = payload.nextOffset;
-    onProgress?.(session.offset);
-    if (session.result) return session.result;
   }
   throw new Error("The server did not confirm the completed file.");
 }
@@ -696,7 +728,12 @@ export default function AdminPage() {
 
     try {
       setUploadPhase("Saving file");
-      const uploaded = await uploadBinaryFile(selectedFile, setUploadProgress);
+      const uploaded = await uploadBinaryFile(selectedFile, (saved) => {
+        setUploadProgress(saved);
+        setUploadPhase("Saving file");
+      }, (attempt, seconds) => {
+        setUploadPhase(`Retrying chunk (${attempt}/${uploadRetryDelays.length}) in ${seconds}s`);
+      });
       const { filename, sizeBytes, mime: mimeType, fileUrl } = uploaded;
 
       let thumbnailUrl: string | undefined;
