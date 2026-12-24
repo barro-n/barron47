@@ -436,6 +436,19 @@
   grid-column: 1 / -1;
 }
 
+.admin-server-file-picker {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.admin-server-file-fields {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+
 .admin-form-actions {
   display: flex;
   gap: 8px;

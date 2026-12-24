@@ -27,6 +27,7 @@ import {
   shelfCatalogToContentItems,
 } from "@/app/shelf/catalog";
 import { UPLOAD_CHUNK_BYTES } from "@/app/lib/upload-chunks";
+import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getFlagUrl } from "@/app/lib/flags";
@@ -34,6 +35,7 @@ import "./admin.css";
 
 type AdminTab =
   | "upload"
+  | "server-file"
   | "article"
   | "index"
   | "chat"
@@ -209,7 +211,7 @@ export default function AdminPage() {
   const [devBypassAllowed, setDevBypassAllowed] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>("index");
-  const isContentTab = tab === "upload" || tab === "article" || tab === "index";
+  const isContentTab = tab === "upload" || tab === "server-file" || tab === "article" || tab === "index";
   const [chatCount, setChatCount] = useState<number>(0);
   const [chatBackupDir, setChatBackupDir] = useState<string>("/var/lib/barron47/chat-backups");
   const [chatBackups, setChatBackups] = useState<ChatBackupEntry[]>([]);
@@ -1353,6 +1355,12 @@ export default function AdminPage() {
                 }}>
                 {uploading ? "Upload in progress" : selectedFile ? "Upload details" : "Upload file"}
               </button>
+              {indexFilterApp === "shelf" && (
+                <button type="button" className={tab === "server-file" ? "admin-subtab active" : "admin-subtab"}
+                  onClick={() => setTab("server-file")}>
+                  List server file
+                </button>
+              )}
               {(indexFilterApp === "reader" || indexFilterApp === "all" || tab === "article") && (
                 <button type="button" className={tab === "article" ? "admin-subtab active" : "admin-subtab"}
                   onClick={() => setTab("article")}>
@@ -1365,6 +1373,26 @@ export default function AdminPage() {
                 </button>
               )}
             </nav>
+          )}
+
+          {tab === "server-file" && storageMode !== "disk" && (
+            <div className="admin-panel">
+              <p>The server library must be loaded before creating a listing.</p>
+              <button type="button" className="admin-btn-ghost" onClick={() => void loadIndex()}>Reload library</button>
+            </div>
+          )}
+          {tab === "server-file" && storageMode === "disk" && (
+            <ExistingShelfFile
+              listedFiles={new Set(managedEntries.flatMap(({ item }) =>
+                item.targetApp === "shelf" && item.filename ? [item.filename] : []
+              ))}
+              uploadPoster={uploadBinaryFile}
+              onSave={async (item) => {
+                await persistItem(item);
+                openLibrary("shelf");
+                setStatusMessage(`Listed "${item.title}" in Shelf.`);
+              }}
+            />
           )}
 
           {tab === "upload" && (

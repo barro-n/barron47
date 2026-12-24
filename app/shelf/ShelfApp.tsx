@@ -517,10 +517,15 @@ export default function ShelfApp({
                 const video = event.currentTarget;
                 saveProgress(playingMovie.id, video.duration, video.duration);
               }}
-              onError={() => {
-                setVideoError(
-                  `Could not stream ${playingMovie.filename}. Make sure the file is in the server root or /media folder.`,
-                );
+              onError={(event) => {
+                const code = event.currentTarget.error?.code;
+                if (code === 2) {
+                  setVideoError("The connection to the media server was interrupted. Try playing again.");
+                } else if (code === 3) {
+                  setVideoError("The browser received the file but could not decode it. Try an MP4 with H.264 video and AAC audio.");
+                } else {
+                  setVideoError("The media URL could not be loaded or the format is unsupported. Try the Download link to check whether the file is reachable.");
+                }
               }}
             />
           )}
