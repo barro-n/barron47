@@ -1,3 +1,5 @@
+import { UPLOAD_CHUNK_BYTES } from "./app/lib/upload-chunks";
+import { saveUploadChunk, UploadRequestError } from "./app/lib/upload-store";
 import { getHealth, recordHttpError } from "./app/lib/health";
 import fs from "node:fs";
 import os from "node:os";
@@ -221,6 +223,9 @@ function readRequestBody(req: IncomingMessage, maxBytes = 10 * 1024 * 1024): Pro
     });
     req.on("end", () => resolve(Buffer.concat(chunks)));
     req.on("error", reject);
+    req.on("close", () => {
+      if (!req.complete) reject(new Error("Request interrupted."));
+    });
   });
 }
 
@@ -481,47 +486,52 @@ function handleLocalContentRequest(
       return;
     }
 
-    const rawHeaderName = String(req.headers["x-file-name"] ?? "");
-    const decodedName = rawHeaderName ? decodeURIComponent(rawHeaderName) : "";
-    const filename = sanitizeFilename(decodedName || `upload-${Date.now()}.bin`);
+    const id = String(req.headers["x-upload-id"] ?? "");
+    const total = Number(req.headers["x-upload-size"]);
+    const offset = Number(req.headers["x-upload-offset"]);
+    const length = Math.min(UPLOAD_CHUNK_BYTES, total - offset);
+    const declaredLength = req.headers["content-length"];
+    if (!/^[0-9a-f-]{36}$/.test(id) || !Number.isSafeInteger(total) || total <= 0 ||
+        !Number.isSafeInteger(offset) || offset < 0 || offset >= total || offset % UPLOAD_CHUNK_BYTES !== 0 ||
+        (declaredLength !== undefined && Number(declaredLength) !== length)) {
+      req.resume();
+      sendJson(res, 400, { error: "Invalid upload chunk. Reload the admin page and try again." });
+      return;
+    }
+
+    let filename: string;
+    try {
+      filename = sanitizeFilename(decodeURIComponent(String(req.headers["x-file-name"] ?? "")));
+    } catch {
+      req.resume();
+      sendJson(res, 400, { error: "Invalid upload filename." });
+      return;
+    }
     const ext = path.extname(filename).toLowerCase();
-    const mime = UPLOAD_MIME[ext];
+    const mime = Object.hasOwn(UPLOAD_MIME, ext) ? UPLOAD_MIME[ext] : undefined;
     if (!mime) {
       req.resume();
       sendJson(res, 415, { error: `Unsupported file extension "${ext || "unknown"}".` });
       return;
     }
-
-    const isVideo = Boolean(VIDEO_MIME[ext]);
+    const isVideo = Object.hasOwn(VIDEO_MIME, ext);
     const { mediaDir, uploadsDir } = resolveStorageDirs();
-    const destDir = path.resolve(isVideo ? mediaDir : uploadsDir);
-    fs.mkdirSync(destDir, { recursive: true });
-    const destPath = path.resolve(destDir, filename);
-    if (!destPath.startsWith(destDir + path.sep)) {
-      req.resume();
-      sendJson(res, 400, { error: "Invalid destination filename." });
-      return;
-    }
-
-    const writeStream = fs.createWriteStream(destPath);
-    let sizeBytes = 0;
-
-    req.on("data", (chunk: Buffer) => {
-      sizeBytes += chunk.length;
-    });
-
-    req.pipe(writeStream);
-
-    writeStream.on("finish", () => {
-      const fileUrl = isVideo
-        ? `/api/shelf/media/${encodeURIComponent(filename)}`
-        : `/api/admin/uploads/${encodeURIComponent(filename)}`;
-      sendJson(res, 200, { filename, sizeBytes, mime, fileUrl, isVideo });
-    });
-
-    writeStream.on("error", () => {
-      sendJson(res, 500, { error: "Failed to write uploaded file." });
-    });
+    const destination = path.join(isVideo ? mediaDir : uploadsDir, filename);
+    void readRequestBody(req, UPLOAD_CHUNK_BYTES)
+      .then(async (body) => {
+        if (body.length !== length) throw new UploadRequestError(400, "Incomplete upload chunk.");
+        const nextOffset = await saveUploadChunk(id, destination, total, offset, body);
+        const fileUrl = `${isVideo ? "/api/shelf/media" : "/api/admin/uploads"}/${encodeURIComponent(filename)}`;
+        sendJson(res, 200, { nextOffset, ...(nextOffset === total && { filename, sizeBytes: total, mime, fileUrl }) });
+      })
+      .catch((error: unknown) => {
+        if (res.destroyed) return;
+        if (error instanceof UploadRequestError) {
+          sendJson(res, error.status, { error: error.message });
+        } else {
+          sendJson(res, 500, { error: "Could not save the upload. Check server disk space and storage permissions." });
+        }
+      });
     return;
   }
 

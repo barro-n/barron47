@@ -26,6 +26,7 @@ import {
   formatFileSize,
   shelfCatalogToContentItems,
 } from "@/app/shelf/catalog";
+import { UPLOAD_CHUNK_BYTES } from "@/app/lib/upload-chunks";
 import HealthDashboard from "./HealthDashboard";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getFlagUrl } from "@/app/lib/flags";
@@ -147,40 +148,57 @@ class AdminAuthError extends Error {
   }
 }
 
-async function uploadBinaryFile(file: File): Promise<{
-  filename: string;
-  sizeBytes: number;
-  mime: string;
-  fileUrl: string;
-}> {
-  const res = await fetch("/api/admin/upload", {
-    method: "POST",
-    credentials: "same-origin",
-    headers: {
-      "x-file-name": encodeURIComponent(file.name),
-      "content-type": file.type || "application/octet-stream",
-    },
-    body: file,
-  });
-  const payload = (await res.json().catch(() => ({}))) as {
-    filename?: string;
-    sizeBytes?: number;
-    mime?: string;
-    fileUrl?: string;
-    error?: string;
-  };
-  if (res.status === 401 || res.status === 403) {
-    throw new AdminAuthError(payload.error || "Admin session expired. Sign in again.");
+const uploadSessions = new WeakMap<File, { id: string; offset: number; result?: UploadedFile }>();
+type UploadedFile = { filename: string; sizeBytes: number; mime: string; fileUrl: string };
+
+async function uploadBinaryFile(file: File, onProgress?: (saved: number) => void): Promise<UploadedFile> {
+  if (!file.size) throw new Error("Select a file that is not empty.");
+  const session = uploadSessions.get(file) ?? { id: crypto.randomUUID(), offset: 0 };
+  uploadSessions.set(file, session);
+  onProgress?.(session.offset);
+  if (session.result) return session.result;
+
+  while (session.offset < file.size) {
+    const end = Math.min(session.offset + UPLOAD_CHUNK_BYTES, file.size);
+    let response: Response;
+    try {
+      response = await fetch("/api/admin/upload", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: {
+          "x-file-name": encodeURIComponent(file.name),
+          "x-upload-id": session.id,
+          "x-upload-offset": String(session.offset),
+          "x-upload-size": String(file.size),
+          "content-type": "application/octet-stream",
+        },
+        body: file.slice(session.offset, end),
+        signal: AbortSignal.timeout(120_000),
+      });
+    } catch {
+      throw new Error(`Connection interrupted after ${formatFileSize(session.offset)} was saved. Press Retry upload to continue.`);
+    }
+
+    const payload = await response.json().catch(() => ({})) as Partial<UploadedFile> & { nextOffset?: number; error?: string };
+    if (response.status === 401 || response.status === 403) {
+      throw new AdminAuthError(payload.error || "Admin session expired. Sign in again.");
+    }
+    if (response.status === 410) uploadSessions.delete(file);
+    if (!response.ok) throw new Error(payload.error || `Upload stopped (HTTP ${response.status}). Press Retry upload to continue.`);
+    if (payload.nextOffset !== end && payload.nextOffset !== file.size) {
+      throw new Error("The server could not confirm this chunk. Press Retry upload to continue.");
+    }
+    if (payload.nextOffset === file.size) {
+      if (!payload.filename || !payload.fileUrl || !payload.mime) {
+        throw new Error("The server did not confirm the completed file. Press Retry upload to continue.");
+      }
+      session.result = { filename: payload.filename, fileUrl: payload.fileUrl, mime: payload.mime, sizeBytes: file.size };
+    }
+    session.offset = payload.nextOffset;
+    onProgress?.(session.offset);
+    if (session.result) return session.result;
   }
-  if (!res.ok || !payload.filename || !payload.fileUrl) {
-    throw new Error(payload.error || `Upload failed (HTTP ${res.status}).`);
-  }
-  return {
-    filename: payload.filename,
-    sizeBytes: payload.sizeBytes ?? file.size,
-    mime: payload.mime ?? (file.type || "application/octet-stream"),
-    fileUrl: payload.fileUrl,
-  };
+  throw new Error("The server did not confirm the completed file.");
 }
 
 export default function AdminPage() {
@@ -263,6 +281,8 @@ export default function AdminPage() {
   const [movieDirector, setMovieDirector] = useState("");
   const [movieGenre, setMovieGenre] = useState("Documentary");
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [uploadPhase, setUploadPhase] = useState("Saving file");
   const [uploadError, setUploadError] = useState("");
 
   // Web article extractor & block editor state
@@ -627,6 +647,8 @@ export default function AdminPage() {
   };
 
   const applySelectedFile = (file: File) => {
+    if (uploading) return;
+    setUploadProgress(0);
     setSelectedFile(file);
     setUploadError("");
     const inferredKind = inferKindFromFilename(file.name);
@@ -644,6 +666,7 @@ export default function AdminPage() {
 
   const handleUploadSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
+    if (uploading) return;
     if (!selectedFile) {
       setUploadError("Select a file to upload.");
       return;
@@ -662,17 +685,19 @@ export default function AdminPage() {
     setStatusMessage(null);
 
     try {
-      const uploaded = await uploadBinaryFile(selectedFile);
+      setUploadPhase("Saving file");
+      const uploaded = await uploadBinaryFile(selectedFile, setUploadProgress);
       const { filename, sizeBytes, mime: mimeType, fileUrl } = uploaded;
 
       let thumbnailUrl: string | undefined;
       if (supportsThumbnail(fileKind) && thumbnailFile) {
+        setUploadPhase("Saving thumbnail");
         const uploadedThumb = await uploadBinaryFile(thumbnailFile);
         thumbnailUrl = uploadedThumb.fileUrl;
       }
 
       const item: ContentItem = {
-        id: `${resolvedApp}-${Date.now()}`,
+        id: `${resolvedApp}-${uploadSessions.get(selectedFile)?.id ?? crypto.randomUUID()}`,
         title: fileTitle.trim() || filename,
         kind: fileKind,
         targetApp: resolvedApp,
@@ -697,6 +722,7 @@ export default function AdminPage() {
           : {}),
       };
 
+      setUploadPhase("Adding to library");
       await persistItem(item);
       openLibrary(resolvedApp);
       setStatusMessage(`Uploaded "${item.title}" → ${resolvedApp}`);
@@ -1325,7 +1351,7 @@ export default function AdminPage() {
                   }
                   setTab("upload");
                 }}>
-                {selectedFile ? "Resume upload" : "Upload file"}
+                {uploading ? "Upload in progress" : selectedFile ? "Upload details" : "Upload file"}
               </button>
               {(indexFilterApp === "reader" || indexFilterApp === "all" || tab === "article") && (
                 <button type="button" className={tab === "article" ? "admin-subtab active" : "admin-subtab"}
@@ -1364,6 +1390,7 @@ export default function AdminPage() {
               >
                 <input
                   id="admin-file-input"
+                  disabled={uploading}
                   type="file"
                   accept=".mp4,.m4v,.mkv,.mov,.webm,.pdf,.md,.txt,.doc,.docx,.epub,.csv,.json,.png,.jpg,.jpeg,.webp,.mp3,.wav,.flac,.m4a,.ogg"
                   onChange={(event) => {
@@ -1560,6 +1587,15 @@ export default function AdminPage() {
                 </label>
               </div>
 
+              {selectedFile && (uploading || uploadError) && (
+                <div>
+                  <progress aria-label="File saved on server" value={uploadProgress} max={selectedFile.size || 1} />
+                  <p role="status">
+                    {uploading ? uploadPhase : "Upload stopped"} · {formatFileSize(uploadProgress)} of {formatFileSize(selectedFile.size)} saved
+                  </p>
+                </div>
+              )}
+
               {uploadError && (
                 <p className="admin-error" role="alert">
                   {uploadError}
@@ -1568,7 +1604,7 @@ export default function AdminPage() {
 
               <div className="admin-form-actions">
                 <button type="submit" className="admin-btn-primary" disabled={uploading}>
-                  {uploading ? "Uploading…" : "Upload"}
+                  {uploading ? "Uploading…" : uploadError ? "Retry upload" : "Upload"}
                 </button>
               </div>
             </form>
