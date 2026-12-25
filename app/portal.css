@@ -163,7 +163,7 @@
   opacity: 0.9;
 }
 
-.portal-snow-canvas {
+.portal-snow-ground-canvas {
   position: fixed;
   inset: 0;
   width: 100vw;
@@ -172,11 +172,20 @@
   z-index: 50;
 }
 
+.portal-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 95;
+}
+
 .portal-dev-switcher {
   position: fixed;
   left: 12px;
   bottom: 46px;
-  z-index: 80;
+  z-index: 55;
   display: inline-flex;
   align-items: center;
   gap: 4px;

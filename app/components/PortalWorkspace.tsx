@@ -161,6 +161,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [frSent, setFrSent] = useState(false);
   const [promoSlide, setPromoSlide] = useState(0);
   const [promoPaused, setPromoPaused] = useState(false);
+  const [snowEnabled, setSnowEnabled] = useState(true);
   const [showcardSlides, setShowcardSlides] = useState<ShowcardSlide[]>([]);
   const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [profileWinPos, setProfileWinPos] = useState<{ x: number; y: number; min: boolean }>({
@@ -532,7 +533,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           <AppLoadingBar name="barron47" />
         </div>
       )}
-      <ChristmasSnow previewMaxSnow={devMode} />
+      {snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
       <header className="portal-header" data-season="christmas">
         <div className="portal-brand-wrap">
           <PortalBrand />
@@ -549,6 +550,24 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           <span className="portal-xmas-star" aria-hidden="true">&#10052;</span>
         </div>
         <div className="portal-header-links">
+          <button
+            type="button"
+            onClick={() => setSnowEnabled((prev) => !prev)}
+            aria-pressed={!snowEnabled}
+            title={snowEnabled ? "Hide snow" : "Show snow"}
+            style={
+              !snowEnabled
+                ? {
+                    background: "#6d1a2c",
+                    color: "#ffffff",
+                    borderColor: "#a23049",
+                  }
+                : undefined
+            }
+          >
+            {snowEnabled ? "❄ SNOW: ON" : "❄ SNOW: OFF"}
+          </button>
+          <span className="portal-header-sep" aria-hidden="true">|</span>
           {!sessionChecked ? null : sessionUser ? (
             <>
               <div className="portal-header-account">
@@ -694,7 +713,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}`}
             style={
               win.maximized
-                ? { zIndex: 30 + index }
+                ? { zIndex: 60 + index }
                 : {
                     left: win.x,
                     top: win.y,
@@ -782,9 +801,11 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             onMouseEnter={() => setPromoPaused(true)}
             onMouseLeave={() => setPromoPaused(false)}
           >
-            <div className="portal-hc-toast-bar">
-              <span>{slide.badge}</span>
-            </div>
+            {slide.badge && (
+              <div className="portal-hc-toast-bar">
+                <span>{slide.badge}</span>
+              </div>
+            )}
 
             <div className="portal-hc-toast-body">
               <div className="portal-hc-toast-stage">

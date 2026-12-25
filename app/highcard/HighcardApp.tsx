@@ -146,6 +146,8 @@ export default function HighcardApp() {
   const [musicVol, setMusicVol] = useState<number>(35);
   const [uiScale, setUiScale] = useState<number>(1);
   const [autoFitScale, setAutoFitScale] = useState<number>(1);
+  const [dismissRotatePrompt, setDismissRotatePrompt] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
   const [collTab, setCollTab] = useState<"jokers" | "planets" | "tarots" | "badges">("jokers");
   const [shaking, setShaking] = useState(false);
@@ -205,6 +207,52 @@ export default function HighcardApp() {
     highcardAudio.setMusicIntensity(run.phase === "playing" && run.blind === "boss");
   }, [run.phase, run.blind]);
 
+  // Track fullscreen state and support locking orientation to landscape where browsers allow it.
+  useEffect(() => {
+    const syncFullscreen = () => {
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(doc.fullscreenElement || doc.webkitFullscreenElement));
+    };
+    syncFullscreen();
+    document.addEventListener("fullscreenchange", syncFullscreen);
+    document.addEventListener("webkitfullscreenchange", syncFullscreen);
+    return () => {
+      document.removeEventListener("fullscreenchange", syncFullscreen);
+      document.removeEventListener("webkitfullscreenchange", syncFullscreen);
+    };
+  }, []);
+
+  const toggleFullscreen = async () => {
+    const doc = document as Document & {
+      webkitFullscreenElement?: Element | null;
+      webkitExitFullscreen?: () => Promise<void> | void;
+    };
+    const activeEl = doc.fullscreenElement || doc.webkitFullscreenElement;
+    try {
+      if (activeEl) {
+        if (doc.exitFullscreen) await doc.exitFullscreen();
+        else if (doc.webkitExitFullscreen) await doc.webkitExitFullscreen();
+        return;
+      }
+      const target = (rootRef.current ?? document.documentElement) as HTMLElement & {
+        webkitRequestFullscreen?: () => Promise<void> | void;
+      };
+      if (target.requestFullscreen) {
+        await target.requestFullscreen();
+      } else if (target.webkitRequestFullscreen) {
+        await target.webkitRequestFullscreen();
+      }
+      const orientation = screen.orientation as ScreenOrientation & {
+        lock?: (type: "landscape") => Promise<void>;
+      };
+      if (orientation?.lock) {
+        await orientation.lock("landscape");
+      }
+    } catch {
+      // Orientation lock or fullscreen is unsupported in some mobile browsers (e.g. iOS Safari tabs).
+    }
+  };
+
   // Auto-scale gameplay UI to fit its portal window cleanly on resize
   useEffect(() => {
     if (view !== "game") return;
@@ -214,7 +262,9 @@ export default function HighcardApp() {
       const w = node.clientWidth;
       const h = node.clientHeight;
       if (w <= 0 || h <= 0) return;
-      if (window.innerWidth <= 780) {
+      const isPortraitNarrow = window.innerWidth <= 780 && window.innerHeight >= window.innerWidth;
+      const isLandscapePhone = window.innerWidth > window.innerHeight && window.innerHeight <= 540;
+      if (isPortraitNarrow || isLandscapePhone) {
         setAutoFitScale(1);
         return;
       }
@@ -1196,9 +1246,47 @@ export default function HighcardApp() {
     />;
   }
 
+  const renderRotateOverlay = () => {
+    if (dismissRotatePrompt) return null;
+    return (
+      <div className="hc-rotate-overlay" role="dialog" aria-modal="true" aria-label="Rotate device">
+        <div className="hc-rotate-card">
+          <div className="hc-rotate-icon" aria-hidden="true">
+            <svg width="56" height="56" viewBox="0 0 64 64" fill="none">
+              <rect x="20" y="8" width="24" height="44" rx="4" stroke="#facc15" strokeWidth="3" fill="#0f2920" />
+              <circle cx="32" cy="45" r="2.5" fill="#facc15" />
+              <path d="M12 36a22 22 0 0 1 8-19" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" />
+              <path d="M16 14l5 2-2 5" stroke="#94a3b8" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </div>
+          <h3>Rotate Your Phone</h3>
+          <p>HIGHCARD plays best in landscape mode.</p>
+          <div className="hc-rotate-actions">
+            <button
+              type="button"
+              className="hc-btn-play"
+              onClick={() => {
+                void toggleFullscreen();
+              }}
+            >
+              Fullscreen &amp; Rotate
+            </button>
+            <button
+              type="button"
+              className="hc-btn-sub"
+              onClick={() => setDismissRotatePrompt(true)}
+            >
+              Play in portrait anyway
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   if (view === "title") {
     return (
-      <div className="hc-root hc-title-screen">
+      <div ref={rootRef} className="hc-root hc-title-screen">
         <div className="hc-title-bg-cards" aria-hidden="true">
           {titleJokers.map((id, index) => (
             <div key={id} className={`hc-float-card c${index + 1}`}>
@@ -1325,6 +1413,7 @@ export default function HighcardApp() {
         {renderLeaderboardModal()}
         {renderSettingsModal()}
         {renderConfirmModal()}
+        {renderRotateOverlay()}
       </div>
     );
   }
@@ -1434,6 +1523,17 @@ export default function HighcardApp() {
           </button>
           <button type="button" className="hc-btn-sub" onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}>
             {speed}×
+          </button>
+          <button
+            type="button"
+            className="hc-btn-sub hc-btn-fullscreen"
+            onClick={() => {
+              void toggleFullscreen();
+            }}
+            title={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+            aria-label={isFullscreen ? "Exit fullscreen" : "Enter fullscreen"}
+          >
+            {isFullscreen ? "Exit Full" : "Fullscreen"}
           </button>
         </div>
 
@@ -2010,6 +2110,7 @@ export default function HighcardApp() {
       {renderLeaderboardModal()}
       {renderSettingsModal()}
       {renderConfirmModal()}
+      {renderRotateOverlay()}
     </div>
   );
 }

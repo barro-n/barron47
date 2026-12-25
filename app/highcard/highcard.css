@@ -1497,7 +1497,192 @@
   }
 }
 
-@media (max-width: 780px) {
+.hc-btn-fullscreen {
+  grid-column: 1 / -1;
+}
+
+.hc-rotate-overlay {
+  display: none;
+}
+
+.hc-rotate-card {
+  max-width: 300px;
+  padding: 24px 20px;
+  border-radius: 12px;
+  border: 2px solid #facc15;
+  background: linear-gradient(180deg, #102a21 0%, #071b14 100%);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.6);
+  text-align: center;
+  color: #f8fafc;
+}
+
+.hc-rotate-icon {
+  display: flex;
+  justify-content: center;
+  margin-bottom: 10px;
+  animation: hc-phone-tilt 2.2s ease-in-out infinite;
+}
+
+@keyframes hc-phone-tilt {
+  0%, 20% { transform: rotate(0deg); }
+  55%, 80% { transform: rotate(-90deg); }
+  100% { transform: rotate(0deg); }
+}
+
+.hc-rotate-card h3 {
+  margin: 0 0 6px;
+  font-size: 24px;
+  color: #facc15;
+  font-weight: 400;
+}
+
+.hc-rotate-card p {
+  margin: 0 0 16px;
+  font-size: 16px;
+  color: #cbd5e1;
+}
+
+.hc-rotate-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+@media (orientation: portrait) and (max-width: 900px) and (pointer: coarse) {
+  .hc-rotate-overlay {
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(7, 27, 20, 0.96);
+    backdrop-filter: blur(6px);
+  }
+}
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .hc-root {
+    grid-template-columns: 168px minmax(0, 1fr);
+    min-height: 0;
+    height: 100%;
+    font-size: 14px;
+  }
+  .hc-sidebar {
+    padding: 6px 8px;
+    gap: 5px;
+    overflow-y: auto;
+  }
+  .hc-blind-card {
+    padding: 6px 7px;
+    gap: 3px;
+  }
+  .hc-blind-kicker {
+    font-size: 9px;
+  }
+  .hc-blind-name {
+    font-size: 15px;
+  }
+  .hc-blind-desc {
+    font-size: 10px;
+  }
+  .hc-target-row,
+  .hc-round-score {
+    padding: 3px 6px;
+    font-size: 11px;
+  }
+  .hc-score-box {
+    padding: 5px 6px;
+    gap: 3px;
+  }
+  .hc-hand-name {
+    font-size: 14px;
+  }
+  .hc-pill {
+    padding: 2px 6px;
+    font-size: 14px;
+  }
+  .hc-stats-grid {
+    gap: 4px;
+  }
+  .hc-stat {
+    padding: 3px 4px;
+  }
+  .hc-stat-label {
+    font-size: 9px;
+  }
+  .hc-stat-val {
+    font-size: 15px;
+  }
+  .hc-side-actions {
+    gap: 3px;
+  }
+  .hc-seed {
+    font-size: 9px;
+  }
+  .hc-table {
+    padding: 5px 8px 6px;
+    gap: 4px;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .hc-row-meta {
+    margin-bottom: 2px;
+    font-size: 10px;
+  }
+  .hc-jokers {
+    min-height: 62px;
+    gap: 5px;
+    padding-bottom: 2px;
+  }
+  .hc-joker {
+    min-width: 72px;
+    padding: 4px;
+  }
+  .hc-sprite-frame {
+    width: 30px;
+    height: 30px;
+  }
+  .hc-joker-name {
+    font-size: 10px;
+  }
+  .hc-joker-desc {
+    font-size: 9px;
+  }
+  .hc-stage {
+    gap: 4px;
+    padding: 2px 0;
+  }
+  .hc-hand-row {
+    gap: 4px;
+  }
+  .hc-card {
+    width: 56px;
+    min-width: 48px;
+    height: 80px;
+  }
+  .hc-title-screen {
+    padding: 10px 14px;
+    overflow-y: auto;
+  }
+  .hc-title-card {
+    padding: 12px 16px;
+    gap: 8px;
+  }
+  .hc-title-logo img {
+    max-height: 64px;
+    width: auto;
+  }
+  .hc-title-stats {
+    gap: 6px;
+  }
+  .hc-title-actions {
+    gap: 6px;
+  }
+}
+
+@media (max-width: 780px) and (orientation: portrait) {
   .hc-top-row {
     grid-template-columns: 1fr;
   }

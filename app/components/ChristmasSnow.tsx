@@ -215,19 +215,22 @@ function drawSnowmanBuild(
 }
 
 export function ChristmasSnow({ previewMaxSnow = false }: { previewMaxSnow?: boolean }) {
+  const groundCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
+    const groundCanvas = groundCanvasRef.current;
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    if (!groundCanvas || !canvas) return;
     if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return;
 
     const requested = parseDeepLink(window.location.search).snow;
     const mode: SnowMode = requested ?? "gentle";
     if (mode === "off") return;
 
+    const groundCtx = groundCanvas.getContext("2d");
     const ctx = canvas.getContext("2d");
-    if (!ctx) return;
+    if (!groundCtx || !ctx) return;
 
     let width = window.innerWidth;
     let height = window.innerHeight;
@@ -237,11 +240,16 @@ export function ChristmasSnow({ previewMaxSnow = false }: { previewMaxSnow?: boo
       width = window.innerWidth;
       height = window.innerHeight;
       dpr = Math.min(window.devicePixelRatio || 1, 2);
-      canvas.width = Math.max(1, Math.floor(width * dpr));
-      canvas.height = Math.max(1, Math.floor(height * dpr));
-      canvas.style.width = `${width}px`;
-      canvas.style.height = `${height}px`;
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (const [el, c] of [
+        [groundCanvas, groundCtx],
+        [canvas, ctx],
+      ] as const) {
+        el.width = Math.max(1, Math.floor(width * dpr));
+        el.height = Math.max(1, Math.floor(height * dpr));
+        el.style.width = `${width}px`;
+        el.style.height = `${height}px`;
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
     };
 
     applySize();
@@ -278,6 +286,7 @@ export function ChristmasSnow({ previewMaxSnow = false }: { previewMaxSnow?: boo
       lastTime = now;
 
       if (document.visibilityState === "visible") {
+        groundCtx.clearRect(0, 0, width, height);
         ctx.clearRect(0, 0, width, height);
         stepSnowDrift(drift, mode, dt);
         elapsedSeconds += dt;
@@ -315,7 +324,7 @@ export function ChristmasSnow({ previewMaxSnow = false }: { previewMaxSnow?: boo
         const snowmanX = Math.round(width * 0.5);
         if (snowmanBuild > 0) {
           const pixelSize = width <= 780 ? 3 : 4;
-          drawSnowmanBuild(ctx, snowmanX, drift, height, pixelSize, snowmanBuild);
+          drawSnowmanBuild(groundCtx, snowmanX, drift, height, pixelSize, snowmanBuild);
         }
 
         const showChildSnowman = elapsedSeconds >= 40;
@@ -325,10 +334,10 @@ export function ChristmasSnow({ previewMaxSnow = false }: { previewMaxSnow?: boo
         if (childSnowmanBuild > 0) {
           const childX = Math.round(snowmanX + (width <= 780 ? 58 : 82));
           const childPixelSize = width <= 780 ? 2 : 3;
-          drawSnowmanBuild(ctx, childX, drift, height, childPixelSize, childSnowmanBuild);
+          drawSnowmanBuild(groundCtx, childX, drift, height, childPixelSize, childSnowmanBuild);
         }
 
-        drawSnowDrift(ctx, drift, height, {
+        drawSnowDrift(groundCtx, drift, height, {
           subtle: "rgba(180, 180, 186, 0.5)",
           body: "rgba(242, 242, 245, 0.9)",
           crest: "rgba(150, 150, 156, 0.65)",
@@ -346,5 +355,10 @@ export function ChristmasSnow({ previewMaxSnow = false }: { previewMaxSnow?: boo
     };
   }, [previewMaxSnow]);
 
-  return <canvas ref={canvasRef} className="portal-snow-canvas" aria-hidden="true" />;
+  return (
+    <>
+      <canvas ref={groundCanvasRef} className="portal-snow-ground-canvas" aria-hidden="true" />
+      <canvas ref={canvasRef} className="portal-snow-canvas" aria-hidden="true" />
+    </>
+  );
 }
