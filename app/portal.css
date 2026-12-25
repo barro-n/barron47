@@ -1474,7 +1474,7 @@
     flex-shrink: 0;
   }
 
-  /* Full-screen app windows on mobile for comfortable touch use */
+  /* Full-screen app windows on mobile — hide the window manager bar and show only a compact close button */
   .win-app {
     left: 0 !important;
     top: 0 !important;
@@ -1489,21 +1489,46 @@
   }
 
   .win-app-title {
+    position: absolute;
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    left: auto;
+    z-index: 40;
     cursor: default;
-    padding: 8px 8px 8px 12px;
-    font-size: 13px;
-    padding-top: max(8px, env(safe-area-inset-top));
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    pointer-events: none;
+    text-shadow: none;
+  }
+
+  .win-app-title > span {
+    display: none;
   }
 
   .win-app-controls {
-    gap: 6px;
+    gap: 0;
   }
 
-  .win-app-controls button {
+  .win-app-controls button:not(:last-child) {
+    display: none;
+  }
+
+  .win-app-controls button:last-child {
+    pointer-events: auto;
     width: 28px;
-    height: 26px;
-    font-size: 14px;
-    line-height: 22px;
+    height: 28px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(0, 0, 0, 0.65);
+    color: #ffffff;
+    font-size: 16px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
 
   .win-app-resize {
@@ -1558,5 +1583,68 @@
 
   .portal-main {
     grid-template-columns: 1fr;
+  }
+}
+
+/* Full-screen app windows with close-only button on landscape phones */
+@media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  .win-app {
+    left: 0 !important;
+    top: 0 !important;
+    right: 0 !important;
+    bottom: 0 !important;
+    width: 100% !important;
+    height: 100dvh !important;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    z-index: 60 !important;
+  }
+
+  .win-app-title {
+    position: absolute;
+    top: max(6px, env(safe-area-inset-top));
+    right: max(6px, env(safe-area-inset-right));
+    left: auto;
+    z-index: 40;
+    cursor: default;
+    padding: 0;
+    background: transparent;
+    border: 0;
+    box-shadow: none;
+    pointer-events: none;
+    text-shadow: none;
+  }
+
+  .win-app-title > span {
+    display: none;
+  }
+
+  .win-app-controls {
+    gap: 0;
+  }
+
+  .win-app-controls button:not(:last-child) {
+    display: none;
+  }
+
+  .win-app-controls button:last-child {
+    pointer-events: auto;
+    width: 26px;
+    height: 26px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.35);
+    background: rgba(0, 0, 0, 0.65);
+    color: #ffffff;
+    font-size: 15px;
+    line-height: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
+  }
+
+  .win-app-resize {
+    display: none;
   }
 }

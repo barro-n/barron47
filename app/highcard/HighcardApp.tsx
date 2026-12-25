@@ -1094,24 +1094,27 @@ export default function HighcardApp() {
               No scores yet — sign in and play a run to claim #1!
             </div>
           ) : (
-            <div className="hc-hand-table">
+            <div className="hc-hand-table hc-lb-table">
               {leaderboard.map((entry) => (
-                <div key={entry.id} className="hc-hand-table-row">
-                  <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
-                    <strong style={{ color: entry.rank <= 3 ? "#f3c158" : "#94a3b8", minWidth: "28px" }}>
+                <div key={entry.id} className="hc-hand-table-row hc-lb-row">
+                  <span className="hc-lb-player">
+                    <strong className={`hc-lb-rank${entry.rank <= 3 ? " top" : ""}`}>
                       #{entry.rank}
                     </strong>
+                    {entry.color && (
+                      <span
+                        className="hc-lb-dot"
+                        style={{ backgroundColor: entry.color }}
+                        aria-hidden="true"
+                      />
+                    )}
                     <a
                       href={`/u/${encodeURIComponent(entry.username)}`}
-                      style={{
-                        color: entry.color || "#ffffff",
-                        textDecoration: "underline",
-                        fontWeight: 700,
-                      }}
+                      className="hc-lb-name"
                     >
                       {entry.username}
                     </a>
-                    {entry.won && <span style={{ color: "#f3c158" }} title="Ante 8 Winner">★</span>}
+                    {entry.won && <span className="hc-lb-star" title="Ante 8 Winner">★</span>}
                   </span>
                   <span className="hc-hand-table-nums">
                     <span className="hc-pill hc-pill-chips sm">Ante {entry.bestAnte}</span>
