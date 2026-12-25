@@ -32,7 +32,7 @@ export const DEFAULT_SHOWCARD_SLIDES: ShowcardSlide[] = [
     enabled: true,
     badge: "HAPPY HOLIDAYS",
     title: "Merry Christmas!",
-    body: "Wishing you a great holiday from barron47.com.",
+    body: "",
     theme: "xmas",
   },
   {

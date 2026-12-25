@@ -792,7 +792,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   <>
                     <div className="portal-hc-toast-xmas-icon" aria-hidden="true">❄ ★ ❄</div>
                     <strong className="portal-hc-toast-xmas-title">{slide.title}</strong>
-                    <p>{slide.body}</p>
+                    {slide.body && <p>{slide.body}</p>}
                   </>
                 ) : (
                   <>

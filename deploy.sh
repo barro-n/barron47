@@ -4,8 +4,8 @@
 # Usage:
 #   ./deploy.sh "Describe your change"
 #
-# By default, deploys already-committed HEAD (or commits ONLY already-staged changes).
-# Set AUTO_COMMIT=1 ./deploy.sh "msg" to opt into staging all changes with git add -A.
+# By default, stages and commits all changes (ignoring dirty submodule worktrees).
+# Set AUTO_COMMIT=0 ./deploy.sh "msg" to refuse auto-staging uncommitted changes.
 # Set SKIP_CHECKS=1 ./deploy.sh "msg" to skip local typecheck/lint/test (not recommended).
 
 set -euo pipefail
@@ -26,23 +26,20 @@ else
   echo "1/4 Skipping local checks (SKIP_CHECKS=1)."
 fi
 
-# 2. Commit (safe by default) & push changes to GitHub
+# 2. Commit & push changes to GitHub
 echo "2/4 Checking git status & pushing to GitHub..."
 git status --short
+DIRTY_FILES="$(git status --porcelain --ignore-submodules=dirty)"
 if ! git diff --cached --quiet; then
   git commit -m "$COMMIT_MSG"
-elif [ "${AUTO_COMMIT:-0}" = "1" ] && [ -n "$(git status --porcelain)" ]; then
+elif [ "${AUTO_COMMIT:-1}" = "1" ] && [ -n "$DIRTY_FILES" ]; then
   git add -A
   git commit -m "$COMMIT_MSG"
-else
-  # Block accidental deployment when tracked/untracked edits exist (ignoring only dirty submodule worktree)
-  DIRTY_FILES="$(git status --porcelain --ignore-submodules=dirty)"
-  if [ -n "$DIRTY_FILES" ]; then
-    echo "Refusing to auto-stage uncommitted changes:"
-    echo "$DIRTY_FILES"
-    echo "Stage intended files with 'git add ...' or pass AUTO_COMMIT=1 to commit all changes."
-    exit 1
-  fi
+elif [ -n "$DIRTY_FILES" ]; then
+  echo "Refusing to auto-stage uncommitted changes:"
+  echo "$DIRTY_FILES"
+  echo "Stage intended files with 'git add ...' or omit AUTO_COMMIT=0 to commit all changes."
+  exit 1
 fi
 git push
 
