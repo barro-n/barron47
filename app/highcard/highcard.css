@@ -822,12 +822,21 @@
   color: #facc15;
 }
 
-.hc-lb-dot {
-  width: 9px;
-  height: 9px;
-  border-radius: 999px;
+.hc-lb-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 3px;
+  object-fit: cover;
   flex-shrink: 0;
-  border: 1px solid rgba(255, 255, 255, 0.35);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+}
+
+.hc-lb-flag {
+  width: 16px;
+  height: 11px;
+  image-rendering: pixelated;
+  flex-shrink: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
 }
 
 .hc-lb-name {
@@ -838,6 +847,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.hc-lb-name.has-color {
+  padding: 1px 7px;
+  border-radius: 4px;
+  border: 1px solid transparent;
+  line-height: 1.25;
 }
 
 .hc-lb-name:hover {

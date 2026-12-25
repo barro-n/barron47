@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
+import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
 import {
   clearPendingTypesiteScore,
@@ -34,6 +35,7 @@ type LeaderboardEntry = {
   createdAt: string;
   rank: number;
   color: string | null;
+  avatarUrl?: string | null;
   flag: string | null;
 };
 
@@ -641,6 +643,7 @@ export default function TypesiteApp() {
               <div className="ts-lb-list">
                 {leaderboard.map((entry) => {
                   const flagUrl = getFlagUrl(entry.flag);
+                  const nameColors = entry.color ? getContrastBoxColors(entry.color, "#111111") : null;
                   const isMe =
                     currentUser &&
                     (entry.userId === currentUser.id ||
@@ -649,6 +652,16 @@ export default function TypesiteApp() {
                     <div key={entry.id} className={`ts-lb-row${isMe ? " me" : ""}`}>
                       <span className="ts-lb-rank">#{entry.rank}</span>
                       <span className="ts-lb-user">
+                        {entry.avatarUrl && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={entry.avatarUrl}
+                            alt=""
+                            width={16}
+                            height={16}
+                            className="ts-lb-avatar"
+                          />
+                        )}
                         {flagUrl && (
                           /* eslint-disable-next-line @next/next/no-img-element */
                           <img
@@ -662,8 +675,16 @@ export default function TypesiteApp() {
                         )}
                         <a
                           href={`/u/${encodeURIComponent(entry.username)}`}
-                          className="ts-lb-name"
-                          style={entry.color ? { color: entry.color } : undefined}
+                          className={`ts-lb-name${nameColors ? " has-color" : ""}`}
+                          style={
+                            nameColors
+                              ? {
+                                  color: nameColors.color,
+                                  backgroundColor: nameColors.backgroundColor,
+                                  borderColor: nameColors.borderColor,
+                                }
+                              : undefined
+                          }
                         >
                           {entry.username}
                         </a>

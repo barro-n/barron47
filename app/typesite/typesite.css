@@ -562,12 +562,27 @@
   width: 15px;
 }
 
+.ts-lb-avatar {
+  border: 1px solid rgba(0, 0, 0, 0.25);
+  border-radius: 3px;
+  flex-shrink: 0;
+  height: 16px;
+  object-fit: cover;
+  width: 16px;
+}
+
 .ts-lb-name {
   color: #111111;
   font-weight: 700;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.ts-lb-name.has-color {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 1px 5px;
 }
 
 .ts-lb-acc {

@@ -32,6 +32,7 @@ import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
 import { ShowcardEditor } from "./ShowcardEditor";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
+import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
 import "./admin.css";
 
@@ -103,6 +104,20 @@ type ManagedTypesiteEntry = {
   rawWpm: number;
   accuracy: number;
   elapsedSec: number;
+  createdAt: string;
+  rank: number;
+  avatarUrl: string | null;
+  color: string | null;
+  flag: string | null;
+};
+
+type ManagedHighcardEntry = {
+  id: string;
+  userId: string;
+  username: string;
+  bestAnte: number;
+  highestHand: number;
+  won: boolean;
   createdAt: string;
   rank: number;
   avatarUrl: string | null;
@@ -270,9 +285,10 @@ export default function AdminPage() {
   const [bgptTestReply, setBgptTestReply] = useState<string | null>(null);
 
   // Leaderboard management state
-  const [lbApp, setLbApp] = useState<"tetris" | "typesite">("tetris");
+  const [lbApp, setLbApp] = useState<"tetris" | "typesite" | "highcard">("tetris");
   const [lbEntries, setLbEntries] = useState<ManagedLeaderboardEntry[]>([]);
   const [tsEntries, setTsEntries] = useState<ManagedTypesiteEntry[]>([]);
+  const [hcEntries, setHcEntries] = useState<ManagedHighcardEntry[]>([]);
   const [lbQuery, setLbQuery] = useState("");
   const [lbLoading, setLbLoading] = useState(false);
   const [lbConfirmDeleteId, setLbConfirmDeleteId] = useState<string | null>(null);
@@ -1285,14 +1301,29 @@ export default function AdminPage() {
               setLbConfirmDeleteId(null);
               setLbConfirmClearAll(false);
               setLbLoading(true);
-              void fetch("/api/admin/leaderboard", { credentials: "same-origin", cache: "no-store" })
-                .then((res) => (res.ok ? res.json() : null))
-                .then((raw) => {
-                  const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
-                  if (Array.isArray(data?.entries)) setLbEntries(data.entries);
-                })
-                .catch(() => {})
-                .finally(() => setLbLoading(false));
+              void Promise.all([
+                fetch("/api/admin/leaderboard", { credentials: "same-origin", cache: "no-store" })
+                  .then((res) => (res.ok ? res.json() : null))
+                  .then((raw) => {
+                    const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
+                    if (Array.isArray(data?.entries)) setLbEntries(data.entries);
+                  })
+                  .catch(() => {}),
+                fetch("/api/admin/typesite-leaderboard", { credentials: "same-origin", cache: "no-store" })
+                  .then((res) => (res.ok ? res.json() : null))
+                  .then((raw) => {
+                    const data = raw as { entries?: ManagedTypesiteEntry[] } | null;
+                    if (Array.isArray(data?.entries)) setTsEntries(data.entries);
+                  })
+                  .catch(() => {}),
+                fetch("/api/admin/highcard-leaderboard", { credentials: "same-origin", cache: "no-store" })
+                  .then((res) => (res.ok ? res.json() : null))
+                  .then((raw) => {
+                    const data = raw as { entries?: ManagedHighcardEntry[] } | null;
+                    if (Array.isArray(data?.entries)) setHcEntries(data.entries);
+                  })
+                  .catch(() => {}),
+              ]).finally(() => setLbLoading(false));
             }}
           >
             Leaderboard
@@ -2175,11 +2206,49 @@ export default function AdminPage() {
                 >
                   TypeSite ({tsEntries.length})
                 </button>
+                <button
+                  type="button"
+                  role="tab"
+                  aria-selected={lbApp === "highcard"}
+                  className={lbApp === "highcard" ? "admin-subtab active" : "admin-subtab"}
+                  onClick={() => {
+                    setLbApp("highcard");
+                    setLbConfirmDeleteId(null);
+                    setLbConfirmClearAll(false);
+                    setLbLoading(true);
+                    void fetch("/api/admin/highcard-leaderboard", {
+                      credentials: "same-origin",
+                      cache: "no-store",
+                    })
+                      .then((res) => (res.ok ? res.json() : null))
+                      .then((raw) => {
+                        const data = raw as { entries?: ManagedHighcardEntry[] } | null;
+                        if (Array.isArray(data?.entries)) setHcEntries(data.entries);
+                      })
+                      .finally(() => setLbLoading(false));
+                  }}
+                >
+                  HIGHCARD ({hcEntries.length})
+                </button>
               </div>
 
               <div className="admin-panel-head">
-                <h2>{lbApp === "typesite" ? "TypeSite" : "Tetris"} Leaderboard Management</h2>
-                <span>{lbApp === "typesite" ? tsEntries.length : lbEntries.length} / 100</span>
+                <h2>
+                  {lbApp === "typesite"
+                    ? "TypeSite"
+                    : lbApp === "highcard"
+                      ? "HIGHCARD"
+                      : "Tetris"}{" "}
+                  Leaderboard Management
+                </h2>
+                <span>
+                  {lbApp === "typesite"
+                    ? tsEntries.length
+                    : lbApp === "highcard"
+                      ? hcEntries.length
+                      : lbEntries.length}{" "}
+                  / 100
+                </span>
               </div>
 
               <div style={{ display: "flex", flexWrap: "wrap", gap: "8px", alignItems: "center" }}>
@@ -2197,13 +2266,20 @@ export default function AdminPage() {
                   onClick={() => {
                     setLbLoading(true);
                     const endpoint =
-                      lbApp === "typesite" ? "/api/admin/typesite-leaderboard" : "/api/admin/leaderboard";
+                      lbApp === "typesite"
+                        ? "/api/admin/typesite-leaderboard"
+                        : lbApp === "highcard"
+                          ? "/api/admin/highcard-leaderboard"
+                          : "/api/admin/leaderboard";
                     void fetch(endpoint, { credentials: "same-origin", cache: "no-store" })
                       .then((res) => (res.ok ? res.json() : null))
                       .then((raw) => {
                         if (lbApp === "typesite") {
                           const data = raw as { entries?: ManagedTypesiteEntry[] } | null;
                           if (Array.isArray(data?.entries)) setTsEntries(data.entries);
+                        } else if (lbApp === "highcard") {
+                          const data = raw as { entries?: ManagedHighcardEntry[] } | null;
+                          if (Array.isArray(data?.entries)) setHcEntries(data.entries);
                         } else {
                           const data = raw as { entries?: ManagedLeaderboardEntry[] } | null;
                           if (Array.isArray(data?.entries)) setLbEntries(data.entries);
@@ -2223,7 +2299,9 @@ export default function AdminPage() {
                         const endpoint =
                           lbApp === "typesite"
                             ? "/api/admin/typesite-leaderboard"
-                            : "/api/admin/leaderboard";
+                            : lbApp === "highcard"
+                              ? "/api/admin/highcard-leaderboard"
+                              : "/api/admin/leaderboard";
                         void fetch(endpoint, {
                           method: "DELETE",
                           credentials: "same-origin",
@@ -2238,6 +2316,10 @@ export default function AdminPage() {
                               setTsEntries(
                                 Array.isArray(data.entries) ? (data.entries as ManagedTypesiteEntry[]) : [],
                               );
+                            } else if (lbApp === "highcard") {
+                              setHcEntries(
+                                Array.isArray(data.entries) ? (data.entries as ManagedHighcardEntry[]) : [],
+                              );
                             } else {
                               setLbEntries(
                                 Array.isArray(data.entries)
@@ -2247,7 +2329,13 @@ export default function AdminPage() {
                             }
                             setLbConfirmClearAll(false);
                             setStatusMessage(
-                              `Cleared ${lbApp === "typesite" ? "TypeSite" : "Tetris"} leaderboard.`,
+                              `Cleared ${
+                                lbApp === "typesite"
+                                  ? "TypeSite"
+                                  : lbApp === "highcard"
+                                    ? "HIGHCARD"
+                                    : "Tetris"
+                              } leaderboard.`,
                             );
                           })
                           .catch((err) => {
@@ -2269,7 +2357,13 @@ export default function AdminPage() {
                   <button
                     type="button"
                     className="admin-btn-danger"
-                    disabled={(lbApp === "typesite" ? tsEntries.length : lbEntries.length) === 0}
+                    disabled={
+                      (lbApp === "typesite"
+                        ? tsEntries.length
+                        : lbApp === "highcard"
+                          ? hcEntries.length
+                          : lbEntries.length) === 0
+                    }
                     onClick={() => setLbConfirmClearAll(true)}
                   >
                     Clear All
@@ -2295,6 +2389,7 @@ export default function AdminPage() {
                       })
                       .map((entry) => {
                         const flagUrl = getFlagUrl(entry.flag);
+                        const nameColors = entry.color ? getContrastBoxColors(entry.color, "#111111") : null;
                         return (
                           <article
                             key={entry.id}
@@ -2309,6 +2404,21 @@ export default function AdminPage() {
                             <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
                               <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                                 <strong>#{entry.rank}</strong>
+                                {entry.avatarUrl && (
+                                  <img
+                                    src={entry.avatarUrl}
+                                    alt=""
+                                    width={18}
+                                    height={18}
+                                    style={{
+                                      width: 18,
+                                      height: 18,
+                                      borderRadius: 3,
+                                      objectFit: "cover",
+                                      border: "1px solid rgba(0,0,0,0.25)",
+                                    }}
+                                  />
+                                )}
                                 {flagUrl && (
                                   <img
                                     src={flagUrl}
@@ -2323,7 +2433,19 @@ export default function AdminPage() {
                                     }}
                                   />
                                 )}
-                                <strong style={entry.color ? { color: entry.color } : undefined}>
+                                <strong
+                                  style={
+                                    nameColors
+                                      ? {
+                                          color: nameColors.color,
+                                          backgroundColor: nameColors.backgroundColor,
+                                          border: `1px solid ${nameColors.borderColor}`,
+                                          borderRadius: 4,
+                                          padding: "1px 6px",
+                                        }
+                                      : undefined
+                                  }
+                                >
                                   {entry.username}
                                 </strong>
                                 <span style={{ fontWeight: 700 }}>{entry.wpm} wpm</span>
@@ -2389,6 +2511,147 @@ export default function AdminPage() {
                       })}
                   </div>
                 )
+              ) : lbApp === "highcard" ? (
+                lbLoading && hcEntries.length === 0 ? (
+                  <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading leaderboard…</p>
+                ) : hcEntries.length === 0 ? (
+                  <p style={{ fontSize: "13px", opacity: 0.75 }}>HIGHCARD leaderboard is currently empty.</p>
+                ) : (
+                  <div className="admin-index-list">
+                    {hcEntries
+                      .filter((entry) => {
+                        const q = lbQuery.trim().toLowerCase();
+                        if (!q) return true;
+                        return (
+                          entry.username.toLowerCase().includes(q) ||
+                          entry.userId.toLowerCase().includes(q)
+                        );
+                      })
+                      .map((entry) => {
+                        const flagUrl = getFlagUrl(entry.flag);
+                        const nameColors = entry.color ? getContrastBoxColors(entry.color, "#111111") : null;
+                        return (
+                          <article
+                            key={entry.id}
+                            className="admin-index-card"
+                            style={{
+                              display: "flex",
+                              justifyContent: "space-between",
+                              alignItems: "center",
+                              gap: "10px",
+                            }}
+                          >
+                            <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
+                              <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
+                                <strong>#{entry.rank}</strong>
+                                {entry.avatarUrl && (
+                                  <img
+                                    src={entry.avatarUrl}
+                                    alt=""
+                                    width={18}
+                                    height={18}
+                                    style={{
+                                      width: 18,
+                                      height: 18,
+                                      borderRadius: 3,
+                                      objectFit: "cover",
+                                      border: "1px solid rgba(0,0,0,0.25)",
+                                    }}
+                                  />
+                                )}
+                                {flagUrl && (
+                                  <img
+                                    src={flagUrl}
+                                    alt=""
+                                    width={15}
+                                    height={10}
+                                    style={{
+                                      width: 15,
+                                      height: 10,
+                                      imageRendering: "pixelated",
+                                      border: "1px solid rgba(0,0,0,0.25)",
+                                    }}
+                                  />
+                                )}
+                                <strong
+                                  style={
+                                    nameColors
+                                      ? {
+                                          color: nameColors.color,
+                                          backgroundColor: nameColors.backgroundColor,
+                                          border: `1px solid ${nameColors.borderColor}`,
+                                          borderRadius: 4,
+                                          padding: "1px 6px",
+                                        }
+                                      : undefined
+                                  }
+                                >
+                                  {entry.username}
+                                </strong>
+                                {entry.won && <span title="Ante 8 Winner">★</span>}
+                                <span style={{ fontWeight: 700 }}>Ante {entry.bestAnte}</span>
+                              </div>
+                              <div style={{ fontSize: "12px", opacity: 0.75 }}>
+                                Best hand {entry.highestHand.toLocaleString()} ·{" "}
+                                {new Date(entry.createdAt).toLocaleString()}
+                              </div>
+                            </div>
+
+                            <div style={{ display: "flex", gap: "6px", flexShrink: 0 }}>
+                              {lbConfirmDeleteId === entry.id ? (
+                                <>
+                                  <button
+                                    type="button"
+                                    className="admin-btn-danger"
+                                    onClick={() => {
+                                      void fetch(
+                                        `/api/admin/highcard-leaderboard/${encodeURIComponent(entry.id)}`,
+                                        { method: "DELETE", credentials: "same-origin" },
+                                      )
+                                        .then(async (res) => {
+                                          const data = (await res.json().catch(() => ({}))) as {
+                                            error?: string;
+                                            entries?: ManagedHighcardEntry[];
+                                          };
+                                          if (!res.ok) throw new Error(data.error || "Delete failed.");
+                                          if (Array.isArray(data.entries)) setHcEntries(data.entries);
+                                          setLbConfirmDeleteId(null);
+                                          setStatusMessage(
+                                            `Removed ${entry.username}'s HIGHCARD score (Ante ${entry.bestAnte}).`,
+                                          );
+                                        })
+                                        .catch((err) => {
+                                          setStatusMessage(
+                                            err instanceof Error ? err.message : "Delete failed.",
+                                          );
+                                        });
+                                    }}
+                                  >
+                                    Confirm
+                                  </button>
+                                  <button
+                                    type="button"
+                                    className="admin-btn-ghost"
+                                    onClick={() => setLbConfirmDeleteId(null)}
+                                  >
+                                    Cancel
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="admin-btn-ghost"
+                                  onClick={() => setLbConfirmDeleteId(entry.id)}
+                                >
+                                  Remove
+                                </button>
+                              )}
+                            </div>
+                          </article>
+                        );
+                      })}
+                  </div>
+                )
               ) : lbLoading && lbEntries.length === 0 ? (
                 <p style={{ fontSize: "13px", opacity: 0.75 }}>Loading leaderboard…</p>
               ) : lbEntries.length === 0 ? (
@@ -2406,6 +2669,7 @@ export default function AdminPage() {
                     })
                     .map((entry) => {
                       const flagUrl = getFlagUrl(entry.flag);
+                      const nameColors = entry.color ? getContrastBoxColors(entry.color, "#111111") : null;
                       return (
                         <article
                           key={entry.id}
@@ -2415,6 +2679,21 @@ export default function AdminPage() {
                           <div style={{ display: "grid", gap: "3px", minWidth: 0 }}>
                             <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
                               <strong>#{entry.rank}</strong>
+                              {entry.avatarUrl && (
+                                <img
+                                  src={entry.avatarUrl}
+                                  alt=""
+                                  width={18}
+                                  height={18}
+                                  style={{
+                                    width: 18,
+                                    height: 18,
+                                    borderRadius: 3,
+                                    objectFit: "cover",
+                                    border: "1px solid rgba(0,0,0,0.25)",
+                                  }}
+                                />
+                              )}
                               {flagUrl && (
                                 <img
                                   src={flagUrl}
@@ -2424,7 +2703,19 @@ export default function AdminPage() {
                                   style={{ width: 15, height: 10, imageRendering: "pixelated", border: "1px solid rgba(0,0,0,0.25)" }}
                                 />
                               )}
-                              <strong style={entry.color ? { color: entry.color } : undefined}>
+                              <strong
+                                style={
+                                  nameColors
+                                    ? {
+                                        color: nameColors.color,
+                                        backgroundColor: nameColors.backgroundColor,
+                                        border: `1px solid ${nameColors.borderColor}`,
+                                        borderRadius: 4,
+                                        padding: "1px 6px",
+                                      }
+                                    : undefined
+                                }
+                              >
                                 {entry.username}
                               </strong>
                               <span style={{ fontWeight: 700 }}>{entry.score.toLocaleString()} pts</span>

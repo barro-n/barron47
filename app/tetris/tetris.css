@@ -428,6 +428,12 @@
   white-space: nowrap;
 }
 
+.tetris-lb-name.has-color {
+  border: 1px solid transparent;
+  border-radius: 3px;
+  padding: 1px 5px;
+}
+
 .tetris-lb-score {
   color: #6d1a2c;
   font-variant-numeric: tabular-nums;

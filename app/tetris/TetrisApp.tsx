@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
+import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
 import {
   clearPendingScore,
@@ -1162,6 +1163,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                 )}
                 {leaderboard.map((entry) => {
                   const flagUrl = getFlagUrl(entry.flag);
+                  const nameColors = entry.color ? getContrastBoxColors(entry.color, "#111111") : null;
                   const isMe =
                     currentUser &&
                     (entry.userId === currentUser.id ||
@@ -1173,6 +1175,16 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                     >
                       <span className="tetris-lb-rank">#{entry.rank}</span>
                       <span className="tetris-lb-user">
+                        {entry.avatarUrl && (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={entry.avatarUrl}
+                            alt=""
+                            width={15}
+                            height={15}
+                            className="tetris-lb-avatar"
+                          />
+                        )}
                         {flagUrl && (
                           /* eslint-disable-next-line @next/next/no-img-element */
                           <img
@@ -1186,8 +1198,16 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                         )}
                         <a
                           href={`/u/${encodeURIComponent(entry.username)}`}
-                          className="tetris-lb-name"
-                          style={entry.color ? { color: entry.color } : undefined}
+                          className={`tetris-lb-name${nameColors ? " has-color" : ""}`}
+                          style={
+                            nameColors
+                              ? {
+                                  color: nameColors.color,
+                                  backgroundColor: nameColors.backgroundColor,
+                                  borderColor: nameColors.borderColor,
+                                }
+                              : undefined
+                          }
                         >
                           {entry.username}
                         </a>

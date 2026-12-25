@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { getContrastBoxColors } from "@/app/lib/color-contrast";
+import { getFlagUrl } from "@/app/lib/flags";
 import {
   BOSS_BLINDS,
   getBlindTarget,
@@ -129,6 +131,7 @@ export default function HighcardApp() {
       highestHand: number;
       won: boolean;
       color: string | null;
+      avatarUrl?: string | null;
       flag: string | null;
     }>
   >([]);
@@ -1095,33 +1098,60 @@ export default function HighcardApp() {
             </div>
           ) : (
             <div className="hc-hand-table hc-lb-table">
-              {leaderboard.map((entry) => (
-                <div key={entry.id} className="hc-hand-table-row hc-lb-row">
-                  <span className="hc-lb-player">
-                    <strong className={`hc-lb-rank${entry.rank <= 3 ? " top" : ""}`}>
-                      #{entry.rank}
-                    </strong>
-                    {entry.color && (
-                      <span
-                        className="hc-lb-dot"
-                        style={{ backgroundColor: entry.color }}
-                        aria-hidden="true"
-                      />
-                    )}
-                    <a
-                      href={`/u/${encodeURIComponent(entry.username)}`}
-                      className="hc-lb-name"
-                    >
-                      {entry.username}
-                    </a>
-                    {entry.won && <span className="hc-lb-star" title="Ante 8 Winner">★</span>}
-                  </span>
-                  <span className="hc-hand-table-nums">
-                    <span className="hc-pill hc-pill-chips sm">Ante {entry.bestAnte}</span>
-                    <span className="hc-pill hc-pill-mult sm">{entry.highestHand.toLocaleString()}</span>
-                  </span>
-                </div>
-              ))}
+              {leaderboard.map((entry) => {
+                const flagUrl = getFlagUrl(entry.flag);
+                const nameColors = entry.color ? getContrastBoxColors(entry.color, "#f8fafc") : null;
+                return (
+                  <div key={entry.id} className="hc-hand-table-row hc-lb-row">
+                    <span className="hc-lb-player">
+                      <strong className={`hc-lb-rank${entry.rank <= 3 ? " top" : ""}`}>
+                        #{entry.rank}
+                      </strong>
+                      {entry.avatarUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={entry.avatarUrl}
+                          alt=""
+                          width={20}
+                          height={20}
+                          className="hc-lb-avatar"
+                        />
+                      )}
+                      {flagUrl && (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={flagUrl}
+                          alt=""
+                          title={entry.flag ? entry.flag.toUpperCase() : undefined}
+                          width={16}
+                          height={11}
+                          className="hc-lb-flag"
+                        />
+                      )}
+                      <a
+                        href={`/u/${encodeURIComponent(entry.username)}`}
+                        className={`hc-lb-name${nameColors ? " has-color" : ""}`}
+                        style={
+                          nameColors
+                            ? {
+                                color: nameColors.color,
+                                backgroundColor: nameColors.backgroundColor,
+                                borderColor: nameColors.borderColor,
+                              }
+                            : undefined
+                        }
+                      >
+                        {entry.username}
+                      </a>
+                      {entry.won && <span className="hc-lb-star" title="Ante 8 Winner">★</span>}
+                    </span>
+                    <span className="hc-hand-table-nums">
+                      <span className="hc-pill hc-pill-chips sm">Ante {entry.bestAnte}</span>
+                      <span className="hc-pill hc-pill-mult sm">{entry.highestHand.toLocaleString()}</span>
+                    </span>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>
