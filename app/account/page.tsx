@@ -15,6 +15,7 @@ type AccountUser = {
   color?: string | null;
   flag?: string | null;
   bio?: string | null;
+  visibleScores?: { tetris?: boolean; typesite?: boolean; highcard?: boolean };
   createdAt?: string;
 };
 
@@ -72,6 +73,11 @@ export default function AccountPage() {
   const [draftAvatar, setDraftAvatar] = useState<string | null>(null);
   const [draftFlag, setDraftFlag] = useState<string | null>(null);
   const [draftBio, setDraftBio] = useState("");
+  const [draftVisibleScores, setDraftVisibleScores] = useState({
+    tetris: true,
+    typesite: true,
+    highcard: true,
+  });
   const [busy, setBusy] = useState(false);
 
   const flagOptions = useMemo(() => getFlagOptions(), []);
@@ -93,6 +99,11 @@ export default function AccountPage() {
         setDraftAvatar(data.user.avatarUrl || null);
         setDraftFlag(data.user.flag || null);
         setDraftBio(data.user.bio || "");
+        setDraftVisibleScores({
+          tetris: data.user.visibleScores?.tetris !== false,
+          typesite: data.user.visibleScores?.typesite !== false,
+          highcard: data.user.visibleScores?.highcard !== false,
+        });
       }
     } catch {
       setUser(null);
@@ -197,6 +208,7 @@ export default function AccountPage() {
           avatarUrl: draftAvatar,
           flag: draftFlag,
           bio: draftBio,
+          visibleScores: draftVisibleScores,
         }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string; user?: AccountUser };
@@ -210,6 +222,11 @@ export default function AccountPage() {
         setDraftAvatar(data.user.avatarUrl || null);
         setDraftFlag(data.user.flag || null);
         setDraftBio(data.user.bio || "");
+        setDraftVisibleScores({
+          tetris: data.user.visibleScores?.tetris !== false,
+          typesite: data.user.visibleScores?.typesite !== false,
+          highcard: data.user.visibleScores?.highcard !== false,
+        });
       }
       setStatus("Profile saved!");
     } finally {
@@ -638,6 +655,28 @@ export default function AccountPage() {
                     }}
                   />
                 </label>
+
+                <div style={{ display: "grid", gap: "5px", fontSize: "11px" }}>
+                  <span style={{ fontWeight: "bold", color: "#333333" }}>Scores shown on profile</span>
+                  <div style={{ display: "flex", gap: "14px", flexWrap: "wrap" }}>
+                    {([
+                      ["tetris", "Tetris"],
+                      ["typesite", "TypeSite"],
+                      ["highcard", "HIGHCARD"],
+                    ] as const).map(([key, label]) => (
+                      <label key={key} style={{ display: "inline-flex", alignItems: "center", gap: "5px", cursor: "pointer" }}>
+                        <input
+                          type="checkbox"
+                          checked={draftVisibleScores[key]}
+                          onChange={(e) =>
+                            setDraftVisibleScores((prev) => ({ ...prev, [key]: e.target.checked }))
+                          }
+                        />
+                        {label}
+                      </label>
+                    ))}
+                  </div>
+                </div>
 
                 <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
                   <button

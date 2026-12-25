@@ -1,23 +1,14 @@
 import {
-  ADMIN_SESSION_COOKIE,
   buildClearSessionCookieHeader,
-  buildSessionCookieHeader,
-  checkLoginRateLimit,
-  clearLoginFailures,
-  createAdminSessionToken,
-  extractClientIp,
   isAdminAuthConfigured,
   isHttpsRequest,
   isProductionEnv,
   isSameOriginRequest,
   parseCookieValue,
-  recordFailedLogin,
-  verifyAdminPassword,
-  verifyAdminSessionToken,
 } from "./admin-auth.ts";
 import { extractArticleFromHtml } from "./content-index.ts";
 import { fetchSafePublicHtml } from "./url-safety.ts";
-import { USER_SESSION_COOKIE, verifyUserSessionToken } from "./user-auth.ts";
+import { findUserById, USER_SESSION_COOKIE, verifyUserSessionToken } from "./user-auth.ts";
 
 export type NormalizedAdminHeaders = {
   cookie?: string | null;
@@ -54,13 +45,15 @@ function hasAdminRole(headers: NormalizedAdminHeaders): { ok: boolean; username?
   const userToken = parseCookieValue(headers.cookie, USER_SESSION_COOKIE);
   const session = verifyUserSessionToken(userToken);
   if (!session) return { ok: false };
+  // For real accounts, always verify live role/existence against users.json so
+  // demoting or deleting an admin takes effect immediately rather than waiting
+  // up to 7 days for the signed session token to expire.
+  if (!session.sub.startsWith("preview-")) {
+    const liveUser = findUserById(session.sub);
+    if (!liveUser) return { ok: false };
+    return { ok: liveUser.role === "admin", username: liveUser.username, role: liveUser.role };
+  }
   return { ok: session.role === "admin", username: session.username, role: session.role };
-}
-
-function hasAdminAccess(headers: NormalizedAdminHeaders): boolean {
-  const adminToken = parseCookieValue(headers.cookie, ADMIN_SESSION_COOKIE);
-  if (verifyAdminSessionToken(adminToken)) return true;
-  return hasAdminRole(headers).ok;
 }
 
 export function authorizeAdminRole(
@@ -81,23 +74,21 @@ export function authorizeAdminRole(
 
 export function authorizeAdminMutation(
   headers: NormalizedAdminHeaders,
-): { ok: true } | { ok: false; status: number; error: string } {
-  if (!isSameOriginRequest(headers)) {
-    return { ok: false, status: 403, error: "Cross-origin admin requests are not allowed." };
-  }
-  if (!hasAdminAccess(headers)) {
-    return { ok: false, status: 401, error: "Admin authentication required." };
-  }
-  return { ok: true };
+): { ok: true; username: string } | { ok: false; status: number; error: string } {
+  return authorizeAdminRole(headers);
 }
 
-function isLocalhostRequest(headers: NormalizedAdminHeaders): boolean {
+export function isLocalhostRequest(headers: NormalizedAdminHeaders): boolean {
   const rawHost = (headers.forwardedHost || headers.host)?.split(",")[0]?.trim().toLowerCase() ?? "";
   if (!rawHost) return false;
   const hostname = rawHost.startsWith("[")
     ? rawHost.slice(0, rawHost.indexOf("]") + 1)
     : rawHost.split(":")[0];
   return hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+}
+
+export function isLocalDevBypassAllowed(headers: NormalizedAdminHeaders): boolean {
+  return !isProductionEnv() && isLocalhostRequest(headers);
 }
 
 export function getAdminSessionStatus(headers: NormalizedAdminHeaders): {
@@ -113,7 +104,7 @@ export function getAdminSessionStatus(headers: NormalizedAdminHeaders): {
   );
   const roleCheck = hasAdminRole(headers);
   return {
-    authenticated: hasAdminAccess(headers),
+    authenticated: roleCheck.ok,
     configured: isAdminAuthConfigured(),
     devBypassAllowed: !isProductionEnv() && !hasConfiguredCredentials && isLocalhostRequest(headers),
     isAdminRole: roleCheck.ok,
@@ -124,62 +115,22 @@ export function getAdminSessionStatus(headers: NormalizedAdminHeaders): {
 
 export function processAdminLogin(
   headers: NormalizedAdminHeaders,
-  body: { passcode?: unknown },
+  _body: { passcode?: unknown },
 ): {
   status: number;
   body: Record<string, unknown>;
   setCookie?: string;
   retryAfterSec?: number;
 } {
+  void _body;
   if (!isSameOriginRequest(headers)) {
     return { status: 403, body: { error: "Cross-origin login requests are not allowed." } };
   }
-
-  const clientIp = extractClientIp(headers);
-  const limit = checkLoginRateLimit(clientIp);
-  if (!limit.allowed) {
-    return {
-      status: 429,
-      retryAfterSec: limit.retryAfterSec,
-      body: { error: `Too many login attempts. Try again in ${limit.retryAfterSec}s.` },
-    };
-  }
-
-  const passcode = typeof body?.passcode === "string" ? body.passcode.trim() : "";
-  if (!passcode) {
-    return { status: 400, body: { error: "Passcode is required." } };
-  }
-
-  const verified = verifyAdminPassword(passcode);
-  if (!verified.configured) {
-    return {
-      status: 503,
-      body: {
-        error:
-          "Server admin auth is not configured. Set ADMIN_PASSWORD_HASH (or ADMIN_PASSWORD) and ADMIN_SESSION_SECRET.",
-      },
-    };
-  }
-
-  if (!verified.ok) {
-    recordFailedLogin(clientIp);
-    return { status: 401, body: { error: "Invalid admin passcode." } };
-  }
-
-  const token = createAdminSessionToken();
-  if (!token) {
-    return {
-      status: 503,
-      body: { error: "ADMIN_SESSION_SECRET (16+ chars) is not configured on the server." },
-    };
-  }
-
-  clearLoginFailures(clientIp);
-  const secure = isHttpsRequest(headers);
   return {
-    status: 200,
-    body: { ok: true, authenticated: true },
-    setCookie: buildSessionCookieHeader(token, secure),
+    status: 410,
+    body: {
+      error: "Legacy passcode login has been retired. Sign in with an admin account at /login.",
+    },
   };
 }
 

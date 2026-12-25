@@ -4,12 +4,14 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerE
 import Link from "next/link";
 import { ActivityTicker } from "@/app/components/ActivityTicker";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
+import { ChristmasSnow } from "@/app/components/ChristmasSnow";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
 import { ProfileView } from "@/app/u/[username]/ProfileView";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
 import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
+import type { ShowcardSlide } from "@/app/lib/showcard-store";
 
 import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persistence";
 
@@ -17,6 +19,7 @@ const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
 const NewsApp = lazy(() => import("@/app/news/NewsApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
+const HighcardApp = lazy(() => import("@/app/highcard/HighcardApp"));
 const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
 const CanvasApp = lazy(() => import("@/app/canvas/CanvasApp"));
 const BarronGptApp = lazy(() => import("@/app/barrongpt/BarronGptApp"));
@@ -35,6 +38,16 @@ function defaultRect(id: AppId, index: number): Pick<WinState, "x" | "y" | "w" |
   const offset = (index % 5) * 26;
   if (id === "tetris") {
     return { x: 240 + offset, y: 88 + offset, w: 540, h: 580 };
+  }
+  if (id === "highcard") {
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    return {
+      x: 170 + offset,
+      y: 78 + offset,
+      w: Math.min(980, Math.max(460, vw - 220)),
+      h: Math.min(640, Math.max(420, vh - 140)),
+    };
   }
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
   const vh = typeof window !== "undefined" ? window.innerHeight : 800;
@@ -111,6 +124,8 @@ function AppBody({
       );
     case "tetris":
       return <TetrisApp startPaused />;
+    case "highcard":
+      return <HighcardApp />;
     case "typesite":
       return <TypesiteApp />;
     case "canvas":
@@ -128,6 +143,15 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [hydrated, setHydrated] = useState(false);
   const [sessionChecked, setSessionChecked] = useState(false);
   const [devMode, setDevMode] = useState(false);
+  const [devViewAsAllowed, setDevViewAsAllowed] = useState(false);
+  const [devBarHidden, setDevBarHidden] = useState(false);
+  const [devPos, setDevPos] = useState<{ x: number; y: number } | null>(null);
+  const devDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const [assetsReady, setAssetsReady] = useState(false);
   const [frOpen, setFrOpen] = useState(false);
   const [frEmail, setFrEmail] = useState("");
@@ -135,7 +159,9 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [frBusy, setFrBusy] = useState(false);
   const [frError, setFrError] = useState<string | null>(null);
   const [frSent, setFrSent] = useState(false);
-  const [promoOpen, setPromoOpen] = useState(false);
+  const [promoSlide, setPromoSlide] = useState(0);
+  const [promoPaused, setPromoPaused] = useState(false);
+  const [showcardSlides, setShowcardSlides] = useState<ShowcardSlide[]>([]);
   const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [profileWinPos, setProfileWinPos] = useState<{ x: number; y: number; min: boolean }>({
     x: 240,
@@ -236,14 +262,47 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     });
   }, []);
 
+  // Persist local dev bar visibility and allow Alt+D quick toggle
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      try {
+        if (window.localStorage.getItem("barron47:dev-bar-hidden") === "1") {
+          setDevBarHidden(true);
+        }
+      } catch {
+        // ignore storage errors
+      }
+    }, 0);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.altKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        setDevBarHidden((prev) => {
+          const next = !prev;
+          try {
+            window.localStorage.setItem("barron47:dev-bar-hidden", next ? "1" : "0");
+          } catch {
+            // ignore storage errors
+          }
+          return next;
+        });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
   // Load current signed-in user session (for header & admin button visibility)
   useEffect(() => {
     fetch("/api/auth/session", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : null))
+      .then((res) => res.json().catch(() => null))
       .then((raw) => {
         const data = raw as {
           authenticated?: boolean;
           devMode?: boolean;
+          devViewAsAllowed?: boolean;
           user?: {
             username?: string;
             email?: string;
@@ -255,6 +314,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         } | null;
         if (data?.authenticated && data.user) setSessionUser(data.user);
         setDevMode(Boolean(data?.authenticated && data?.user?.role === "admin" && data?.devMode));
+        setDevViewAsAllowed(Boolean(data?.devViewAsAllowed));
       })
       .catch(() => {})
       .finally(() => setSessionChecked(true));
@@ -336,17 +396,26 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     return () => document.removeEventListener("click", onClick, true);
   }, []);
 
-  // Show the barronGPT launch popup once on the home page until dismissed
+  // Load enabled Showcard slides configured in /admin
   useEffect(() => {
-    if (!assetsReady || initialApp) return;
-    try {
-      if (window.localStorage.getItem("barron47-promo-barrongpt-v1") === "dismissed") return;
-    } catch {
-      // ignore storage errors
-    }
-    const timer = window.setTimeout(() => setPromoOpen(true), 200);
-    return () => window.clearTimeout(timer);
-  }, [assetsReady, initialApp]);
+    fetch("/api/showcard", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        const data = raw as { slides?: ShowcardSlide[] } | null;
+        if (Array.isArray(data?.slides)) setShowcardSlides(data.slides);
+      })
+      .catch(() => {});
+  }, []);
+
+  // Auto-advance Showcard slideshow every 5.5s when not hovered
+  useEffect(() => {
+    if (promoPaused || showcardSlides.length <= 1) return;
+    const id = window.setInterval(
+      () => setPromoSlide((s) => (s + 1) % showcardSlides.length),
+      5500,
+    );
+    return () => window.clearInterval(id);
+  }, [promoPaused, showcardSlides.length]);
 
   // Read incoming deep link query params (or initialApp route) on mount
   useEffect(() => {
@@ -463,7 +532,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           <AppLoadingBar name="barron47" />
         </div>
       )}
-      <header className="portal-header">
+      <ChristmasSnow previewMaxSnow={devMode} />
+      <header className="portal-header" data-season="christmas">
         <div className="portal-brand-wrap">
           <PortalBrand />
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -472,6 +542,11 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             alt="Terry Davis"
             className="portal-brand-gif"
           />
+        </div>
+        <div className="portal-xmas-banner" aria-label="Holiday greeting">
+          <span className="portal-xmas-star" aria-hidden="true">&#10052;</span>
+          <span className="portal-xmas-text">Merry Christmas!</span>
+          <span className="portal-xmas-star" aria-hidden="true">&#10052;</span>
         </div>
         <div className="portal-header-links">
           {!sessionChecked ? null : sessionUser ? (
@@ -697,9 +772,102 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
       <SiteChat />
 
+      {showcardSlides.length > 0 && (() => {
+        const activeIdx = promoSlide % showcardSlides.length;
+        const slide = showcardSlides[activeIdx];
+        return (
+          <aside
+            className="portal-hc-toast"
+            aria-label="Showcard"
+            onMouseEnter={() => setPromoPaused(true)}
+            onMouseLeave={() => setPromoPaused(false)}
+          >
+            <div className="portal-hc-toast-bar">
+              <span>{slide.badge}</span>
+            </div>
+
+            <div className="portal-hc-toast-body">
+              <div className="portal-hc-toast-stage">
+                {slide.theme === "xmas" ? (
+                  <>
+                    <div className="portal-hc-toast-xmas-icon" aria-hidden="true">❄ ★ ❄</div>
+                    <strong className="portal-hc-toast-xmas-title">{slide.title}</strong>
+                    <p>{slide.body}</p>
+                  </>
+                ) : (
+                  <>
+                    {slide.logoUrl ? (
+                      /* eslint-disable-next-line @next/next/no-img-element */
+                      <img
+                        src={slide.logoUrl}
+                        alt={slide.title}
+                        className={slide.id === "highcard" ? "portal-hc-toast-logo" : undefined}
+                        style={slide.id === "highcard" ? undefined : { height: "24px", width: "auto", display: "block" }}
+                      />
+                    ) : (
+                      <strong style={{ fontSize: "18px" }}>{slide.title}</strong>
+                    )}
+                    {slide.showBarronLogo && (
+                      <div className="portal-hc-toast-brand">
+                        <span>ONLY ON</span>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src="/docslogos/barron47-wordmark-white.png" alt="barron47" />
+                      </div>
+                    )}
+                    {!slide.logoUrl || slide.id !== "highcard" ? (
+                      <strong style={{ fontSize: "16px" }}>{slide.title}</strong>
+                    ) : null}
+                    <p>{slide.body}</p>
+                    {slide.ctaLabel && slide.appId && (
+                      <button
+                        type="button"
+                        className="portal-hc-toast-play"
+                        onClick={() => openApp(slide.appId as AppId)}
+                      >
+                        {slide.ctaLabel}
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+
+              {showcardSlides.length > 1 && (
+                <div className="portal-hc-toast-nav">
+                  <button
+                    type="button"
+                    aria-label="Previous showcard"
+                    onClick={() => setPromoSlide((s) => (s + showcardSlides.length - 1) % showcardSlides.length)}
+                  >
+                    ‹
+                  </button>
+                  <div className="portal-hc-toast-dots">
+                    {showcardSlides.map((s, i) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        aria-label={`Showcard ${i + 1}`}
+                        className={activeIdx === i ? "active" : ""}
+                        onClick={() => setPromoSlide(i)}
+                      />
+                    ))}
+                  </div>
+                  <button
+                    type="button"
+                    aria-label="Next showcard"
+                    onClick={() => setPromoSlide((s) => (s + 1) % showcardSlides.length)}
+                  >
+                    ›
+                  </button>
+                </div>
+              )}
+            </div>
+          </aside>
+        );
+      })()}
+
       <footer className="portal-footer">
-        <div style={{ display: "inline-flex", alignItems: "center", gap: "10px" }}>
-          <b>barron47.com</b>
+        <div className="portal-footer-actions">
+          <b className="portal-footer-brand">barron47.com</b>
           <button
             type="button"
             className="portal-footer-btn"
@@ -709,21 +877,116 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
               setFrOpen(true);
             }}
           >
-            Get in Touch
+            Feature Request
           </button>
         </div>
-        <div>
-          <Link href="/u/barron" style={{ textDecoration: "none", fontWeight: "bold" }}>
-            made by barron
+        <div className="portal-footer-credit">
+          made by{" "}
+          <Link href="/u/barron" style={{ textDecoration: "underline", fontWeight: "bold" }}>
+            barron
           </Link>
         </div>
       </footer>
+
+      {devViewAsAllowed && devBarHidden && (
+        <button
+          type="button"
+          className="portal-dev-toggle"
+          title="Show Local Dev menu (Alt+D)"
+          aria-label="Show Local Dev menu"
+          onClick={() => {
+            setDevBarHidden(false);
+            try {
+              window.localStorage.setItem("barron47:dev-bar-hidden", "0");
+            } catch {
+              // ignore storage errors
+            }
+          }}
+        >
+          DEV
+        </button>
+      )}
+
+      {devViewAsAllowed && !devBarHidden && (
+        <div
+          className="portal-dev-switcher"
+          aria-label="Local dev role switcher"
+          style={devPos ? { left: devPos.x, top: devPos.y, bottom: "auto" } : undefined}
+          onPointerDown={(e) => {
+            if ((e.target as HTMLElement).closest("button")) return;
+            const rect = e.currentTarget.getBoundingClientRect();
+            e.currentTarget.setPointerCapture(e.pointerId);
+            devDragRef.current = {
+              startX: e.clientX,
+              startY: e.clientY,
+              origX: rect.left,
+              origY: rect.top,
+            };
+          }}
+          onPointerMove={(e) => {
+            const d = devDragRef.current;
+            if (!d) return;
+            const x = Math.max(0, Math.min(window.innerWidth - 180, d.origX + (e.clientX - d.startX)));
+            const y = Math.max(0, Math.min(window.innerHeight - 36, d.origY + (e.clientY - d.startY)));
+            setDevPos({ x, y });
+          }}
+          onPointerUp={() => {
+            devDragRef.current = null;
+          }}
+          onPointerCancel={() => {
+            devDragRef.current = null;
+          }}
+        >
+          <span className="portal-dev-label" title="Drag to move">LOCAL DEV</span>
+          {(["guest", "t1", "t2", "admin"] as const).map((mode) => (
+            <button
+              key={mode}
+              type="button"
+              className={`portal-dev-btn${
+                (mode === "guest" && !sessionUser) ||
+                (mode === "admin" && sessionUser?.role === "admin") ||
+                (mode === "t1" && sessionUser?.username === "dev-t1") ||
+                (mode === "t2" && sessionUser?.username === "dev-t2")
+                  ? " active"
+                  : ""
+              }`}
+              onClick={() => {
+                void fetch("/api/dev/view-as", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ mode }),
+                }).then((res) => {
+                  if (res.ok) window.location.reload();
+                });
+              }}
+            >
+              {mode === "guest" ? "Guest" : mode.toUpperCase()}
+            </button>
+          ))}
+          <button
+            type="button"
+            className="portal-dev-btn portal-dev-hide"
+            title="Hide Local Dev menu (Alt+D to restore)"
+            aria-label="Hide Local Dev menu"
+            onClick={() => {
+              setDevBarHidden(true);
+              try {
+                window.localStorage.setItem("barron47:dev-bar-hidden", "1");
+              } catch {
+                // ignore storage errors
+              }
+            }}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       {frOpen && (
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Get in Touch"
+          aria-label="Feature Request"
           onClick={() => {
             if (!frBusy) setFrOpen(false);
           }}
@@ -762,7 +1025,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 alignItems: "center",
               }}
             >
-              <span>Get in Touch</span>
+              <span>Feature Request</span>
               <button
                 type="button"
                 aria-label="Close"
@@ -810,7 +1073,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             ) : !sessionUser?.username ? (
               <div style={{ padding: "16px", display: "grid", gap: "12px", fontSize: "12px" }}>
                 <p style={{ margin: 0 }}>
-                  Sign in or create an account to get in touch.
+                  Sign in or create an account to submit a feature request.
                 </p>
                 <div style={{ display: "flex", justifyContent: "flex-end", gap: "8px" }}>
                   <button
@@ -968,156 +1231,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 </div>
               </form>
             )}
-          </div>
-        </div>
-      )}
-
-      {promoOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Introducing barronGPT"
-          onClick={() => {
-            setPromoOpen(false);
-            try {
-              window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
-            } catch {
-              // ignore storage errors
-            }
-          }}
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 130,
-            background: "rgba(0, 0, 0, 0.72)",
-            display: "grid",
-            placeItems: "center",
-            padding: "16px",
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: "100%",
-              maxWidth: "420px",
-              background: "#111111",
-              color: "#ffffff",
-              border: "2px solid #6d1a2c",
-              boxShadow: "0 20px 60px rgba(0, 0, 0, 0.7)",
-              overflow: "hidden",
-              fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif',
-            }}
-          >
-            <div
-              style={{
-                background: "#000000",
-                borderBottom: "3px solid #6d1a2c",
-                padding: "9px 12px",
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "space-between",
-              }}
-            >
-              <span
-                style={{
-                  fontSize: "10px",
-                  fontWeight: 700,
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  background: "#6d1a2c",
-                  color: "#ffffff",
-                  padding: "2px 7px",
-                }}
-              >
-                NEW RELEASE
-              </span>
-              <button
-                type="button"
-                aria-label="Close popup"
-                onClick={() => {
-                  setPromoOpen(false);
-                  try {
-                    window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
-                  } catch {
-                    // ignore storage errors
-                  }
-                }}
-                style={{
-                  background: "transparent",
-                  border: 0,
-                  color: "#d4d4d8",
-                  fontSize: "18px",
-                  fontWeight: 700,
-                  lineHeight: 1,
-                  cursor: "pointer",
-                  padding: "0 2px",
-                }}
-              >
-                ×
-              </button>
-            </div>
-
-            <div style={{ padding: "26px 24px 24px", display: "grid", gap: "14px", textAlign: "center", justifyItems: "center" }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="/docslogos/b-mark-white.png"
-                alt="barronGPT"
-                style={{ height: "26px", width: "auto", display: "block" }}
-              />
-              <h2 style={{ margin: 0, fontSize: "26px", fontWeight: 700, letterSpacing: "-0.02em", color: "#ffffff" }}>
-                Meet barronGPT
-              </h2>
-              <p style={{ margin: 0, fontSize: "13px", lineHeight: 1.5, color: "#d4d4d8", maxWidth: "330px" }}>
-                Now live on barron47.com
-              </p>
-              <div style={{ display: "flex", gap: "10px", marginTop: "4px", flexWrap: "wrap", justifyContent: "center" }}>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPromoOpen(false);
-                    try {
-                      window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
-                    } catch {
-                      // ignore storage errors
-                    }
-                    openApp("barrongpt");
-                  }}
-                  style={{
-                    padding: "9px 20px",
-                    background: "#ffffff",
-                    color: "#000000",
-                    border: "1px solid #ffffff",
-                    fontWeight: 700,
-                    fontSize: "12px",
-                    cursor: "pointer",
-                  }}
-                >
-                  Open barronGPT
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPromoOpen(false);
-                    try {
-                      window.localStorage.setItem("barron47-promo-barrongpt-v1", "dismissed");
-                    } catch {
-                      // ignore storage errors
-                    }
-                  }}
-                  style={{
-                    padding: "9px 16px",
-                    background: "transparent",
-                    color: "#d4d4d8",
-                    border: "1px solid #3f3f46",
-                    fontWeight: 600,
-                    fontSize: "12px",
-                    cursor: "pointer",
-                  }}
-                >
-                  Close
-                </button>
-              </div>
-            </div>
           </div>
         </div>
       )}

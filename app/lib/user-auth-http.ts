@@ -7,11 +7,15 @@ import {
   isSameOriginRequest,
   parseCookieValue,
 } from "./admin-auth";
-import type { NormalizedAdminHeaders } from "./admin-http";
+import {
+  isLocalDevBypassAllowed,
+  type NormalizedAdminHeaders,
+} from "./admin-http";
 import { sendVerificationEmail } from "./email";
 import { isValidFlagCode } from "./flags";
 import { loadTetrisLeaderboard } from "./tetris-leaderboard";
 import { loadTypesiteLeaderboard } from "./typesite-leaderboard";
+import { loadHighcardLeaderboard } from "./highcard-leaderboard";
 import {
   USER_SESSION_COOKIE,
   buildClearUserSessionCookie,
@@ -63,6 +67,11 @@ function sanitizeUser(u: UserRecord) {
     bio: u.bio || null,
     lastSeenAt: u.lastSeenAt || null,
     createdAt: u.createdAt,
+    visibleScores: {
+      tetris: u.visibleScores?.tetris !== false,
+      typesite: u.visibleScores?.typesite !== false,
+      highcard: u.visibleScores?.highcard !== false,
+    },
   };
 }
 
@@ -95,8 +104,11 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
             username: session.username,
             email: session.email || null,
             role: session.role,
-            emailVerified: session.sub === "preview-t2",
-            isPreview: session.sub === "preview-t1" || session.sub === "preview-t2",
+            emailVerified: session.sub === "preview-t2" || session.sub === "preview-admin",
+            isPreview:
+              session.sub === "preview-t1" ||
+              session.sub === "preview-t2" ||
+              session.sub === "preview-admin",
           },
     },
   };
@@ -369,7 +381,13 @@ export function handleVerifyEmailToken(token: string | null | undefined): {
 
 export function handleUpdateProfile(
   headers: NormalizedAdminHeaders,
-  body: { avatarUrl?: unknown; color?: unknown; flag?: unknown; bio?: unknown },
+  body: {
+    avatarUrl?: unknown;
+    color?: unknown;
+    flag?: unknown;
+    bio?: unknown;
+    visibleScores?: unknown;
+  },
 ): AuthHttpResult {
   if (!isSameOriginRequest(headers)) {
     return { status: 403, body: { error: "Cross-origin requests are not allowed." } };
@@ -413,6 +431,15 @@ export function handleUpdateProfile(
     }
   }
 
+  if ("visibleScores" in body && body.visibleScores && typeof body.visibleScores === "object") {
+    const vs = body.visibleScores as Record<string, unknown>;
+    updates.visibleScores = {
+      tetris: vs.tetris !== false,
+      typesite: vs.typesite !== false,
+      highcard: vs.highcard !== false,
+    };
+  }
+
   if ("flag" in body) {
     if (body.flag === null || body.flag === "") {
       updates.flag = null;
@@ -445,6 +472,61 @@ export function handleUpdateProfile(
   return {
     status: 200,
     body: { ok: true, user: sanitizeUser(users[idx]) },
+  };
+}
+
+export function handleLocalDevViewAs(
+  headers: NormalizedAdminHeaders,
+  body: { mode?: unknown },
+): AuthHttpResult {
+  if (!isLocalDevBypassAllowed(headers)) {
+    return { status: 403, body: { error: "Local dev role switching is only available on localhost in development." } };
+  }
+  if (!isSameOriginRequest(headers)) {
+    return { status: 403, body: { error: "Cross-origin requests are not allowed." } };
+  }
+
+  const mode = typeof body.mode === "string" ? body.mode.trim().toLowerCase() : "";
+  const secure = isHttpsRequest(headers);
+  const secureFlag = secure ? "; Secure" : "";
+
+  if (mode === "guest" || mode === "off" || mode === "clear") {
+    return {
+      status: 200,
+      body: { ok: true, mode: "guest" },
+      setCookies: [
+        buildClearUserSessionCookie(secure),
+        `barron47_dev_mode=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`,
+      ],
+    };
+  }
+
+  if (mode !== "t1" && mode !== "t2" && mode !== "admin") {
+    return { status: 400, body: { error: "Mode must be 'guest', 't1', 't2', or 'admin'." } };
+  }
+
+  const token = createUserSessionToken({
+    id: `preview-${mode}`,
+    tier: mode === "t1" ? "t1" : "t2",
+    username: `dev-${mode}`,
+    email: mode === "t1" ? undefined : `dev-${mode}@localhost`,
+    role: mode === "admin" ? "admin" : "user",
+  });
+  if (!token) {
+    return { status: 503, body: { error: "Session signing secret is not configured." } };
+  }
+
+  const setCookies = [buildUserSessionCookie(token, secure)];
+  if (mode === "admin") {
+    setCookies.push(`barron47_dev_mode=1; Path=/; HttpOnly; SameSite=Lax; Max-Age=${7 * 24 * 60 * 60}${secureFlag}`);
+  } else {
+    setCookies.push(`barron47_dev_mode=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${secureFlag}`);
+  }
+
+  return {
+    status: 200,
+    body: { ok: true, mode },
+    setCookies,
   };
 }
 
@@ -522,6 +604,13 @@ export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
   const typesiteIdx = typesiteBoard.findIndex(
     (e) => e.userId === user.id || e.username.toLowerCase() === user.username.toLowerCase(),
   );
+  const highcardBoard = loadHighcardLeaderboard();
+  const highcardIdx = highcardBoard.findIndex(
+    (e) => e.userId === user.id || e.username.toLowerCase() === user.username.toLowerCase(),
+  );
+  const showTetris = user.visibleScores?.tetris !== false;
+  const showTypesite = user.visibleScores?.typesite !== false;
+  const showHighcard = user.visibleScores?.highcard !== false;
 
   return {
     status: 200,
@@ -534,8 +623,13 @@ export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
         bio: user.bio || null,
         lastSeenAt: user.lastSeenAt || null,
         createdAt: user.createdAt,
+        visibleScores: {
+          tetris: showTetris,
+          typesite: showTypesite,
+          highcard: showHighcard,
+        },
         tetrisBest:
-          tetrisIdx >= 0
+          showTetris && tetrisIdx >= 0
             ? {
                 score: tetrisBoard[tetrisIdx].score,
                 rank: tetrisIdx + 1,
@@ -544,11 +638,20 @@ export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
               }
             : null,
         typesiteBest:
-          typesiteIdx >= 0
+          showTypesite && typesiteIdx >= 0
             ? {
                 wpm: typesiteBoard[typesiteIdx].wpm,
                 accuracy: typesiteBoard[typesiteIdx].accuracy,
                 rank: typesiteIdx + 1,
+              }
+            : null,
+        highcardBest:
+          showHighcard && highcardIdx >= 0
+            ? {
+                bestAnte: highcardBoard[highcardIdx].bestAnte,
+                highestHand: highcardBoard[highcardIdx].highestHand,
+                won: highcardBoard[highcardIdx].won,
+                rank: highcardIdx + 1,
               }
             : null,
       },

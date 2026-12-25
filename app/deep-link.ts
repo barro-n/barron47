@@ -1,6 +1,14 @@
 import type { SnowMode } from "./snow-drift";
 
-export type DeepLinkAppId = "shelf" | "reader" | "news" | "tetris" | "typesite" | "canvas" | "barrongpt";
+export type DeepLinkAppId =
+  | "shelf"
+  | "reader"
+  | "news"
+  | "tetris"
+  | "highcard"
+  | "typesite"
+  | "canvas"
+  | "barrongpt";
 
 export type DeepLinkState = {
   app: DeepLinkAppId | null;
@@ -22,6 +30,9 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   nws: "news",
   tetris: "tetris",
   tet: "tetris",
+  highcard: "highcard",
+  hc: "highcard",
+  balatro: "highcard",
   typesite: "typesite",
   type: "typesite",
   canvas: "canvas",

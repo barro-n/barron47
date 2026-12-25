@@ -1,0 +1,172 @@
+import type { BossBlindDef, BossBlindId, Card, HandId, HandStats, JokerDef, JokerId, Rank, Suit } from "./types.ts";
+
+/** Exact base Chips, Mult, and Planet level-up increments from Balatro. */
+export const HAND_TABLE: Record<HandId, HandStats> = {
+  high_card: { id: "high_card", name: "High Card", baseChips: 5, baseMult: 1, levelChips: 10, levelMult: 1 },
+  pair: { id: "pair", name: "Pair", baseChips: 10, baseMult: 2, levelChips: 15, levelMult: 1 },
+  two_pair: { id: "two_pair", name: "Two Pair", baseChips: 20, baseMult: 2, levelChips: 20, levelMult: 1 },
+  three_of_a_kind: { id: "three_of_a_kind", name: "Three of a Kind", baseChips: 30, baseMult: 3, levelChips: 20, levelMult: 2 },
+  straight: { id: "straight", name: "Straight", baseChips: 30, baseMult: 4, levelChips: 30, levelMult: 3 },
+  flush: { id: "flush", name: "Flush", baseChips: 35, baseMult: 4, levelChips: 15, levelMult: 2 },
+  full_house: { id: "full_house", name: "Full House", baseChips: 40, baseMult: 4, levelChips: 25, levelMult: 2 },
+  four_of_a_kind: { id: "four_of_a_kind", name: "Four of a Kind", baseChips: 60, baseMult: 7, levelChips: 30, levelMult: 3 },
+  straight_flush: { id: "straight_flush", name: "Straight Flush", baseChips: 100, baseMult: 8, levelChips: 40, levelMult: 4 },
+  five_of_a_kind: { id: "five_of_a_kind", name: "Five of a Kind", baseChips: 120, baseMult: 12, levelChips: 35, levelMult: 3, secret: true },
+  flush_house: { id: "flush_house", name: "Flush House", baseChips: 140, baseMult: 14, levelChips: 40, levelMult: 4, secret: true },
+  flush_five: { id: "flush_five", name: "Flush Five", baseChips: 160, baseMult: 16, levelChips: 50, levelMult: 3, secret: true },
+};
+
+export const HAND_ORDER: readonly HandId[] = [
+  "flush_five",
+  "flush_house",
+  "five_of_a_kind",
+  "straight_flush",
+  "four_of_a_kind",
+  "full_house",
+  "flush",
+  "straight",
+  "three_of_a_kind",
+  "two_pair",
+  "pair",
+  "high_card",
+];
+
+export function createInitialHandLevels(): Record<HandId, number> {
+  return {
+    high_card: 1,
+    pair: 1,
+    two_pair: 1,
+    three_of_a_kind: 1,
+    straight: 1,
+    flush: 1,
+    full_house: 1,
+    four_of_a_kind: 1,
+    straight_flush: 1,
+    five_of_a_kind: 1,
+    flush_house: 1,
+    flush_five: 1,
+  };
+}
+
+export function getHandStatsForLevel(handId: HandId, level: number): { chips: number; mult: number } {
+  const def = HAND_TABLE[handId];
+  const lv = Math.max(1, Math.floor(level));
+  return {
+    chips: def.baseChips + (lv - 1) * def.levelChips,
+    mult: def.baseMult + (lv - 1) * def.levelMult,
+  };
+}
+
+/** Standard White Stake base Small Blind chip requirements (Antes 1–8). */
+const ANTE_BASE_CHIPS: readonly number[] = [
+  300, // Ante 1
+  800, // Ante 2
+  2000, // Ante 3
+  5000, // Ante 4
+  11000, // Ante 5
+  20000, // Ante 6
+  35000, // Ante 7
+  50000, // Ante 8
+];
+
+export function getBaseAnteTarget(ante: number): number {
+  const idx = Math.max(1, Math.floor(ante));
+  if (idx <= ANTE_BASE_CHIPS.length) return ANTE_BASE_CHIPS[idx - 1];
+  // Smooth exponential Endless Mode curve beyond Ante 8
+  const k = idx - ANTE_BASE_CHIPS.length;
+  return Math.round(50000 * Math.pow(2.2, k) * Math.pow(1.18, k * (k - 1) * 0.5) / 100) * 100;
+}
+
+export function getBlindTarget(
+  ante: number,
+  kind: "small" | "big" | "boss",
+  bossDef?: BossBlindDef,
+): number {
+  const base = getBaseAnteTarget(ante);
+  if (kind === "small") return base;
+  if (kind === "big") return Math.round(base * 1.5);
+  return Math.round(base * (bossDef?.scoreMultiplier ?? 2));
+}
+
+export const BOSS_BLINDS: Record<BossBlindId, BossBlindDef> = {
+  the_hook: { id: "the_hook", name: "The Hook", description: "Discards 2 random cards per hand played.", minAnte: 1, scoreMultiplier: 2 },
+  the_ox: { id: "the_ox", name: "The Ox", description: "Playing your most played hand sets money to $0.", minAnte: 6, scoreMultiplier: 2 },
+  the_wall: { id: "the_wall", name: "The Wall", description: "Extra large blind.", minAnte: 2, scoreMultiplier: 4 },
+  the_water: { id: "the_water", name: "The Water", description: "Start with 0 discards.", minAnte: 2, scoreMultiplier: 2 },
+  the_window: { id: "the_window", name: "The Window", description: "All Diamond cards are debuffed.", minAnte: 1, scoreMultiplier: 2 },
+  the_head: { id: "the_head", name: "The Head", description: "All Heart cards are debuffed.", minAnte: 1, scoreMultiplier: 2 },
+  the_club: { id: "the_club", name: "The Club", description: "All Club cards are debuffed.", minAnte: 1, scoreMultiplier: 2 },
+  the_goad: { id: "the_goad", name: "The Goad", description: "All Spade cards are debuffed.", minAnte: 1, scoreMultiplier: 2 },
+  the_plant: { id: "the_plant", name: "The Plant", description: "All face cards are debuffed.", minAnte: 4, scoreMultiplier: 2 },
+  the_psychic: { id: "the_psychic", name: "The Psychic", description: "Must play 5 cards.", minAnte: 1, scoreMultiplier: 2 },
+  the_needle: { id: "the_needle", name: "The Needle", description: "Play only 1 hand.", minAnte: 2, scoreMultiplier: 1 },
+  the_eye: { id: "the_eye", name: "The Eye", description: "No repeat hand types this round.", minAnte: 3, scoreMultiplier: 2 },
+  the_mouth: { id: "the_mouth", name: "The Mouth", description: "Play only 1 hand type this round.", minAnte: 2, scoreMultiplier: 2 },
+  the_flint: { id: "the_flint", name: "The Flint", description: "Base Chips and Mult are halved.", minAnte: 2, scoreMultiplier: 2 },
+  violet_vessel: { id: "violet_vessel", name: "Violet Vessel", description: "Very large blind.", minAnte: 8, scoreMultiplier: 6 },
+};
+
+/** Core 41-Joker Phase 1 catalog matching Balatro's exact mechanics and rarities. */
+export const JOKER_DEFS: Record<JokerId, JokerDef> = {
+  joker: { id: "joker", name: "Joker", rarity: "common", cost: 2, description: "+4 Mult." },
+  greedy_joker: { id: "greedy_joker", name: "Greedy Joker", rarity: "common", cost: 5, description: "Played Diamonds give +3 Mult when scored." },
+  lusty_joker: { id: "lusty_joker", name: "Lusty Joker", rarity: "common", cost: 5, description: "Played Hearts give +3 Mult when scored." },
+  wrathful_joker: { id: "wrathful_joker", name: "Wrathful Joker", rarity: "common", cost: 5, description: "Played Spades give +3 Mult when scored." },
+  gluttonous_joker: { id: "gluttonous_joker", name: "Gluttonous Joker", rarity: "common", cost: 5, description: "Played Clubs give +3 Mult when scored." },
+  jolly_joker: { id: "jolly_joker", name: "Jolly Joker", rarity: "common", cost: 3, description: "+8 Mult if played hand contains a Pair." },
+  zany_joker: { id: "zany_joker", name: "Zany Joker", rarity: "common", cost: 4, description: "+12 Mult if played hand contains a Three of a Kind." },
+  mad_joker: { id: "mad_joker", name: "Mad Joker", rarity: "common", cost: 4, description: "+10 Mult if played hand contains a Two Pair." },
+  crazy_joker: { id: "crazy_joker", name: "Crazy Joker", rarity: "common", cost: 4, description: "+12 Mult if played hand contains a Straight." },
+  droll_joker: { id: "droll_joker", name: "Droll Joker", rarity: "common", cost: 4, description: "+10 Mult if played hand contains a Flush." },
+  sly_joker: { id: "sly_joker", name: "Sly Joker", rarity: "common", cost: 3, description: "+50 Chips if played hand contains a Pair." },
+  wily_joker: { id: "wily_joker", name: "Wily Joker", rarity: "common", cost: 4, description: "+100 Chips if played hand contains a Three of a Kind." },
+  clever_joker: { id: "clever_joker", name: "Clever Joker", rarity: "common", cost: 4, description: "+80 Chips if played hand contains a Two Pair." },
+  devious_joker: { id: "devious_joker", name: "Devious Joker", rarity: "common", cost: 4, description: "+100 Chips if played hand contains a Straight." },
+  crafty_joker: { id: "crafty_joker", name: "Crafty Joker", rarity: "common", cost: 4, description: "+80 Chips if played hand contains a Flush." },
+  half_joker: { id: "half_joker", name: "Half Joker", rarity: "common", cost: 5, description: "+20 Mult if played hand contains 3 or fewer cards." },
+  banner: { id: "banner", name: "Banner", rarity: "common", cost: 5, description: "+30 Chips for each remaining discard." },
+  mystic_summit: { id: "mystic_summit", name: "Mystic Summit", rarity: "common", cost: 5, description: "+15 Mult when 0 discards remaining." },
+  fibonacci: { id: "fibonacci", name: "Fibonacci", rarity: "uncommon", cost: 8, description: "Each played A, 2, 3, 5, or 8 gives +8 Mult when scored." },
+  scary_face: { id: "scary_face", name: "Scary Face", rarity: "common", cost: 4, description: "Played face cards give +30 Chips when scored." },
+  even_steven: { id: "even_steven", name: "Even Steven", rarity: "common", cost: 4, description: "Played even ranks (10, 8, 6, 4, 2) give +4 Mult when scored." },
+  odd_todd: { id: "odd_todd", name: "Odd Todd", rarity: "common", cost: 4, description: "Played odd ranks (A, 9, 7, 5, 3) give +31 Chips when scored." },
+  scholar: { id: "scholar", name: "Scholar", rarity: "common", cost: 4, description: "Played Aces give +20 Chips and +4 Mult when scored." },
+  abstract_joker: { id: "abstract_joker", name: "Abstract Joker", rarity: "common", cost: 4, description: "+3 Mult for each Joker card." },
+  baron: { id: "baron", name: "Baron", rarity: "rare", cost: 8, description: "Each King held in hand gives X1.5 Mult." },
+  shoot_the_moon: { id: "shoot_the_moon", name: "Shoot the Moon", rarity: "common", cost: 5, description: "Each Queen held in hand gives +13 Mult." },
+  sock_and_buskin: { id: "sock_and_buskin", name: "Sock and Buskin", rarity: "uncommon", cost: 6, description: "Retrigger all played face cards." },
+  hack: { id: "hack", name: "Hack", rarity: "uncommon", cost: 6, description: "Retrigger each played 2, 3, 4, or 5." },
+  mime: { id: "mime", name: "Mime", rarity: "uncommon", cost: 5, description: "Retrigger all card held in hand abilities." },
+  dusk: { id: "dusk", name: "Dusk", rarity: "uncommon", cost: 5, description: "Retrigger all played cards in final hand of round." },
+  photograph: { id: "photograph", name: "Photograph", rarity: "common", cost: 5, description: "First played face card gives X2 Mult when scored." },
+  the_duo: { id: "the_duo", name: "The Duo", rarity: "rare", cost: 8, description: "X2 Mult if played hand contains a Pair." },
+  the_trio: { id: "the_trio", name: "The Trio", rarity: "rare", cost: 8, description: "X3 Mult if played hand contains a Three of a Kind." },
+  the_family: { id: "the_family", name: "The Family", rarity: "rare", cost: 8, description: "X4 Mult if played hand contains a Four of a Kind." },
+  the_order: { id: "the_order", name: "The Order", rarity: "rare", cost: 8, description: "X3 Mult if played hand contains a Straight." },
+  the_tribe: { id: "the_tribe", name: "The Tribe", rarity: "rare", cost: 8, description: "X2 Mult if played hand contains a Flush." },
+  cavendish: { id: "cavendish", name: "Cavendish", rarity: "common", cost: 4, description: "X3 Mult." },
+  blackboard: { id: "blackboard", name: "Blackboard", rarity: "uncommon", cost: 6, description: "X3 Mult if all cards held in hand are Spades or Clubs." },
+  acrobat: { id: "acrobat", name: "Acrobat", rarity: "uncommon", cost: 6, description: "X3 Mult on final hand of round." },
+  blueprint: { id: "blueprint", name: "Blueprint", rarity: "rare", cost: 10, description: "Copies ability of Joker to the right." },
+  brainstorm: { id: "brainstorm", name: "Brainstorm", rarity: "rare", cost: 10, description: "Copies the ability of leftmost Joker." },
+};
+
+/** Create a standard 52-card deck with deterministic card IDs. */
+export function createStandardDeck(): Card[] {
+  const suits: readonly Suit[] = ["spades", "hearts", "clubs", "diamonds"];
+  const ranks: readonly Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+  const deck: Card[] = [];
+  for (const suit of suits) {
+    for (const rank of ranks) {
+      deck.push({
+        id: `${suit}-${rank}`,
+        suit,
+        rank,
+        enhancement: "none",
+        edition: "base",
+        seal: "none",
+      });
+    }
+  }
+  return deck;
+}

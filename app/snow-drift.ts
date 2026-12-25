@@ -209,6 +209,28 @@ export function depositSnowflake(
   return deposited;
 }
 
+/** Fill every column of the drift to its natural cap profile. */
+export function fillSnowDriftToMax(drift: SnowDriftState): void {
+  for (let i = 0; i < drift.heights.length; i++) {
+    drift.heights[i] = drift.caps[i];
+  }
+  drift.activeSeconds = drift.maxAccumulationSeconds;
+}
+
+/** Return true when the snow drift has accumulated to its maximum extent. */
+export function isSnowDriftMaxed(drift: SnowDriftState): boolean {
+  const cols = drift.heights.length;
+  if (cols === 0) return false;
+  if (drift.activeSeconds >= drift.maxAccumulationSeconds) return true;
+  let totalH = 0;
+  let totalCap = 0;
+  for (let i = 0; i < cols; i++) {
+    totalH += drift.heights[i];
+    totalCap += drift.caps[i];
+  }
+  return totalCap > 0 && totalH / totalCap >= 0.9;
+}
+
 /** Return the Y coordinate of the snow surface at horizontal position x. */
 export function getSnowSurfaceY(drift: SnowDriftState, x: number, canvasHeight: number): number {
   const cols = drift.heights.length;

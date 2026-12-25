@@ -1,0 +1,320 @@
+"use client";
+
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import type { Card, Rank, Suit } from "@/app/highcard/engine/types";
+
+const SUIT_COLOR: Record<Suit, string> = {
+  spades: "#171d29",
+  hearts: "#d12238",
+  clubs: "#14532d",
+  diamonds: "#d95f02",
+};
+
+// Crisp 7x7 pixel bitmaps for each suit
+const SUIT_BITMAPS: Record<Suit, readonly string[]> = {
+  spades: [
+    "...#...",
+    "..###..",
+    ".#####.",
+    "#######",
+    "#######",
+    "..###..",
+    ".#####.",
+  ],
+  hearts: [
+    ".##.##.",
+    "#######",
+    "#######",
+    "#######",
+    ".#####.",
+    "..###..",
+    "...#...",
+  ],
+  clubs: [
+    "..###..",
+    "..###..",
+    "##.#.##",
+    "#######",
+    "##.#.##",
+    "...#...",
+    "..###..",
+  ],
+  diamonds: [
+    "...#...",
+    "..###..",
+    ".#####.",
+    "#######",
+    ".#####.",
+    "..###..",
+    "...#...",
+  ],
+};
+
+// Crisp 9x9 pixel emblems for Ace and court cards (J, Q, K)
+const COURT_BITMAPS: Partial<Record<Rank, readonly string[]>> = {
+  11: [
+    "...###...",
+    "..#####..",
+    "..#.#.#..",
+    "..#####..",
+    "...###...",
+    ".#######.",
+    ".#.#.#.#.",
+    ".#.###.#.",
+    "..#####..",
+  ],
+  12: [
+    "#.#.#.#.#",
+    "#########",
+    ".#######.",
+    "..#####..",
+    ".##.#.##.",
+    ".#######.",
+    "..#####..",
+    ".#######.",
+    "#########",
+  ],
+  13: [
+    "#..###..#",
+    "##.###.##",
+    "#########",
+    ".#######.",
+    ".#.#.#.#.",
+    ".#######.",
+    ".###.###.",
+    ".#######.",
+    "##.###.##",
+  ],
+  14: [
+    "...###...",
+    "..#...#..",
+    ".#..#..#.",
+    ".#.#.#.#.",
+    ".#######.",
+    ".#.....#.",
+    ".#.....#.",
+    "###...###",
+    ".........",
+  ],
+};
+
+export function formatRank(rank: Rank): string {
+  if (rank === 14) return "A";
+  if (rank === 13) return "K";
+  if (rank === 12) return "Q";
+  if (rank === 11) return "J";
+  return String(rank);
+}
+
+const ENHANCEMENT_TAG: Record<Card["enhancement"], string> = {
+  none: "",
+  bonus: "+30",
+  mult: "+4M",
+  wild: "WILD",
+  glass: "X2",
+  steel: "X1.5",
+  stone: "STN",
+  gold: "$3",
+  lucky: "LCK",
+};
+
+const SEAL_COLOR: Record<Card["seal"], string> = {
+  none: "",
+  red: "#d62828",
+  gold: "#e5a000",
+  blue: "#1d6fd6",
+  purple: "#7c3aed",
+};
+
+function PixelSuit({ suit, size = 12, color }: { suit: Suit; size?: number; color: string }) {
+  const rows = SUIT_BITMAPS[suit];
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 7 7"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className="hc-px-svg"
+    >
+      {rows.map((row, y) =>
+        row.split("").map((ch, x) =>
+          ch === "#" ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={color} /> : null,
+        ),
+      )}
+    </svg>
+  );
+}
+
+function PixelCourt({ rank, color, accent }: { rank: Rank; color: string; accent: string }) {
+  const rows = COURT_BITMAPS[rank];
+  if (!rows) return null;
+  return (
+    <svg
+      width={30}
+      height={30}
+      viewBox="0 0 9 9"
+      shapeRendering="crispEdges"
+      aria-hidden="true"
+      className="hc-px-svg"
+    >
+      {rows.map((row, y) =>
+        row.split("").map((ch, x) => {
+          if (ch !== "#") return null;
+          const isTop = y <= 1 && (rank === 12 || rank === 13);
+          return (
+            <rect
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              width={1}
+              height={1}
+              fill={isTop ? accent : color}
+            />
+          );
+        }),
+      )}
+    </svg>
+  );
+}
+
+export function HighcardCard({
+  card,
+  selected = false,
+  scoring = false,
+  unscored = false,
+  compact = false,
+  disabled = false,
+  draggable = false,
+  onClick,
+  onDragStart,
+  onDragOver,
+  onDrop,
+  popup,
+}: {
+  card: Card;
+  selected?: boolean;
+  scoring?: boolean;
+  unscored?: boolean;
+  compact?: boolean;
+  disabled?: boolean;
+  draggable?: boolean;
+  onClick?: () => void;
+  onDragStart?: () => void;
+  onDragOver?: (e: React.DragEvent) => void;
+  onDrop?: () => void;
+  popup?: { label: string; tone: "chips" | "mult" | "xmult" | "money" | "retrigger" | "bad" } | null;
+}) {
+  const [tilt, setTilt] = useState({ rx: 0, ry: 0, mx: 50, my: 50 });
+
+  const isStone = card.enhancement === "stone";
+  const rankLabel = formatRank(card.rank);
+  const color = SUIT_COLOR[card.suit];
+  const enhTag = ENHANCEMENT_TAG[card.enhancement];
+  const isCourt = card.rank >= 11;
+
+  const handlePointerMove = (e: ReactPointerEvent<HTMLButtonElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const px = (e.clientX - rect.left) / rect.width;
+    const py = (e.clientY - rect.top) / rect.height;
+    setTilt({
+      rx: (0.5 - py) * 14,
+      ry: (px - 0.5) * 16,
+      mx: px * 100,
+      my: py * 100,
+    });
+  };
+
+  const resetTilt = () => setTilt({ rx: 0, ry: 0, mx: 50, my: 50 });
+
+  const classes = [
+    "hc-card",
+    selected ? "selected" : "",
+    scoring ? "scoring" : "",
+    unscored ? "unscored" : "",
+    compact ? "compact" : "",
+    card.debuffed ? "debuffed" : "",
+    card.edition !== "base" ? `ed-${card.edition}` : "",
+    card.enhancement !== "none" ? `enh-${card.enhancement}` : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  return (
+    <button
+      type="button"
+      className={classes}
+      disabled={disabled}
+      draggable={draggable}
+      aria-pressed={selected}
+      aria-label={isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`}
+      onClick={onClick}
+      onDragStart={onDragStart}
+      onDragOver={onDragOver}
+      onDrop={onDrop}
+      onPointerMove={handlePointerMove}
+      onPointerLeave={resetTilt}
+      style={
+        {
+          "--rx": `${tilt.rx}deg`,
+          "--ry": `${tilt.ry}deg`,
+          "--mx": `${tilt.mx.toFixed(1)}%`,
+          "--my": `${tilt.my.toFixed(1)}%`,
+          color: isStone ? "#374151" : color,
+        } as React.CSSProperties
+      }
+    >
+      {popup && (
+        <span className={`hc-popup tone-${popup.tone}`} aria-live="polite">
+          {popup.label}
+        </span>
+      )}
+
+      <span className="hc-card-sheen" aria-hidden="true" />
+      <span className="hc-card-frame" aria-hidden="true" />
+
+      {card.seal !== "none" && (
+        <span
+          className="hc-seal"
+          style={{ background: SEAL_COLOR[card.seal] }}
+          title={`${card.seal} seal`}
+        />
+      )}
+
+      {isStone ? (
+        <div className="hc-stone-face">
+          <svg width="26" height="26" viewBox="0 0 9 9" shapeRendering="crispEdges" aria-hidden="true">
+            <rect x="1" y="1" width="7" height="7" fill="#6b7280" />
+            <rect x="2" y="2" width="5" height="5" fill="#9ca3af" />
+            <rect x="2" y="2" width="2" height="2" fill="#d1d5db" />
+            <rect x="5" y="5" width="2" height="2" fill="#4b5563" />
+          </svg>
+          <span className="hc-stone-num">+50</span>
+        </div>
+      ) : (
+        <>
+          <div className="hc-corner hc-corner-tl">
+            <span className="hc-rank">{rankLabel}</span>
+            <PixelSuit suit={card.suit} size={10} color={color} />
+          </div>
+
+          <div className="hc-center">
+            {isCourt ? (
+              <PixelCourt rank={card.rank} color={color} accent="#e5a000" />
+            ) : (
+              <PixelSuit suit={card.suit} size={compact ? 22 : 28} color={color} />
+            )}
+            {enhTag && <span className="hc-enh-tag">{enhTag}</span>}
+          </div>
+
+          <div className="hc-corner hc-corner-br" aria-hidden="true">
+            <span className="hc-rank">{rankLabel}</span>
+            <PixelSuit suit={card.suit} size={10} color={color} />
+          </div>
+        </>
+      )}
+
+      {card.debuffed && <span className="hc-debuff-x" aria-hidden="true">×</span>}
+    </button>
+  );
+}

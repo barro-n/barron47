@@ -1,5 +1,4 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { readJsonSafe, statJsonFile, writeJsonAtomic } from "./json-store.ts";
 
 export const CANVAS_WIDTH = 6000;
 export const CANVAS_HEIGHT = 4000;
@@ -48,32 +47,80 @@ const EMPTY_DOC: CanvasDocument = {
   strokes: [],
 };
 
+import path from "node:path";
+
+type CanvasCacheEntry = {
+  filePath: string;
+  mtimeMs: number;
+  size: number;
+  doc: CanvasDocument;
+};
+
+let canvasCache: CanvasCacheEntry | null = null;
+
 export function getCanvasFilePath(): string {
   const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
   return path.join(dataDir, "canvas.json");
 }
 
-function loadCanvasDoc(): CanvasDocument {
-  try {
-    const raw = readFileSync(getCanvasFilePath(), "utf8");
-    const parsed = JSON.parse(raw) as Partial<CanvasDocument>;
-    const strokes = Array.isArray(parsed.strokes) ? (parsed.strokes as CanvasStroke[]) : [];
-    const maxSeq = strokes.reduce((m, s) => (typeof s.seq === "number" && s.seq > m ? s.seq : m), 0);
-    return {
-      version: 1,
-      nextSeq: typeof parsed.nextSeq === "number" && parsed.nextSeq > maxSeq ? parsed.nextSeq : maxSeq + 1,
-      resetAt: typeof parsed.resetAt === "string" ? parsed.resetAt : null,
-      strokes,
-    };
-  } catch {
+function normalizeCanvasDoc(parsed: Partial<CanvasDocument> | null | undefined): CanvasDocument {
+  const strokes = Array.isArray(parsed?.strokes) ? (parsed.strokes as CanvasStroke[]) : [];
+  const maxSeq = strokes.reduce((m, s) => (typeof s.seq === "number" && s.seq > m ? s.seq : m), 0);
+  return {
+    version: 1,
+    nextSeq:
+      typeof parsed?.nextSeq === "number" && parsed.nextSeq > maxSeq ? parsed.nextSeq : maxSeq + 1,
+    resetAt: typeof parsed?.resetAt === "string" ? parsed.resetAt : null,
+    strokes,
+  };
+}
+
+function loadCanvasDoc(options?: { strict?: boolean }): CanvasDocument {
+  const filePath = getCanvasFilePath();
+  const stat = statJsonFile(filePath);
+  if (
+    stat &&
+    canvasCache &&
+    canvasCache.filePath === filePath &&
+    canvasCache.mtimeMs === stat.mtimeMs &&
+    canvasCache.size === stat.size
+  ) {
+    return canvasCache.doc;
+  }
+
+  const res = readJsonSafe<Partial<CanvasDocument>>(filePath);
+  if (res.status === "missing") {
+    canvasCache = null;
     return { ...EMPTY_DOC, strokes: [] };
   }
+  if (res.status === "error") {
+    console.error(`[canvas-store] Failed to read ${filePath}:`, res.error);
+    if (options?.strict) {
+      throw new Error("Canvas storage is temporarily unreadable.");
+    }
+    if (canvasCache && canvasCache.filePath === filePath) {
+      return canvasCache.doc;
+    }
+    return { ...EMPTY_DOC, strokes: [] };
+  }
+
+  const doc = normalizeCanvasDoc(res.value);
+  canvasCache = {
+    filePath,
+    mtimeMs: res.stat.mtimeMs,
+    size: res.stat.size,
+    doc,
+  };
+  return doc;
 }
 
 function saveCanvasDoc(doc: CanvasDocument): void {
   const filePath = getCanvasFilePath();
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(filePath, JSON.stringify(doc) + "\n", "utf8");
+  writeJsonAtomic(filePath, doc);
+  const stat = statJsonFile(filePath);
+  canvasCache = stat
+    ? { filePath, mtimeMs: stat.mtimeMs, size: stat.size, doc }
+    : null;
 }
 
 export function getCanvasDelta(sinceSeq: number): {
@@ -155,7 +202,16 @@ export function addCanvasStroke(input: {
     return { ok: false, status: 400, error: "No valid points in stroke." };
   }
 
-  const doc = loadCanvasDoc();
+  let doc: CanvasDocument;
+  try {
+    doc = loadCanvasDoc({ strict: true });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: err instanceof Error ? err.message : "Canvas storage is unavailable.",
+    };
+  }
   const seq = doc.nextSeq;
   const stroke: CanvasStroke = {
     id: `${Date.now()}-${seq}-${Math.random().toString(36).slice(2, 6)}`,
@@ -183,7 +239,16 @@ export function deleteCanvasStroke(
   id: string,
   requester: { userId: string | null; isAdmin: boolean },
 ): { ok: boolean; status: number; error?: string } {
-  const doc = loadCanvasDoc();
+  let doc: CanvasDocument;
+  try {
+    doc = loadCanvasDoc({ strict: true });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 500,
+      error: err instanceof Error ? err.message : "Canvas storage is unavailable.",
+    };
+  }
   const idx = doc.strokes.findIndex((s) => s.id === id);
   if (idx < 0) return { ok: false, status: 404, error: "Stroke not found." };
   const target = doc.strokes[idx];

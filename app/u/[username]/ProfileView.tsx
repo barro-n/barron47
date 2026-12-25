@@ -17,6 +17,8 @@ type PublicProfile = {
   createdAt: string;
   tetrisBest: { score: number; rank: number; lines: number; level: number } | null;
   typesiteBest: { wpm: number; accuracy: number; rank: number } | null;
+  highcardBest?: { bestAnte: number; highestHand: number; won: boolean; rank: number } | null;
+  visibleScores?: { tetris?: boolean; typesite?: boolean; highcard?: boolean };
 };
 
 function formatLastOnline(iso: string | null): { text: string; online: boolean } | null {
@@ -252,6 +254,7 @@ export function ProfileView({
               )}
 
               <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: "10px" }}>
+                {profile.visibleScores?.tetris !== false && (
                 <div
                   style={{
                     background: "#ffffff",
@@ -277,7 +280,9 @@ export function ProfileView({
                     <span style={{ fontSize: "11px", color: "#777777" }}>Unranked</span>
                   )}
                 </div>
+                )}
 
+                {profile.visibleScores?.typesite !== false && (
                 <div
                   style={{
                     background: "#ffffff",
@@ -301,6 +306,35 @@ export function ProfileView({
                     <span style={{ fontSize: "11px", color: "#777777" }}>Unranked</span>
                   )}
                 </div>
+                )}
+
+                {profile.visibleScores?.highcard !== false && (
+                <div
+                  style={{
+                    background: "#ffffff",
+                    border: "1px solid #a87b86",
+                    padding: "10px 12px",
+                    display: "grid",
+                    gap: "3px",
+                  }}
+                >
+                  <span style={{ fontSize: "10px", fontWeight: "bold", color: "#6d1a2c", textTransform: "uppercase" }}>
+                    HIGHCARD Best
+                  </span>
+                  {profile.highcardBest ? (
+                    <>
+                      <strong style={{ fontSize: "16px" }}>
+                        Ante {profile.highcardBest.bestAnte}{profile.highcardBest.won ? " ★" : ""}
+                      </strong>
+                      <span style={{ fontSize: "10px", color: "#555555" }}>
+                        Rank #{profile.highcardBest.rank} · {profile.highcardBest.highestHand.toLocaleString()} best hand
+                      </span>
+                    </>
+                  ) : (
+                    <span style={{ fontSize: "11px", color: "#777777" }}>Unranked</span>
+                  )}
+                </div>
+                )}
               </div>
 
               {isOwner && (

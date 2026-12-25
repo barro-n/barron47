@@ -1,6 +1,7 @@
 import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { writeJsonAtomic } from "./json-store.ts";
 
 export const USER_SESSION_COOKIE = "barron47_session";
 export const USER_SESSION_TTL_SEC = 7 * 24 * 60 * 60;
@@ -23,6 +24,11 @@ export type UserRecord = {
   flag?: string | null;
   bio?: string | null;
   lastSeenAt?: string | null;
+  visibleScores?: {
+    tetris?: boolean;
+    typesite?: boolean;
+    highcard?: boolean;
+  };
 };
 
 export type SessionPayload = {
@@ -151,9 +157,7 @@ export function loadUsers(): UserRecord[] {
 }
 
 export function saveUsers(users: UserRecord[]): void {
-  const filePath = getUsersFilePath();
-  mkdirSync(path.dirname(filePath), { recursive: true });
-  writeFileSync(filePath, JSON.stringify(users, null, 2) + "\n", "utf8");
+  writeJsonAtomic(getUsersFilePath(), users, 2);
 }
 
 export function findUserByIdentifier(identifier: string): UserRecord | undefined {

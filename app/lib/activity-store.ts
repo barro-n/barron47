@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { readJsonSafe, statJsonFile, writeJsonAtomic } from "./json-store.ts";
 
 export type ActivityType =
   | "signup"
@@ -25,24 +25,60 @@ const MAX_EVENTS = 12;
 const EVENT_TTL_MS = 2 * 60 * 1000; // Global 2-minute window so events expire for everyone
 const cooldownMap = new Map<string, number>();
 
+type ActivityCacheEntry = {
+  filePath: string;
+  mtimeMs: number;
+  size: number;
+  events: ActivityEvent[];
+};
+
+let activityCache: ActivityCacheEntry | null = null;
+
 function getActivityFilePath(): string {
   const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
   return path.join(dataDir, "activity.json");
 }
 
+function filterFreshEvents(events: ActivityEvent[]): ActivityEvent[] {
+  const cutoff = Date.now() - EVENT_TTL_MS;
+  return events.filter((ev) => {
+    const ts = ev?.createdAt ? Date.parse(ev.createdAt) : NaN;
+    return Number.isFinite(ts) && ts >= cutoff;
+  });
+}
+
 export function listActivity(): ActivityEvent[] {
   const file = getActivityFilePath();
-  try {
-    const parsed = JSON.parse(readFileSync(file, "utf8"));
-    if (!Array.isArray(parsed)) return [];
-    const cutoff = Date.now() - EVENT_TTL_MS;
-    return (parsed as ActivityEvent[]).filter((ev) => {
-      const ts = ev?.createdAt ? Date.parse(ev.createdAt) : NaN;
-      return Number.isFinite(ts) && ts >= cutoff;
-    });
-  } catch {
+  const stat = statJsonFile(file);
+  if (
+    stat &&
+    activityCache &&
+    activityCache.filePath === file &&
+    activityCache.mtimeMs === stat.mtimeMs &&
+    activityCache.size === stat.size
+  ) {
+    return filterFreshEvents(activityCache.events);
+  }
+
+  const res = readJsonSafe<unknown>(file);
+  if (res.status === "missing") {
+    activityCache = null;
     return [];
   }
+  if (res.status === "error") {
+    if (activityCache && activityCache.filePath === file) {
+      return filterFreshEvents(activityCache.events);
+    }
+    return [];
+  }
+  const events = Array.isArray(res.value) ? (res.value as ActivityEvent[]) : [];
+  activityCache = {
+    filePath: file,
+    mtimeMs: res.stat.mtimeMs,
+    size: res.stat.size,
+    events,
+  };
+  return filterFreshEvents(events);
 }
 
 /**
@@ -85,8 +121,11 @@ export function recordActivity(params: {
     const existing = listActivity();
     const next = [event, ...existing].slice(0, MAX_EVENTS);
     const file = getActivityFilePath();
-    mkdirSync(path.dirname(file), { recursive: true });
-    writeFileSync(file, JSON.stringify(next, null, 2) + "\n", "utf8");
+    writeJsonAtomic(file, next, 2);
+    const stat = statJsonFile(file);
+    activityCache = stat
+      ? { filePath: file, mtimeMs: stat.mtimeMs, size: stat.size, events: next }
+      : null;
   } catch {
     // Non-fatal: ticker updates are best-effort
   }

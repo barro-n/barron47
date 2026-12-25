@@ -11,3 +11,5 @@ media/
 uploads/
 data/chat.json
 data/users.json
+.codex-*.log
+.codex-last-message.txt

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import test from "node:test";
 import {
   ADMIN_SESSION_COOKIE,
@@ -7,7 +10,6 @@ import {
   createAdminSessionToken,
   hashAdminPassword,
   isSameOriginRequest,
-  parseCookieValue,
   recordFailedLogin,
   verifyAdminPassword,
   verifyAdminSessionToken,
@@ -19,6 +21,11 @@ import {
   processAdminLogin,
   processAdminLogout,
 } from "../app/lib/admin-http.ts";
+import {
+  createUserSessionToken,
+  saveUsers,
+  USER_SESSION_COOKIE,
+} from "../app/lib/user-auth.ts";
 import { createBlankArticle, recomputeArticleMetrics } from "../app/lib/content-index.ts";
 
 test("scrypt password hashing and verification work and fail closed in production without config", () => {
@@ -130,56 +137,81 @@ test("isPrivateOrReservedIp and assertSafePublicUrl block internal/SSRF targets"
   assert.equal(okUrl.hostname, "1.1.1.1");
 });
 
-test("admin login, logout, session, and mutation authorization enforce HttpOnly cookies", () => {
-  const prevHash = process.env.ADMIN_PASSWORD_HASH;
-  const prevSecret = process.env.ADMIN_SESSION_SECRET;
-  const ip = "198.51.100.22";
-  clearLoginFailures(ip);
+test("admin mutations require a live admin role and legacy passcode login is retired", () => {
+  const prevSecret = process.env.SESSION_SECRET;
+  const prevAdminSecret = process.env.ADMIN_SESSION_SECRET;
+  const prevDataDir = process.env.DATA_DIR;
+  const tmpDir = mkdtempSync(path.join(os.tmpdir(), "barron47-admin-auth-"));
 
   try {
-    process.env.ADMIN_PASSWORD_HASH = hashAdminPassword("super-secret-pass");
+    process.env.SESSION_SECRET = "abcdef0123456789abcdef0123456789";
     process.env.ADMIN_SESSION_SECRET = "abcdef0123456789abcdef0123456789";
+    process.env.DATA_DIR = tmpDir;
 
     const baseHeaders = {
       host: "barron47.com",
       origin: "https://barron47.com",
       forwardedProto: "https",
-      xForwardedFor: ip,
     };
 
+    // Unauthenticated mutation is rejected
     assert.equal(authorizeAdminMutation(baseHeaders).ok, false);
 
-    const badLogin = processAdminLogin(baseHeaders, { passcode: "nope" });
-    assert.equal(badLogin.status, 401);
+    // Legacy passcode login endpoint is retired (410 Gone)
+    const legacyLogin = processAdminLogin(baseHeaders, { passcode: "anything" });
+    assert.equal(legacyLogin.status, 410);
 
-    const goodLogin = processAdminLogin(baseHeaders, { passcode: "super-secret-pass" });
-    assert.equal(goodLogin.status, 200);
-    assert.ok(goodLogin.setCookie?.includes("HttpOnly"));
-    assert.ok(goodLogin.setCookie?.includes("Secure"));
-    assert.ok(goodLogin.setCookie?.includes("SameSite=Strict"));
+    // Even a valid legacy barron47_admin_session cookie is no longer accepted
+    const legacyToken = createAdminSessionToken();
+    assert.ok(legacyToken);
+    const legacyHeaders = { ...baseHeaders, cookie: `${ADMIN_SESSION_COOKIE}=${legacyToken}` };
+    assert.equal(authorizeAdminMutation(legacyHeaders).ok, false);
+    assert.equal(getAdminSessionStatus(legacyHeaders).authenticated, false);
 
-    const cookiePair = (goodLogin.setCookie ?? "").split(";")[0];
-    assert.ok(parseCookieValue(cookiePair, ADMIN_SESSION_COOKIE));
+    // Real admin user stored in users.json is authorized
+    const adminUser = {
+      id: "u-admin-1",
+      tier: "t1",
+      username: "boss",
+      passwordHash: "scrypt$aa$bb",
+      role: "admin",
+      createdAt: new Date().toISOString(),
+    };
+    saveUsers([adminUser]);
+    const userToken = createUserSessionToken(adminUser);
+    assert.ok(userToken);
+    const authedHeaders = { ...baseHeaders, cookie: `${USER_SESSION_COOKIE}=${userToken}` };
 
-    const authedHeaders = { ...baseHeaders, cookie: cookiePair };
-    const prodStatus = getAdminSessionStatus(authedHeaders);
-    assert.equal(prodStatus.authenticated, true);
-    assert.equal(prodStatus.devBypassAllowed, false);
+    const status = getAdminSessionStatus(authedHeaders);
+    assert.equal(status.authenticated, true);
+    assert.equal(status.isAdminRole, true);
     assert.equal(authorizeAdminMutation(authedHeaders).ok, true);
 
-    const crossOriginHeaders = { ...authedHeaders, origin: "https://attacker.example" };
-    const crossResult = authorizeAdminMutation(crossOriginHeaders);
+    // Cross-origin request is blocked
+    const crossResult = authorizeAdminMutation({ ...authedHeaders, origin: "https://attacker.example" });
     assert.equal(crossResult.ok, false);
     if (!crossResult.ok) assert.equal(crossResult.status, 403);
 
+    // Demoting the user in users.json immediately revokes admin access for the existing token
+    saveUsers([{ ...adminUser, role: "user" }]);
+    assert.equal(authorizeAdminMutation(authedHeaders).ok, false);
+    assert.equal(getAdminSessionStatus(authedHeaders).isAdminRole, false);
+
+    // Deleting the user also immediately revokes access
+    saveUsers([]);
+    assert.equal(authorizeAdminMutation(authedHeaders).ok, false);
+
+    // Legacy logout still clears any stale barron47_admin_session cookie
     const logout = processAdminLogout(authedHeaders);
     assert.equal(logout.status, 200);
     assert.ok(logout.setCookie?.includes("Max-Age=0"));
   } finally {
-    clearLoginFailures(ip);
-    if (prevHash !== undefined) process.env.ADMIN_PASSWORD_HASH = prevHash;
-    else delete process.env.ADMIN_PASSWORD_HASH;
-    if (prevSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevSecret;
+    rmSync(tmpDir, { recursive: true, force: true });
+    if (prevDataDir !== undefined) process.env.DATA_DIR = prevDataDir;
+    else delete process.env.DATA_DIR;
+    if (prevSecret !== undefined) process.env.SESSION_SECRET = prevSecret;
+    else delete process.env.SESSION_SECRET;
+    if (prevAdminSecret !== undefined) process.env.ADMIN_SESSION_SECRET = prevAdminSecret;
     else delete process.env.ADMIN_SESSION_SECRET;
   }
 });

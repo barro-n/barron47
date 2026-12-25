@@ -93,6 +93,341 @@
   color: #ffffff;
 }
 
+.portal-header[data-season="christmas"] {
+  background-image: linear-gradient(
+    90deg,
+    #000000 0%,
+    #12080a 35%,
+    #1c0910 50%,
+    #12080a 65%,
+    #000000 100%
+  );
+  border-bottom: 3px solid #6d1a2c;
+}
+
+.portal-header[data-season="christmas"]::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  pointer-events: none;
+  background: repeating-linear-gradient(
+    90deg,
+    #c41e3a 0px,
+    #c41e3a 4px,
+    transparent 4px,
+    transparent 20px,
+    #2f7d4d 20px,
+    #2f7d4d 24px,
+    transparent 24px,
+    transparent 40px,
+    #e5c158 40px,
+    #e5c158 44px,
+    transparent 44px,
+    transparent 60px
+  );
+  opacity: 0.9;
+}
+
+.portal-xmas-banner {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  white-space: nowrap;
+  z-index: 4;
+}
+
+.portal-xmas-text {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-weight: bold;
+  font-size: 16px;
+  letter-spacing: 0.04em;
+  color: #ffffff;
+  text-shadow:
+    0 0 8px rgba(196, 30, 58, 0.55),
+    0 1px 0 rgba(0, 0, 0, 0.8);
+}
+
+.portal-xmas-star {
+  color: #e5c158;
+  font-size: 13px;
+  line-height: 1;
+  opacity: 0.9;
+}
+
+.portal-snow-canvas {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100vh;
+  pointer-events: none;
+  z-index: 50;
+}
+
+.portal-dev-switcher {
+  position: fixed;
+  left: 12px;
+  bottom: 46px;
+  z-index: 80;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px;
+  background: rgba(0, 0, 0, 0.88);
+  border: 1px solid #6d1a2c;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.4);
+  font-family: Tahoma, Verdana, Arial, sans-serif;
+  font-size: 10px;
+}
+
+.portal-dev-label {
+  color: #f3c158;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  margin-right: 3px;
+  cursor: move;
+  user-select: none;
+}
+
+.portal-dev-btn {
+  background: #1f242c;
+  color: #e5e7eb;
+  border: 1px solid #3f4652;
+  padding: 2px 6px;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.portal-dev-btn:hover {
+  background: #333a46;
+  color: #ffffff;
+}
+
+.portal-dev-btn.active {
+  background: #6d1a2c;
+  border-color: #a84258;
+  color: #ffffff;
+}
+
+.portal-dev-hide {
+  padding: 2px 5px;
+  color: #a1a1aa;
+}
+
+.portal-dev-toggle {
+  position: fixed;
+  left: 8px;
+  bottom: 48px;
+  z-index: 80;
+  padding: 2px 6px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #f3c158;
+  border: 1px solid rgba(109, 26, 44, 0.7);
+  font-family: Tahoma, Verdana, Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.portal-dev-toggle:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.88);
+}
+
+.portal-hc-toast {
+  position: absolute;
+  right: 16px;
+  top: 90px;
+  width: 288px;
+  z-index: 4;
+  background: #0c0c0e;
+  color: #ffffff;
+  border: 2px solid #6d1a2c;
+  box-shadow:
+    4px 4px 0 #6d1a2c,
+    6px 6px 0 #000000,
+    0 14px 32px rgba(0, 0, 0, 0.55);
+  font-family: "Courier New", ui-monospace, Menlo, monospace;
+}
+
+.portal-hc-toast-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #000000;
+  border-bottom: 2px solid #6d1a2c;
+  padding: 6px 9px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+}
+
+.portal-hc-toast-bar button {
+  background: transparent;
+  border: 0;
+  color: #d4d4d8;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.portal-hc-toast-bar button:hover {
+  color: #ffffff;
+}
+
+.portal-hc-toast-body {
+  padding: 14px 14px 10px;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  justify-items: center;
+}
+
+.portal-hc-toast-stage {
+  width: 100%;
+  height: 176px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.portal-hc-toast-logo {
+  display: block;
+  width: 100%;
+  max-width: 248px;
+  height: auto;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.75));
+}
+
+.portal-hc-toast-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #d4d4d8;
+  margin-top: -2px;
+}
+
+.portal-hc-toast-brand img {
+  height: 12px;
+  width: auto;
+  display: block;
+}
+
+.portal-hc-toast-body p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #d4d4d8;
+}
+
+.portal-hc-toast-play {
+  margin-top: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  background: #6d1a2c;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 0 #000000;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.portal-hc-toast-play:hover {
+  background: #851e38;
+}
+
+.portal-hc-toast-xmas-icon {
+  font-size: 18px;
+  color: #e5c158;
+  letter-spacing: 0.25em;
+}
+
+.portal-hc-toast-xmas-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 22px;
+  color: #ffffff;
+}
+
+.portal-hc-toast-nav {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+  border-top: 1px solid #27272a;
+}
+
+.portal-hc-toast-nav > button {
+  background: transparent;
+  border: 0;
+  color: #d4d4d8;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 6px;
+}
+
+.portal-hc-toast-nav > button:hover {
+  color: #ffffff;
+}
+
+.portal-hc-toast-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.portal-hc-toast-dots button {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: #3f3f46;
+  cursor: pointer;
+}
+
+.portal-hc-toast-dots button.active {
+  background: #ffffff;
+}
+
+@media (max-width: 780px) {
+  .portal-hc-toast {
+    position: static;
+    width: calc(100% - 20px);
+    max-width: none;
+    margin: 2px auto 52px;
+    box-shadow:
+      3px 3px 0 #6d1a2c,
+      5px 5px 0 #000000;
+  }
+}
+
 .portal-header-links {
   font-family: Tahoma, Arial, Helvetica, sans-serif;
   font-size: 11px;
@@ -468,7 +803,7 @@
 
 .portal-footer {
   position: relative;
-  z-index: 2;
+  z-index: auto;
   width: 100%;
   margin-top: 0;
   padding: 10px 16px;
@@ -787,8 +1122,7 @@
   background: linear-gradient(180deg, #fff6dd 0%, #e9dec2 100%);
 }
 
-.portal-rail-btn,
-.portal-footer-btn {
+.portal-rail-btn {
   background: transparent;
   border: 0;
   padding: 0;
@@ -804,13 +1138,49 @@
   color: #cc0000;
 }
 
-.portal-footer-btn {
+.portal-footer-actions {
+  position: relative;
+  z-index: 52;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.portal-footer-brand,
+.portal-footer-credit,
+.portal-footer-credit a {
+  position: relative;
+  z-index: 52;
   color: #ffffff;
-  font-weight: normal;
+  text-shadow:
+    0 1px 0 #000000,
+    0 -1px 0 #000000,
+    1px 0 0 #000000,
+    -1px 0 0 #000000,
+    0 2px 4px rgba(0, 0, 0, 0.85);
+}
+
+.portal-footer-credit {
+  white-space: nowrap;
+}
+
+.portal-footer-btn {
+  background: linear-gradient(180deg, #a23049 0%, #6d1a2c 100%);
+  border: 1px solid #a84258;
+  padding: 4px 12px;
+  font-family: Tahoma, Verdana, Arial, sans-serif;
+  font-size: 11px;
+  font-weight: bold;
+  letter-spacing: 0.02em;
+  color: #ffffff;
+  text-decoration: none;
+  cursor: pointer;
+  line-height: 1.2;
 }
 
 .portal-footer-btn:hover {
-  background: #cc0000;
+  background: linear-gradient(180deg, #b83b56 0%, #851e38 100%);
+  border-color: #c95870;
   color: #ffffff;
 }
 
@@ -964,10 +1334,12 @@
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
+  z-index: 40;
+  touch-action: none;
   cursor: nwse-resize;
-  background: linear-gradient(135deg, transparent 50%, #4a0f1c 50%, #4a0f1c 65%, transparent 65%, transparent 78%, #4a0f1c 78%);
+  background: linear-gradient(135deg, transparent 48%, #a84258 48%, #a84258 60%, transparent 60%, transparent 72%, #6d1a2c 72%, #6d1a2c 84%, transparent 84%);
 }
 
 .portal-auth-short {
@@ -1034,8 +1406,9 @@
   }
 
   .portal-page {
+    flex: 0 0 auto;
     grid-template-columns: 1fr;
-    padding: 10px 10px 64px;
+    padding: 10px 10px 10px;
     gap: 10px;
   }
 
@@ -1067,12 +1440,29 @@
     height: 100%;
   }
 
+  .portal-xmas-banner {
+    display: none;
+  }
+
   .portal-footer {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
+    margin-top: auto;
+    flex-direction: row;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
     padding: 10px 12px max(10px, env(safe-area-inset-bottom));
     font-size: 11px;
+    white-space: nowrap;
+  }
+
+  .portal-footer-brand {
+    display: none;
+  }
+
+  .portal-footer-btn {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   /* Full-screen app windows on mobile for comfortable touch use */
@@ -1114,7 +1504,7 @@
   /* Mobile-friendly Site Chat dock */
   .win-chat {
     right: 8px;
-    bottom: max(8px, env(safe-area-inset-bottom));
+    bottom: calc(36px + max(10px, env(safe-area-inset-bottom)));
     left: 8px;
     width: auto !important;
     max-height: 58dvh;

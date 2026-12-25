@@ -4,7 +4,8 @@
 # Usage:
 #   ./deploy.sh "Describe your change"
 #
-# If there are no uncommitted changes, it skips committing and deploys what's already pushed.
+# By default, deploys already-committed HEAD (or commits ONLY already-staged changes).
+# Set AUTO_COMMIT=1 ./deploy.sh "msg" to opt into staging all changes with git add -A.
 # Set SKIP_CHECKS=1 ./deploy.sh "msg" to skip local typecheck/lint/test (not recommended).
 
 set -euo pipefail
@@ -25,12 +26,23 @@ else
   echo "1/4 Skipping local checks (SKIP_CHECKS=1)."
 fi
 
-# 2. Commit & push changes to GitHub
+# 2. Commit (safe by default) & push changes to GitHub
 echo "2/4 Checking git status & pushing to GitHub..."
 git status --short
-if [ -n "$(git status --porcelain)" ]; then
+if ! git diff --cached --quiet; then
+  git commit -m "$COMMIT_MSG"
+elif [ "${AUTO_COMMIT:-0}" = "1" ] && [ -n "$(git status --porcelain)" ]; then
   git add -A
   git commit -m "$COMMIT_MSG"
+else
+  # Block accidental deployment when tracked/untracked edits exist (ignoring only dirty submodule worktree)
+  DIRTY_FILES="$(git status --porcelain --ignore-submodules=dirty)"
+  if [ -n "$DIRTY_FILES" ]; then
+    echo "Refusing to auto-stage uncommitted changes:"
+    echo "$DIRTY_FILES"
+    echo "Stage intended files with 'git add ...' or pass AUTO_COMMIT=1 to commit all changes."
+    exit 1
+  fi
 fi
 git push
 
@@ -53,8 +65,24 @@ EOF
 echo "4/4 Restarting & verifying deployment..."
 ssh -t "${DEPLOY_HOST}" "sudo systemctl restart barron47 && sudo systemctl status barron47 caddy --no-pager"
 echo "--- Checking https://barron47.com (expect 200) ---"
-curl -s -o /dev/null -w "%{http_code}\n" https://barron47.com
-echo "--- Checking https://barron47.com/admin (expect 403) ---"
-curl -s -o /dev/null -w "%{http_code}\n" https://barron47.com/admin
+ROOT_CODE="000"
+for attempt in 1 2 3 4 5; do
+  ROOT_CODE="$(curl -s -H 'Accept: text/html' -o /dev/null -w "%{http_code}" https://barron47.com || echo "000")"
+  echo "attempt ${attempt}: ${ROOT_CODE}"
+  if [ "$ROOT_CODE" = "200" ]; then
+    break
+  fi
+  sleep 2
+done
+if [ "$ROOT_CODE" != "200" ]; then
+  echo "ERROR: Expected HTTP 200 from https://barron47.com, got ${ROOT_CODE}"
+  exit 1
+fi
+echo "--- Checking https://barron47.com/api/admin/users (expect 401 or 403) ---"
+ADMIN_API_CODE="$(curl -s -o /dev/null -w "%{http_code}" https://barron47.com/api/admin/users || echo "000")"
+echo "status: ${ADMIN_API_CODE}"
+if [ "$ADMIN_API_CODE" != "401" ] && [ "$ADMIN_API_CODE" != "403" ]; then
+  echo "WARNING: Unexpected HTTP ${ADMIN_API_CODE} from /api/admin/users"
+fi
 
 echo "Done!"

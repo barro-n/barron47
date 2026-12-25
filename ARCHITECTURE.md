@@ -71,7 +71,7 @@ flowchart TD
 | Layer | Technology | Notes |
 |---|---|---|
 | Framework | `vinext` (`0.0.50`) on Vite `8.0.13` + React `19.2.6` + Next.js `16.2.6` App Router conventions | Runs as a single Node HTTP server (`>=22.13.0`) on port `3000`. |
-| API Layer | Custom Vite/vinext middleware in [`vite.config.ts`](vite.config.ts) | Most runtime API endpoints live directly in `vite.config.ts`. Always check `vite.config.ts` first when adding/modifying API routes. |
+| API Layer | Modular Node middleware in [`server/local-api.ts`](server/local-api.ts), mounted from [`vite.config.ts`](vite.config.ts) | Most runtime API endpoints live in `server/local-api.ts`. Always check it first when adding/modifying API routes. |
 | Edge and reverse proxy | Cloudflare and Caddy | Selected hosts use Cloudflare. Caddy terminates origin TLS on Ubuntu. See [routing](#caddy) before editing the repository sample. |
 | Persistence | Flat JSON files in `${DATA_DIR}` | Production: `/srv/barron47/data`. Local dev: `./data`. No external database required at runtime. |
 | Media & Uploads | `${MEDIA_DIR}` / `${UPLOADS_DIR}` | Production: `/srv/barron47/media` and `/srv/barron47/uploads`. |
@@ -912,7 +912,6 @@ const page = `<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="refresh" content="30">
 <title>barron47 · Temporarily offline</title>
 <style>
 body{margin:0;background:#050505;color:white;display:grid;place-items:center;
@@ -922,7 +921,28 @@ hr{border:0;height:3px;width:210px;background:#851e38;margin:26px auto}
 h1{font-size:21px}p{color:#bbb;font-size:14px}a{color:white}
 </style></head><body>
 <main><b>B</b><hr><h1>barron47 is temporarily offline.</h1>
-<p>Retrying in 30 seconds.</p><a href="">Try again</a></main>
+<p id="status">Retrying shortly.</p><a href="">Try again</a></main>
+<script>
+(()=>{
+  const status=document.getElementById("status");
+  const key="b47_retry_n";
+  const maxRetries=8;
+  const delays=[15,30,60,120,180,300,300,300];
+  let n=Number(sessionStorage.getItem(key)||0);
+  if(n>=maxRetries){
+    status.textContent="Still offline. Reload when ready.";
+    return;
+  }
+  const waitSec=delays[Math.min(n,delays.length-1)];
+  status.textContent="Retrying in "+waitSec+" seconds.";
+  function attempt(){
+    if(document.visibilityState!=="visible"){setTimeout(attempt,10000);return;}
+    sessionStorage.setItem(key,String(n+1));
+    location.reload();
+  }
+  setTimeout(attempt,waitSec*1000);
+})();
+</script>
 </body></html>`;
 
 function offline() {
@@ -976,3 +996,11 @@ Recheck vendor limits, terms and dashboard labels at the time of a change.
 The portal saves window order, geometry, minimized and maximized states to browser-local `barron47-workspace-v1`. Home visits and reloads restore validated layouts, clamped to the viewport. Fresh direct links open the requested app. App contents and playback are not saved by this layout feature.
 
 Admin's Health tab polls `/api/admin/health` once per minute while visible. The endpoint requires an admin role and returns no-store responses with storage file usage and filesystem capacity, latest known chat archive, Ollama availability, process uptime and the latest 30 middleware-observed HTTP 5xx events since restart. Directory scans are bounded to 10,000 entries and skip symbolic links; incomplete scans are labeled. Chat archives are not full-site backups. Host logs, framework exceptions, Caddy, Cloudflare and external uptime are not monitored by this tab.
+
+### Hardening updates (25 December 2026)
+
+- **API modularization:** Extracted the middleware router from `vite.config.ts` into [`server/local-api.ts`](server/local-api.ts). Keep `vite.config.ts` focused on Vite/vinext/Cloudflare plugin config.
+- **Hot store caching & atomic writes:** Added [`app/lib/json-store.ts`](app/lib/json-store.ts) (`writeJsonAtomic`, `statJsonFile`, `readJsonSafe`). Updated [`app/lib/canvas-store.ts`](app/lib/canvas-store.ts) and [`app/lib/activity-store.ts`](app/lib/activity-store.ts) to cache reads in memory (invalidated on `mtimeMs`/`size` changes) and write atomically via temp file + rename. Canvas mutating writes refuse to overwrite an unreadable/corrupt file. `saveUsers()` in [`app/lib/user-auth.ts`](app/lib/user-auth.ts) now also writes atomically.
+- **Live admin role check & legacy passcode retirement:** `hasAdminRole()` in [`app/lib/admin-http.ts`](app/lib/admin-http.ts) now checks the live `users.json` record for non-preview accounts so demoting or deleting an admin takes effect immediately instead of waiting for token expiry. `authorizeAdminMutation()` now delegates directly to `authorizeAdminRole()`, and `/api/admin/login` returns `410 Gone` so the legacy `barron47_admin_session` passcode path can no longer grant admin access.
+- **Safer deploys & backup script:** [`deploy.sh`](deploy.sh) no longer blindly runs `git add -A` (commits already-staged files, or refuses if uncommitted tracked/untracked files exist unless `AUTO_COMMIT=1` is passed) and verifies `200` on `/` (with retries) plus `401`/`403` on `/api/admin/users`. Added [`scripts/backup-data.sh`](scripts/backup-data.sh) for verified `tar.gz` snapshots of `DATA_DIR` with retention pruning and optional `RSYNC_DEST` off-host sync.
+- **Maintenance Worker reference:** Updated the reference script above to use visibility-aware exponential backoff with a retry ceiling (8 attempts) instead of a fixed 30s meta-refresh. Also consider adding a Cloudflare route exclusion for `docs.barron47.com/api/*` in the dashboard to save Worker invocations.

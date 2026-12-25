@@ -64,9 +64,10 @@ export function SiteChat() {
   const [loading, setLoading] = useState(true);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 280, h: 240 });
 
-  // Direct Messages state
+  // Direct Messages & unread public chat state
   const [conversations, setConversations] = useState<ConversationSummary[]>([]);
   const [totalUnread, setTotalUnread] = useState(0);
+  const [chatUnread, setChatUnread] = useState(0);
   const [activePeer, setActivePeer] = useState<PublicUser | null>(null);
   const [thread, setThread] = useState<DirectMessage[]>([]);
   const [dmDraft, setDmDraft] = useState("");
@@ -79,6 +80,8 @@ export function SiteChat() {
   const logRef = useRef<HTMLDivElement>(null);
   const dmLogRef = useRef<HTMLDivElement>(null);
   const activePeerIdRef = useRef<string | null>(null);
+  const lastSeenChatIdRef = useRef<string | null>(null);
+  const viewingChatRef = useRef(false);
   const resizeRef = useRef<{
     startX: number;
     startY: number;
@@ -96,8 +99,55 @@ export function SiteChat() {
       const res = await fetch("/api/chat", { cache: "no-store" });
       if (!res.ok) return;
       const data = (await res.json()) as { messages?: ChatMessage[] };
-      if (Array.isArray(data.messages)) {
-        setMessages(data.messages);
+      if (!Array.isArray(data.messages)) return;
+      const list = data.messages;
+      setMessages(list);
+
+      const latestId = list.length > 0 ? list[list.length - 1].id : null;
+      if (viewingChatRef.current) {
+        if (latestId) {
+          lastSeenChatIdRef.current = latestId;
+          try {
+            window.localStorage.setItem("barron47:chat-last-seen", latestId);
+          } catch {
+            // ignore storage errors
+          }
+        }
+        setChatUnread(0);
+        return;
+      }
+
+      if (lastSeenChatIdRef.current === null) {
+        let stored: string | null = null;
+        try {
+          stored = window.localStorage.getItem("barron47:chat-last-seen");
+        } catch {
+          stored = null;
+        }
+        if (stored) {
+          lastSeenChatIdRef.current = stored;
+        } else if (latestId) {
+          lastSeenChatIdRef.current = latestId;
+          try {
+            window.localStorage.setItem("barron47:chat-last-seen", latestId);
+          } catch {
+            // ignore storage errors
+          }
+          setChatUnread(0);
+          return;
+        }
+      }
+
+      const lastSeen = lastSeenChatIdRef.current;
+      if (!lastSeen) {
+        setChatUnread(0);
+        return;
+      }
+      const idx = list.findIndex((m) => m.id === lastSeen);
+      if (idx === -1) {
+        setChatUnread(list.length);
+      } else {
+        setChatUnread(Math.max(0, list.length - 1 - idx));
       }
     } catch {
       // ignore transient network errors during background polling
@@ -162,9 +212,31 @@ export function SiteChat() {
       .catch(() => setCurrentUser(null));
   }, []);
 
-  // Poll public site chat while open on Chat tab
+  // Start minimized by default on mobile viewports (hydration-safe)
   useEffect(() => {
-    if (minimized || tab !== "chat") return;
+    if (!window.matchMedia("(max-width: 780px)").matches) return;
+    const t = window.setTimeout(() => setMinimized(true), 0);
+    return () => window.clearTimeout(t);
+  }, []);
+
+  // Track whether public chat is currently visible and clear unread count when opened
+  useEffect(() => {
+    const isViewing = !minimized && tab === "chat";
+    viewingChatRef.current = isViewing;
+    if (!isViewing || messages.length === 0) return;
+    const latestId = messages[messages.length - 1].id;
+    lastSeenChatIdRef.current = latestId;
+    try {
+      window.localStorage.setItem("barron47:chat-last-seen", latestId);
+    } catch {
+      // ignore storage errors
+    }
+    const t = window.setTimeout(() => setChatUnread(0), 0);
+    return () => window.clearTimeout(t);
+  }, [minimized, tab, messages]);
+
+  // Poll public site chat (even while minimized so unread counter stays live)
+  useEffect(() => {
     const init = window.setTimeout(() => {
       void loadMessages();
     }, 0);
@@ -175,7 +247,7 @@ export function SiteChat() {
       window.clearTimeout(init);
       window.clearInterval(id);
     };
-  }, [minimized, tab, loadMessages]);
+  }, [loadMessages]);
 
   const activePeerId = activePeer?.id ?? null;
 
@@ -375,17 +447,18 @@ export function SiteChat() {
       <div className="win-chat-title">
         <span style={{ display: "inline-flex", alignItems: "center", gap: "6px", minWidth: 0 }}>
           <span>■ barron47 chat</span>
-          {totalUnread > 0 && (
+          {totalUnread + chatUnread > 0 && (
             <button
               type="button"
               className="win-chat-unread-pill"
               onClick={() => {
                 setMinimized(false);
-                setTab("messages");
+                setTab(chatUnread > 0 ? "chat" : "messages");
               }}
-              title={`${totalUnread} unread message${totalUnread === 1 ? "" : "s"}`}
+              title={`${totalUnread + chatUnread} unread message${totalUnread + chatUnread === 1 ? "" : "s"}`}
+              aria-label={`${totalUnread + chatUnread} unread message${totalUnread + chatUnread === 1 ? "" : "s"}`}
             >
-              {totalUnread} new
+              {totalUnread + chatUnread}
             </button>
           )}
         </span>
@@ -410,6 +483,9 @@ export function SiteChat() {
             onClick={() => setTab("chat")}
           >
             Chat
+            {chatUnread > 0 && (
+              <span className="win-chat-tab-badge">{chatUnread}</span>
+            )}
           </button>
           <button
             type="button"

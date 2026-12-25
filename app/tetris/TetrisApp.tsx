@@ -447,39 +447,29 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
       }, 0)
     : 0;
   const bestAlreadyImported = Boolean(currentUser && highScore > 0 && userBestOnBoard >= highScore);
+  const autoImportedRef = useRef<number>(0);
 
-  const handleImportBestScore = useCallback(async () => {
-    if (highScore <= 0 || saveStatus.kind === "saving" || bestAlreadyImported) return;
+  // Automatically import local best score to the leaderboard when signed in
+  useEffect(() => {
+    if (!currentUser || leaderboardLoading || highScore <= 0 || bestAlreadyImported) return;
+    if (autoImportedRef.current >= highScore) return;
+    autoImportedRef.current = highScore;
 
-    if (!currentUser) {
-      savePendingScore({ score: highScore, lines: 0, level: 1 });
-      setPendingScore({
-        score: highScore,
-        lines: 0,
-        level: 1,
-        savedAt: new Date().toISOString(),
-      });
-      window.location.assign("/signup?next=/tetris");
-      return;
-    }
-
-    setSaveStatus({ kind: "saving" });
-    const result = await submitScoreToServer({
+    void submitScoreToServer({
       score: highScore,
       lines: 0,
       level: 1,
+    }).then((result) => {
+      if (result.ok) {
+        setSaveStatus({
+          kind: "saved",
+          message: result.madeLeaderboard
+            ? `Synced best (${highScore.toLocaleString()} pts) — Rank #${result.rank}!`
+            : `Synced best (${highScore.toLocaleString()} pts).`,
+        });
+      }
     });
-    if (result.ok) {
-      setSaveStatus({
-        kind: "saved",
-        message: result.madeLeaderboard
-          ? `Imported ${highScore.toLocaleString()} pts — Rank #${result.rank}!`
-          : `Submitted ${highScore.toLocaleString()} pts (outside Top 100).`,
-      });
-    } else {
-      setSaveStatus({ kind: "error", message: result.error });
-    }
-  }, [bestAlreadyImported, currentUser, highScore, saveStatus.kind, submitScoreToServer]);
+  }, [bestAlreadyImported, currentUser, highScore, leaderboardLoading, submitScoreToServer]);
 
   const triggerLockFx = useCallback((event: LockEvent) => {
     const fx = fxRef.current;
@@ -1137,21 +1127,6 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
                   </button>
                 </div>
               </div>
-
-              {highScore > 0 && (
-                <button
-                  type="button"
-                  className="tetris-lb-import-btn"
-                  disabled={saveStatus.kind === "saving" || bestAlreadyImported}
-                  onClick={() => void handleImportBestScore()}
-                >
-                  {saveStatus.kind === "saving"
-                    ? "Importing..."
-                    : bestAlreadyImported
-                      ? `Best Imported (${highScore.toLocaleString()})`
-                      : `Import Best (${highScore.toLocaleString()})`}
-                </button>
-              )}
 
               {saveStatus.kind === "saved" && saveStatus.message && (
                 <div className="tetris-lb-notice tetris-lb-notice-ok">{saveStatus.message}</div>

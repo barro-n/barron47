@@ -1,0 +1,2015 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  BOSS_BLINDS,
+  getBlindTarget,
+  getHandStatsForLevel,
+  HAND_ORDER,
+  HAND_TABLE,
+  JOKER_DEFS,
+} from "@/app/highcard/engine/content";
+import { evaluateHand } from "@/app/highcard/engine/hands";
+import { generateRunSeed, shuffle } from "@/app/highcard/engine/rng";
+import {
+  applyTarotCard,
+  buyShopItem,
+  createRun,
+  discardSelected,
+  nextRound,
+  playSelectedHand,
+  reorderJokers,
+  rerollShop,
+  selectBlind,
+  sellJoker,
+  skipBlind,
+  usePlanetCard as applyPlanetCard,
+  type RunState,
+} from "@/app/highcard/engine/run";
+import { isCardDebuffedByBoss } from "@/app/highcard/engine/scoring";
+import {
+  applyVoucherDiscount,
+  rollAnteVoucher,
+  rollPackChoices,
+  rollShopPacks,
+  type PackOffer,
+  type VoucherId,
+} from "@/app/highcard/engine/packs";
+import {
+  getRerollCost,
+  PLANET_DEFS,
+  TAROT_DEFS,
+  type ConsumableOffer,
+  type ShopOffer,
+} from "@/app/highcard/engine/shop";
+import type { BossBlindId, Card, HandId, JokerId, ScoreStep } from "@/app/highcard/engine/types";
+import { highcardAudio } from "./audio";
+import {
+  ACHIEVEMENTS,
+  discoverJoker,
+  discoverPlanet,
+  discoverTarot,
+  evaluateAchievements,
+  getCollectionProgress,
+  loadCollection,
+  saveCollection,
+  type HighcardCollection,
+} from "./collection";
+import { formatRank, HighcardCard } from "./HighcardCard";
+import { HighcardTutorial } from "./HighcardTutorial";
+import { getJokerSprite, getPlanetSprite, getTarotSprite } from "./pixel-art";
+import { PixelSpriteView } from "./PixelSpriteView";
+import {
+  clearRunState,
+  hasAnsweredTutorial,
+  loadBestStats,
+  loadRunState,
+  recordRunProgress,
+  rememberTutorialAnswer,
+  saveRunState,
+  type HighcardBestStats,
+} from "./storage";
+import "./highcard.css";
+
+type LocalPopup = {
+  label: string;
+  tone: "chips" | "mult" | "xmult" | "money" | "retrigger" | "bad";
+};
+
+function sortCards(cards: Card[], mode: "rank" | "suit"): Card[] {
+  const suitOrder = { spades: 0, hearts: 1, clubs: 2, diamonds: 3 };
+  return [...cards].sort((a, b) => {
+    if (mode === "rank") {
+      if (b.rank !== a.rank) return b.rank - a.rank;
+      return suitOrder[a.suit] - suitOrder[b.suit];
+    }
+    if (suitOrder[a.suit] !== suitOrder[b.suit]) return suitOrder[a.suit] - suitOrder[b.suit];
+    return b.rank - a.rank;
+  });
+}
+
+function getTarotHint(tarot: Extract<ConsumableOffer, { kind: "tarot" }>): string {
+  const { effect } = tarot;
+  switch (effect.kind) {
+    case "double_money":
+      return "Double money (max +$20)";
+    case "joker_value":
+      return "Total sell value of Jokers (max +$50)";
+    case "copy":
+      return "Select 2: left becomes right";
+    case "enhance":
+      return `Up to ${effect.maxCards} → ${effect.enhancement}`;
+    case "suit":
+      return `Up to ${effect.maxCards} → ${effect.suit}`;
+    case "rank_up":
+      return `Up to ${effect.maxCards}: +1 rank`;
+  }
+}
+
+export default function HighcardApp() {
+  const [run, setRun] = useState<RunState>(() => createRun(generateRunSeed()));
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [sortMode, setSortMode] = useState<"rank" | "suit">("rank");
+  const [speed, setSpeed] = useState<1 | 2 | 4>(2);
+  const [soundOn, setSoundOn] = useState(true);
+  const [view, setView] = useState<"title" | "game">("title");
+  const [tutorial, setTutorial] = useState<"first-play" | "replay" | null>(null);
+  const [titleJokers, setTitleJokers] = useState<JokerId[]>([]);
+  const [seedInput, setSeedInput] = useState("");
+  const [hasSavedRun, setHasSavedRun] = useState(false);
+  const [showInfo, setShowInfo] = useState(false);
+  const [showDeck, setShowDeck] = useState(false);
+  const [showLeaderboard, setShowLeaderboard] = useState(false);
+  const [leaderboard, setLeaderboard] = useState<
+    Array<{
+      id: string;
+      rank: number;
+      username: string;
+      bestAnte: number;
+      highestHand: number;
+      won: boolean;
+      color: string | null;
+      flag: string | null;
+    }>
+  >([]);
+  const [ownedVouchers, setOwnedVouchers] = useState<VoucherId[]>([]);
+  const [boughtPacks, setBoughtPacks] = useState<Set<string>>(new Set());
+  const [boughtVoucherAnte, setBoughtVoucherAnte] = useState<number | null>(null);
+  const [openPack, setOpenPack] = useState<{
+    offer: PackOffer;
+    choices: Array<ShopOffer | Card>;
+  } | null>(null);
+  const [showCollection, setShowCollection] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [confirmNewRun, setConfirmNewRun] = useState(false);
+  const [sfxVol, setSfxVol] = useState<number>(75);
+  const [musicVol, setMusicVol] = useState<number>(35);
+  const [uiScale, setUiScale] = useState<number>(1);
+  const [autoFitScale, setAutoFitScale] = useState<number>(1);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [collTab, setCollTab] = useState<"jokers" | "planets" | "tarots" | "badges">("jokers");
+  const [shaking, setShaking] = useState(false);
+  const [burstKey, setBurstKey] = useState<number>(0);
+  const [burstTone, setBurstTone] = useState<"gold" | "glass" | "mult">("gold");
+  const [hydrated, setHydrated] = useState(false);
+  const [accountUser, setAccountUser] = useState<{
+    username: string;
+    role?: "admin" | "user";
+    isPreview?: boolean;
+  } | null>(null);
+  const [syncReady, setSyncReady] = useState(false);
+  const [collection, setCollection] = useState<HighcardCollection>({
+    discoveredJokers: [],
+    discoveredPlanets: [],
+    discoveredTarots: [],
+    unlockedAchievements: [],
+    maxMoney: 0,
+    maxHandScore: 0,
+    maxAnte: 0,
+    wins: 0,
+  });
+  const [bestStats, setBestStats] = useState<HighcardBestStats>({
+    bestAnte: 0,
+    highestHand: 0,
+    wins: 0,
+    runsPlayed: 0,
+  });
+
+  const [isScoring, setIsScoring] = useState(false);
+  const [playedCards, setPlayedCards] = useState<Card[]>([]);
+  const [scoringCardIds, setScoringCardIds] = useState<Set<string>>(new Set());
+  const [displayChips, setDisplayChips] = useState(0);
+  const [displayMult, setDisplayMult] = useState(0);
+  const [displayHandLabel, setDisplayHandLabel] = useState<string | null>(null);
+  const [cardPopups, setCardPopups] = useState<Record<string, LocalPopup>>({});
+  const [jokerPopups, setJokerPopups] = useState<Record<string, LocalPopup>>({});
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  const tutorialAnswered = useRef(false);
+  const dragJokerIdx = useRef<number | null>(null);
+  const dragCardIdx = useRef<number | null>(null);
+  const timerIds = useRef<number[]>([]);
+
+  const clearTimers = () => {
+    for (const id of timerIds.current) window.clearTimeout(id);
+    timerIds.current = [];
+  };
+
+  useEffect(() => () => {
+    clearTimers();
+    highcardAudio.stopMusic();
+  }, []);
+
+  // Switch music groove slightly warmer/faster on Boss Blinds
+  useEffect(() => {
+    highcardAudio.setMusicIntensity(run.phase === "playing" && run.blind === "boss");
+  }, [run.phase, run.blind]);
+
+  // Auto-scale gameplay UI to fit its portal window cleanly on resize
+  useEffect(() => {
+    if (view !== "game") return;
+    const node = rootRef.current?.parentElement ?? rootRef.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const measure = () => {
+      const w = node.clientWidth;
+      const h = node.clientHeight;
+      if (w <= 0 || h <= 0) return;
+      if (window.innerWidth <= 780) {
+        setAutoFitScale(1);
+        return;
+      }
+      const next = Math.min(w / 960, h / 580);
+      setAutoFitScale(Math.max(0.68, Math.min(1.45, Math.round(next * 100) / 100)));
+    };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(node);
+    window.addEventListener("resize", measure);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener("resize", measure);
+    };
+  }, [view]);
+
+  // Hydrate saved run & best stats after mount (deferred to avoid synchronous setState in useEffect).
+  useEffect(() => {
+    const tid = window.setTimeout(() => {
+      const rareJokers = Object.values(JOKER_DEFS).filter((joker) => joker.rarity === "rare");
+      setTitleJokers(shuffle(rareJokers, Math.random).slice(0, 4).map((joker) => joker.id));
+      const saved = loadRunState();
+      if (saved && saved.phase !== "game_over") {
+        setRun(saved);
+        setHasSavedRun(true);
+      }
+      setBestStats(loadBestStats());
+      setCollection(loadCollection());
+      try {
+        const savedScale = Number(window.localStorage.getItem("barron47-highcard-ui-scale"));
+        if (Number.isFinite(savedScale) && savedScale >= 0.7 && savedScale <= 1.5) {
+          setUiScale(savedScale);
+        }
+        const savedAudio = JSON.parse(window.localStorage.getItem("barron47-highcard-audio-v1") || "null") as {
+          sfx?: number;
+          music?: number;
+        } | null;
+        if (savedAudio) {
+          if (typeof savedAudio.sfx === "number") {
+            const s = Math.max(0, Math.min(100, Math.round(savedAudio.sfx)));
+            setSfxVol(s);
+            highcardAudio.setSfxVolume(s / 100);
+          }
+          if (typeof savedAudio.music === "number") {
+            const m = Math.max(0, Math.min(100, Math.round(savedAudio.music)));
+            setMusicVol(m);
+            highcardAudio.setMusicVolume(m / 100);
+          }
+        }
+      } catch {
+        // ignore storage errors
+      }
+      setHydrated(true);
+    }, 0);
+
+    // Check signed-in account and merge server-saved HIGHCARD progress
+    void fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then(async (raw) => {
+        const data = raw as {
+          authenticated?: boolean;
+          user?: { username?: string; role?: "admin" | "user"; isPreview?: boolean };
+        } | null;
+        if (!data?.authenticated || !data.user?.username) return;
+        const user = {
+          username: data.user.username,
+          role: data.user.role,
+          isPreview: Boolean(data.user.isPreview),
+        };
+        setAccountUser(user);
+        if (user.isPreview) return;
+
+        const progRes = await fetch("/api/highcard/progress", { cache: "no-store" });
+        if (!progRes.ok) return;
+        const progJson = (await progRes.json()) as {
+          progress?: { collection?: HighcardCollection; bestStats?: HighcardBestStats } | null;
+        };
+        const remote = progJson.progress;
+        if (remote?.collection) {
+          setCollection((prev) => {
+            const union = <T extends string>(a: readonly T[], b: readonly T[]): T[] => [...new Set([...a, ...b])];
+            const merged: HighcardCollection = {
+              discoveredJokers: union(prev.discoveredJokers, remote.collection!.discoveredJokers),
+              discoveredPlanets: union(prev.discoveredPlanets, remote.collection!.discoveredPlanets),
+              discoveredTarots: union(prev.discoveredTarots, remote.collection!.discoveredTarots),
+              unlockedAchievements: union(prev.unlockedAchievements, remote.collection!.unlockedAchievements),
+              maxMoney: Math.max(prev.maxMoney, remote.collection!.maxMoney),
+              maxHandScore: Math.max(prev.maxHandScore, remote.collection!.maxHandScore),
+              maxAnte: Math.max(prev.maxAnte, remote.collection!.maxAnte),
+              wins: Math.max(prev.wins, remote.collection!.wins),
+            };
+            saveCollection(merged);
+            return merged;
+          });
+        }
+        if (remote?.bestStats) {
+          setBestStats((prev) => ({
+            bestAnte: Math.max(prev.bestAnte, remote.bestStats!.bestAnte),
+            highestHand: Math.max(prev.highestHand, remote.bestStats!.highestHand),
+            wins: Math.max(prev.wins, remote.bestStats!.wins),
+            runsPlayed: Math.max(prev.runsPlayed, remote.bestStats!.runsPlayed),
+          }));
+        }
+        setSyncReady(true);
+      })
+      .catch(() => {});
+
+    return () => window.clearTimeout(tid);
+  }, []);
+
+  // Debounced sync of collection, best stats, and leaderboard entry to the user's account
+  useEffect(() => {
+    if (!hydrated || !syncReady || !accountUser || accountUser.isPreview) return;
+    const tid = window.setTimeout(() => {
+      void fetch("/api/highcard/progress", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ collection, bestStats }),
+      }).catch(() => {});
+      if (bestStats.bestAnte >= 1 && bestStats.highestHand > 0) {
+        void fetch("/api/highcard/leaderboard", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            bestAnte: bestStats.bestAnte,
+            highestHand: bestStats.highestHand,
+            won: bestStats.wins > 0,
+          }),
+        }).catch(() => {});
+      }
+    }, 1000);
+    return () => window.clearTimeout(tid);
+  }, [collection, bestStats, hydrated, syncReady, accountUser]);
+
+  // Update discovery collection & achievements whenever run state progresses.
+  useEffect(() => {
+    if (!hydrated || view !== "game") return;
+    const tid = window.setTimeout(() => {
+      setCollection((prev) => {
+        let next: HighcardCollection = {
+          ...prev,
+          maxMoney: Math.max(prev.maxMoney, run.money),
+          maxAnte: Math.max(prev.maxAnte, run.ante),
+          maxHandScore: Math.max(prev.maxHandScore, run.lastScoreResult?.total ?? 0),
+          wins: run.phase === "victory" ? Math.max(prev.wins, 1) : prev.wins,
+        };
+        for (const j of run.jokers) next = discoverJoker(next, j.id);
+        for (const c of run.consumables) {
+          if (c.kind === "planet") next = discoverPlanet(next, c.handId);
+          else next = discoverTarot(next, c.id.replace(/-\d+$/, ""));
+        }
+        next = evaluateAchievements(next, { playedHandId: run.lastScoreResult?.hand.handId });
+        saveCollection(next);
+        return next;
+      });
+    }, 0);
+    return () => window.clearTimeout(tid);
+  }, [run, hydrated, view]);
+  useEffect(() => {
+    if (!hydrated || view !== "game") return;
+    if (run.phase === "game_over") {
+      clearRunState();
+      const tid = window.setTimeout(() => setHasSavedRun(false), 0);
+      const nextBest = recordRunProgress(run, { won: false });
+      const tid2 = window.setTimeout(() => setBestStats(nextBest), 0);
+      return () => {
+        window.clearTimeout(tid);
+        window.clearTimeout(tid2);
+      };
+    }
+    saveRunState(run);
+    const nextBest = recordRunProgress(run, {
+      won: run.phase === "victory",
+    });
+    const tid = window.setTimeout(() => {
+      setHasSavedRun(true);
+      setBestStats(nextBest);
+    }, 0);
+    return () => window.clearTimeout(tid);
+  }, [run, hydrated, view]);
+
+  const activeBoss: BossBlindId | null = run.blind === "boss" ? run.bossBlind : null;
+
+  const visibleHand = useMemo(
+    () =>
+      sortCards(run.hand, sortMode).map((c) => ({
+        ...c,
+        debuffed: isCardDebuffedByBoss(c, activeBoss),
+      })),
+    [run.hand, sortMode, activeBoss],
+  );
+
+  const selectedCards = useMemo(
+    () => visibleHand.filter((c) => selectedIds.includes(c.id)),
+    [visibleHand, selectedIds],
+  );
+
+  const previewEval = useMemo(() => {
+    if (run.phase !== "playing" || selectedCards.length === 0) return null;
+    const ev = evaluateHand(selectedCards);
+    const level = run.handLevels[ev.handId] ?? 1;
+    const stats = getHandStatsForLevel(ev.handId, level);
+    return { ...ev, level, chips: stats.chips, mult: stats.mult };
+  }, [run.phase, selectedCards, run.handLevels]);
+
+  const toggleCard = useCallback(
+    (cardId: string) => {
+      if (isScoring || run.phase !== "playing") return;
+      setSelectedIds((prev) => {
+        if (prev.includes(cardId)) {
+          if (soundOn) highcardAudio.select(false);
+          return prev.filter((id) => id !== cardId);
+        }
+        if (prev.length >= 5) {
+          if (soundOn) highcardAudio.error();
+          return prev;
+        }
+        if (soundOn) highcardAudio.select(true);
+        return [...prev, cardId];
+      });
+    },
+    [isScoring, run.phase, soundOn],
+  );
+
+  const handleSort = useCallback((mode: "rank" | "suit") => {
+    setSortMode(mode);
+  }, []);
+
+  const handleDiscard = useCallback(() => {
+    if (isScoring || run.phase !== "playing" || selectedIds.length === 0 || run.discardsRemaining <= 0) {
+      if (soundOn) highcardAudio.error();
+      return;
+    }
+    const next = discardSelected(run, selectedIds);
+    if (next === run) {
+      if (soundOn) highcardAudio.error();
+      return;
+    }
+    if (soundOn) highcardAudio.discard();
+    setRun(next);
+    setSelectedIds([]);
+  }, [isScoring, run, selectedIds, soundOn]);
+
+  const handlePlayHand = useCallback(() => {
+    if (isScoring || run.phase !== "playing" || selectedIds.length === 0 || run.handsRemaining <= 0) {
+      if (soundOn) highcardAudio.error();
+      return;
+    }
+
+    const chosen = visibleHand.filter((c) => selectedIds.includes(c.id));
+    const next = playSelectedHand(run, selectedIds);
+    if (next === run || !next.lastScoreResult) {
+      setStatusBanner(
+        activeBoss === "the_psychic" && selectedIds.length < 5
+          ? "The Psychic: Must play 5 cards!"
+          : activeBoss === "the_eye" || activeBoss === "the_mouth"
+            ? `${BOSS_BLINDS[activeBoss].name} blocked that hand type!`
+            : "Cannot play that hand.",
+      );
+      if (soundOn) highcardAudio.error();
+      return;
+    }
+
+    const result = next.lastScoreResult;
+    setStatusBanner(null);
+    setIsScoring(true);
+    setPlayedCards(chosen);
+    setScoringCardIds(new Set(result.hand.scoringCards.map((c) => c.id)));
+    setDisplayHandLabel(`${result.hand.name} Lv.${result.level}`);
+    setDisplayChips(result.baseChips);
+    setDisplayMult(result.baseMult);
+    setCardPopups({});
+    setJokerPopups({});
+    if (soundOn) highcardAudio.play();
+
+    const stepDelay = Math.max(95, Math.round(350 / speed));
+    let elapsed = Math.round(170 / speed);
+
+    const toneForStep = (step: ScoreStep): LocalPopup["tone"] => {
+      if (step.kind === "chips") return "chips";
+      if (step.kind === "mult") return "mult";
+      if (step.kind === "x_mult") return "xmult";
+      if (step.kind === "money") return "money";
+      if (step.kind === "retrigger") return "retrigger";
+      return "bad";
+    };
+
+    const labelForStep = (step: ScoreStep): string => {
+      if (step.kind === "chips") return `+${step.value}`;
+      if (step.kind === "mult") return `+${step.value}`;
+      if (step.kind === "x_mult") return `X${step.value}`;
+      if (step.kind === "money") return `+$${step.value}`;
+      if (step.kind === "retrigger") return "Again!";
+      if (step.kind === "debuffed") return "Debuffed";
+      if (step.kind === "shatter") return "Shattered!";
+      return step.label;
+    };
+
+    result.steps.forEach((step, idx) => {
+      if (step.kind === "base") return;
+      const tid = window.setTimeout(() => {
+        setDisplayChips(step.chipsAfter);
+        setDisplayMult(step.multAfter);
+        const pop: LocalPopup = { label: labelForStep(step), tone: toneForStep(step) };
+
+        if (step.source === "card" || step.source === "held") {
+          setCardPopups({ [step.sourceId]: pop });
+        } else if (step.source === "joker") {
+          setJokerPopups({ [step.sourceId]: pop });
+        }
+
+        if (soundOn) {
+          if (step.kind === "chips") highcardAudio.chip(idx);
+          else if (step.kind === "mult") highcardAudio.mult(idx);
+          else if (step.kind === "x_mult") {
+            highcardAudio.xMult(idx);
+            setShaking(true);
+            setBurstTone("mult");
+            setBurstKey((k) => k + 1);
+            window.setTimeout(() => setShaking(false), 240);
+          } else if (step.kind === "retrigger") highcardAudio.retrigger();
+          else if (step.kind === "shatter") {
+            highcardAudio.shatter();
+            setShaking(true);
+            setBurstTone("glass");
+            setBurstKey((k) => k + 1);
+            window.setTimeout(() => setShaking(false), 240);
+          }
+        }
+      }, elapsed);
+      timerIds.current.push(tid);
+      elapsed += stepDelay;
+    });
+
+    const endId = window.setTimeout(() => {
+      setCardPopups({});
+      setJokerPopups({});
+      setPlayedCards([]);
+      setScoringCardIds(new Set());
+      setSelectedIds([]);
+      setIsScoring(false);
+      setDisplayHandLabel(null);
+      setDisplayChips(0);
+      setDisplayMult(0);
+      setRun(next);
+
+      if (next.phase === "round_eval" || next.phase === "victory") {
+        if (soundOn) highcardAudio.roundClear();
+        setBurstTone("gold");
+        setBurstKey((k) => k + 1);
+        setStatusBanner(`+${result.total.toLocaleString()} · Blind Defeated!`);
+      } else if (result.total >= 5000 && soundOn) {
+        highcardAudio.bigHit();
+        setBurstTone("mult");
+        setBurstKey((k) => k + 1);
+        setStatusBanner(`+${result.total.toLocaleString()}`);
+      } else if (next.phase === "game_over") {
+        if (soundOn) highcardAudio.error();
+      } else {
+        setStatusBanner(`+${result.total.toLocaleString()}`);
+      }
+    }, elapsed + Math.round(260 / speed));
+
+    timerIds.current.push(endId);
+  }, [isScoring, run, selectedIds, visibleHand, activeBoss, soundOn, speed]);
+
+  const handleUseConsumable = (item: ConsumableOffer) => {
+    if (isScoring) return;
+    if (item.kind === "planet") {
+      const next = applyPlanetCard(run, item.handId);
+      if (next === run) {
+        if (soundOn) highcardAudio.error();
+        setStatusBanner("Play that secret hand first to unlock it.");
+        return;
+      }
+      setRun(next);
+      setStatusBanner(`${item.name}: ${HAND_TABLE[item.handId].name} Lv.${next.handLevels[item.handId]}!`);
+      if (soundOn) highcardAudio.cashout();
+      return;
+    }
+
+    const next = applyTarotCard(run, item.id, selectedIds);
+    if (next === run) {
+      if (soundOn) highcardAudio.error();
+      setStatusBanner(getTarotHint(item));
+      return;
+    }
+    setRun(next);
+    setSelectedIds([]);
+    setStatusBanner(`Used ${item.name}!`);
+    if (soundOn) highcardAudio.cashout();
+  };
+
+  const startNewRun = (customSeed?: string) => {
+    clearTimers();
+    const cleanedSeed = (customSeed ?? "").trim().toUpperCase().slice(0, 16) || generateRunSeed();
+    const fresh = createRun(cleanedSeed);
+    setSelectedIds([]);
+    setPlayedCards([]);
+    setCardPopups({});
+    setJokerPopups({});
+    setStatusBanner(null);
+    setDisplayChips(0);
+    setDisplayMult(0);
+    setDisplayHandLabel(null);
+    setIsScoring(false);
+    setRun(fresh);
+    setHasSavedRun(true);
+    saveRunState(fresh);
+    setBestStats(recordRunProgress(fresh, { isNewRun: true }));
+    setView("game");
+    if (soundOn) highcardAudio.play();
+  };
+
+  const handleRestart = () => {
+    startNewRun(seedInput);
+  };
+
+  const handleTitlePlay = () => {
+    if (!hasSavedRun && bestStats.runsPlayed === 0 && !tutorialAnswered.current && !hasAnsweredTutorial()) {
+      setTutorial("first-play");
+    } else {
+      startNewRun(seedInput);
+    }
+  };
+
+  const markTutorialAnswered = () => {
+    tutorialAnswered.current = true;
+    rememberTutorialAnswer();
+  };
+
+  // Keyboard shortcuts during play
+  useEffect(() => {
+    if (view !== "game") return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (run.phase !== "playing" || isScoring) return;
+      if (e.key >= "1" && e.key <= "8") {
+        const idx = Number(e.key) - 1;
+        if (visibleHand[idx]) toggleCard(visibleHand[idx].id);
+      } else if (e.key === "d" || e.key === "D") {
+        handleDiscard();
+      } else if (e.key === "r" || e.key === "R") {
+        handleSort("rank");
+      } else if (e.key === "s" || e.key === "S") {
+        handleSort("suit");
+      } else if (e.key === "Enter" || e.key === " ") {
+        if (selectedIds.length > 0) {
+          e.preventDefault();
+          handlePlayHand();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [view, run.phase, isScoring, visibleHand, selectedIds.length, toggleCard, handleDiscard, handleSort, handlePlayHand]);
+
+  const blindLabel =
+    run.blind === "small"
+      ? "Small Blind"
+      : run.blind === "big"
+        ? "Big Blind"
+        : BOSS_BLINDS[run.bossBlind].name;
+
+  const shownChips = isScoring ? displayChips : previewEval?.chips ?? 0;
+  const shownMult = isScoring ? displayMult : previewEval?.mult ?? 0;
+  const shownLabel = isScoring
+    ? displayHandLabel
+    : previewEval
+      ? `${previewEval.name} Lv.${previewEval.level}`
+      : run.phase === "shop"
+        ? "Shop"
+        : run.phase === "blind_select"
+          ? "Choose Blind"
+          : "Select 1–5 cards";
+
+  const shopPacks = useMemo(
+    () =>
+      run.phase === "shop"
+        ? rollShopPacks(`${run.seed}-${run.ante}-${run.blind}-packs`, {
+            discount: ownedVouchers.includes("clearance_sale") ? 0.25 : 0,
+          })
+        : [],
+    [run.phase, run.seed, run.ante, run.blind, ownedVouchers],
+  );
+
+  const anteVoucher = useMemo(
+    () =>
+      run.phase === "shop" && boughtVoucherAnte !== run.ante
+        ? rollAnteVoucher(run.seed, run.ante, ownedVouchers)
+        : null,
+    [run.phase, run.seed, run.ante, ownedVouchers, boughtVoucherAnte],
+  );
+
+  const handleOpenPack = (pack: PackOffer) => {
+    const cost = applyVoucherDiscount(pack.cost, ownedVouchers);
+    if (run.money < cost || boughtPacks.has(pack.id)) return;
+    setRun((prev) => ({ ...prev, money: prev.money - cost }));
+    setBoughtPacks((prev) => new Set([...prev, pack.id]));
+    const choices = rollPackChoices(
+      `${run.seed}-${run.ante}-${run.blind}-${pack.id}`,
+      pack.kind,
+      { playedHands: Object.keys(run.handCounts) as HandId[] },
+    );
+    setOpenPack({ offer: pack, choices });
+    if (soundOn) highcardAudio.cashout();
+  };
+
+  const handlePickPackChoice = (choice: ShopOffer | Card) => {
+    if ("rank" in choice) {
+      setRun((prev) => ({ ...prev, drawPile: [...prev.drawPile, choice] }));
+      setStatusBanner(`Added ${formatRank(choice.rank)} of ${choice.suit} to deck!`);
+    } else if (choice.kind === "joker") {
+      if (run.jokers.length >= 5) {
+        setStatusBanner("Joker slots full (5/5).");
+        if (soundOn) highcardAudio.error();
+        return;
+      }
+      setRun((prev) => ({
+        ...prev,
+        jokers: [
+          ...prev.jokers,
+          {
+            instanceId: `pk-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+            id: choice.jokerId,
+            edition: choice.edition,
+            sellValue: Math.max(1, Math.floor(choice.cost / 2)),
+          },
+        ],
+      }));
+      setStatusBanner(`Added ${choice.name}!`);
+    } else if (choice.kind === "planet") {
+      setRun((prev) => ({
+        ...prev,
+        handLevels: {
+          ...prev.handLevels,
+          [choice.handId]: (prev.handLevels[choice.handId] ?? 1) + 1,
+        },
+      }));
+      setStatusBanner(`${choice.name}: ${HAND_TABLE[choice.handId].name} leveled up!`);
+    } else {
+      const cap = ownedVouchers.includes("crystal_ball") ? 3 : 2;
+      if (run.consumables.length >= cap) {
+        setStatusBanner(`Item slots full (${cap}/${cap}).`);
+        if (soundOn) highcardAudio.error();
+        return;
+      }
+      setRun((prev) => ({ ...prev, consumables: [...prev.consumables, choice] }));
+      setStatusBanner(`Added ${choice.name}!`);
+    }
+    setOpenPack(null);
+    if (soundOn) highcardAudio.roundClear();
+  };
+
+  const handleBuyVoucher = () => {
+    if (!anteVoucher || run.money < anteVoucher.cost) return;
+    setRun((prev) => ({
+      ...prev,
+      money: prev.money - anteVoucher.cost,
+    }));
+    setOwnedVouchers((prev) => [...prev, anteVoucher.id]);
+    setBoughtVoucherAnte(run.ante);
+    setStatusBanner(`Voucher: ${anteVoucher.name}!`);
+    if (soundOn) highcardAudio.roundClear();
+  };
+
+  const rerollPrice = run.shop
+    ? run.freeRerolls > 0
+      ? 0
+      : getRerollCost(run.shop.paidRerolls)
+    : 5;
+
+  const updateAudio = (nextSfx: number, nextMusic: number) => {
+    setSfxVol(nextSfx);
+    setMusicVol(nextMusic);
+    setSoundOn(nextSfx > 0);
+    highcardAudio.setSfxVolume(nextSfx / 100);
+    highcardAudio.setMusicVolume(nextMusic / 100);
+    try {
+      window.localStorage.setItem(
+        "barron47-highcard-audio-v1",
+        JSON.stringify({ sfx: nextSfx, music: nextMusic }),
+      );
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const applyUiScale = (next: number) => {
+    const clamped = Math.round(Math.max(0.7, Math.min(1.5, next)) * 100) / 100;
+    setUiScale(clamped);
+    try {
+      window.localStorage.setItem("barron47-highcard-ui-scale", String(clamped));
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const isAdmin = accountUser?.role === "admin";
+
+  const handleGodUnlockAll = () => {
+    const unlocked: HighcardCollection = {
+      discoveredJokers: Object.keys(JOKER_DEFS) as JokerId[],
+      discoveredPlanets: PLANET_DEFS.map((p) => p.handId),
+      discoveredTarots: TAROT_DEFS.map((t) => t.name.toLowerCase().replace(/[^a-z0-9]+/g, "_")),
+      unlockedAchievements: ACHIEVEMENTS.map((a) => a.id),
+      maxMoney: Math.max(collection.maxMoney, 100),
+      maxHandScore: Math.max(collection.maxHandScore, 100000),
+      maxAnte: Math.max(collection.maxAnte, 10),
+      wins: Math.max(collection.wins, 1),
+    };
+    setCollection(unlocked);
+    saveCollection(unlocked);
+    setStatusBanner("God Mode: Unlocked all 69 items & 11 badges!");
+  };
+
+  const handleGodResetCollection = () => {
+    const empty: HighcardCollection = {
+      discoveredJokers: [],
+      discoveredPlanets: [],
+      discoveredTarots: [],
+      unlockedAchievements: [],
+      maxMoney: 0,
+      maxHandScore: 0,
+      maxAnte: 0,
+      wins: 0,
+    };
+    setCollection(empty);
+    saveCollection(empty);
+    setStatusBanner("God Mode: Collection reset.");
+  };
+
+  const renderSettingsModal = () =>
+    showSettings ? (
+      <div className="hc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setShowSettings(false)}>
+        <div className="hc-modal" style={{ maxWidth: "420px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="hc-modal-head">
+            <strong>Settings</strong>
+            <button type="button" className="hc-btn-sub" onClick={() => setShowSettings(false)}>
+              Close
+            </button>
+          </div>
+
+          <div className="hc-settings-group">
+            <span className="hc-settings-label">UI Scale · Auto ({Math.round(autoFitScale * uiScale * 100)}%)</span>
+            <input
+              type="range"
+              min={70}
+              max={150}
+              step={5}
+              value={Math.round(uiScale * 100)}
+              onChange={(e) => applyUiScale(Number(e.target.value) / 100)}
+              className="hc-scale-range"
+              aria-label="UI Scale multiplier"
+            />
+          </div>
+
+          <div className="hc-settings-group">
+            <span className="hc-settings-label">Sound Effects · {sfxVol}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={sfxVol}
+              onChange={(e) => updateAudio(Number(e.target.value), musicVol)}
+              className="hc-scale-range"
+              aria-label="Sound Effects Volume"
+            />
+            <span className="hc-settings-label">Music · {musicVol}%</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={5}
+              value={musicVol}
+              onChange={(e) => {
+                const nextMusic = Number(e.target.value);
+                updateAudio(sfxVol, nextMusic);
+                if (nextMusic > 0) highcardAudio.startMusic();
+              }}
+              className="hc-scale-range"
+              aria-label="Music Volume"
+            />
+          </div>
+
+          <div className="hc-settings-group">
+            <span className="hc-settings-label">Game Speed</span>
+            <div className="hc-coll-tabs">
+              {([1, 2, 4] as const).map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  className={`hc-coll-tab${speed === spd ? " active" : ""}`}
+                  onClick={() => setSpeed(spd)}
+                >
+                  {spd}×
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {isAdmin && (
+            <div className="hc-settings-group hc-god-panel">
+              <span className="hc-settings-label" style={{ color: "#f3c158" }}>
+                Admin God Mode
+              </span>
+              <div className="hc-god-grid">
+                <button type="button" className="hc-btn-play sm" onClick={handleGodUnlockAll}>
+                  Unlock All (69/69)
+                </button>
+                <button type="button" className="hc-btn-sub" onClick={handleGodResetCollection}>
+                  Reset Collection
+                </button>
+                <button
+                  type="button"
+                  className="hc-btn-sub"
+                  onClick={() => setRun((prev) => ({ ...prev, money: prev.money + 100 }))}
+                >
+                  +$100 Money
+                </button>
+                <button
+                  type="button"
+                  className="hc-btn-sub"
+                  onClick={() =>
+                    setRun((prev) =>
+                      prev.phase === "playing"
+                        ? { ...prev, roundScore: Math.max(prev.roundScore, prev.target) }
+                        : prev,
+                    )
+                  }
+                >
+                  Set Target Score
+                </button>
+                <button
+                  type="button"
+                  className="hc-btn-sub"
+                  onClick={() => {
+                    const keys = Object.keys(JOKER_DEFS) as JokerId[];
+                    const id = keys[Math.floor(Math.random() * keys.length)];
+                    setRun((prev) => ({
+                      ...prev,
+                      jokers: [
+                        ...prev.jokers,
+                        {
+                          instanceId: `god-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+                          id,
+                          edition: "polychrome",
+                          sellValue: 5,
+                        },
+                      ],
+                    }));
+                  }}
+                >
+                  + Poly Joker
+                </button>
+                <button
+                  type="button"
+                  className="hc-btn-sub"
+                  onClick={() => {
+                    setShowSettings(false);
+                    setShowCollection(true);
+                  }}
+                >
+                  Open Collection
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    ) : null;
+
+  const renderConfirmModal = () =>
+    confirmNewRun ? (
+      <div className="hc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setConfirmNewRun(false)}>
+        <div className="hc-modal" style={{ maxWidth: "360px", textAlign: "center" }} onClick={(e) => e.stopPropagation()}>
+          <div className="hc-modal-head">
+            <strong>Start New Run?</strong>
+          </div>
+          <p style={{ margin: 0, color: "#cbd5e1" }}>
+            Your current saved run (Ante {run.ante}) will be wiped.
+          </p>
+          <div className="hc-overlay-actions">
+            <button type="button" className="hc-btn-sub" onClick={() => setConfirmNewRun(false)}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="hc-btn-discard"
+              onClick={() => {
+                setConfirmNewRun(false);
+                highcardAudio.startMusic();
+                startNewRun(seedInput);
+              }}
+            >
+              Start New Run
+            </button>
+          </div>
+        </div>
+      </div>
+    ) : null;
+
+  const openLeaderboardModal = () => {
+    setShowLeaderboard(true);
+    void fetch("/api/highcard/leaderboard", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        const data = raw as { entries?: typeof leaderboard } | null;
+        if (Array.isArray(data?.entries)) setLeaderboard(data.entries);
+      })
+      .catch(() => {});
+  };
+
+  const renderLeaderboardModal = () =>
+    showLeaderboard ? (
+      <div className="hc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setShowLeaderboard(false)}>
+        <div className="hc-modal" style={{ maxWidth: "540px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="hc-modal-head">
+            <strong>HIGHCARD Leaderboard · Top 100</strong>
+            <button type="button" className="hc-btn-sub" onClick={() => setShowLeaderboard(false)}>
+              Close
+            </button>
+          </div>
+          {leaderboard.length === 0 ? (
+            <div className="hc-modal-foot" style={{ textAlign: "center", padding: "18px 0" }}>
+              No scores yet — sign in and play a run to claim #1!
+            </div>
+          ) : (
+            <div className="hc-hand-table">
+              {leaderboard.map((entry) => (
+                <div key={entry.id} className="hc-hand-table-row">
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "8px" }}>
+                    <strong style={{ color: entry.rank <= 3 ? "#f3c158" : "#94a3b8", minWidth: "28px" }}>
+                      #{entry.rank}
+                    </strong>
+                    <a
+                      href={`/u/${encodeURIComponent(entry.username)}`}
+                      style={{
+                        color: entry.color || "#ffffff",
+                        textDecoration: "underline",
+                        fontWeight: 700,
+                      }}
+                    >
+                      {entry.username}
+                    </a>
+                    {entry.won && <span style={{ color: "#f3c158" }} title="Ante 8 Winner">★</span>}
+                  </span>
+                  <span className="hc-hand-table-nums">
+                    <span className="hc-pill hc-pill-chips sm">Ante {entry.bestAnte}</span>
+                    <span className="hc-pill hc-pill-mult sm">{entry.highestHand.toLocaleString()}</span>
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    ) : null;
+
+  const collProgress = getCollectionProgress(collection);
+
+  const renderCollectionModal = () =>
+    showCollection ? (
+      <div className="hc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setShowCollection(false)}>
+        <div className="hc-modal" style={{ maxWidth: "600px" }} onClick={(e) => e.stopPropagation()}>
+          <div className="hc-modal-head">
+            <strong>Collection · {collProgress.discovered}/{collProgress.total} ({collProgress.pct}%)</strong>
+            <button type="button" className="hc-btn-sub" onClick={() => setShowCollection(false)}>
+              Close
+            </button>
+          </div>
+          <div className="hc-modal-foot" style={{ marginTop: "-4px" }}>
+            {accountUser && !accountUser.isPreview
+              ? `Synced to @${accountUser.username}`
+              : accountUser?.isPreview
+                ? `Preview mode (@${accountUser.username}) · saved locally`
+                : "Local only · sign in to sync progress to your account"}
+          </div>
+          <div className="hc-coll-bar">
+            <span style={{ width: `${collProgress.pct}%` }} />
+          </div>
+          <div className="hc-coll-tabs">
+            {(["jokers", "planets", "tarots", "badges"] as const).map((tab) => (
+              <button
+                key={tab}
+                type="button"
+                className={`hc-coll-tab${collTab === tab ? " active" : ""}`}
+                onClick={() => setCollTab(tab)}
+              >
+                {tab === "jokers"
+                  ? `Jokers (${collection.discoveredJokers.length}/41)`
+                  : tab === "planets"
+                    ? `Planets (${collection.discoveredPlanets.length}/12)`
+                    : tab === "tarots"
+                      ? `Tarots (${collection.discoveredTarots.length}/16)`
+                      : `Badges (${collection.unlockedAchievements.length}/${ACHIEVEMENTS.length})`}
+              </button>
+            ))}
+          </div>
+
+          {collTab === "jokers" && (
+            <div className="hc-coll-grid">
+              {(Object.keys(JOKER_DEFS) as JokerId[]).map((jId) => {
+                const def = JOKER_DEFS[jId];
+                const found = collection.discoveredJokers.includes(jId);
+                return (
+                  <div key={jId} className={`hc-coll-item${found ? "" : " locked"}`}>
+                    <PixelSpriteView sprite={getJokerSprite(jId)} size={28} small locked={!found} />
+                    <div className="hc-coll-item-name">{found ? def.name : "???"}</div>
+                    <div className="hc-coll-item-desc">{found ? def.description : def.rarity.toUpperCase()}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {collTab === "planets" && (
+            <div className="hc-coll-grid">
+              {PLANET_DEFS.map((p) => {
+                const found = collection.discoveredPlanets.includes(p.handId);
+                return (
+                  <div key={p.handId} className={`hc-coll-item${found ? "" : " locked"}`}>
+                    <PixelSpriteView sprite={getPlanetSprite(p.handId)} size={28} small locked={!found} />
+                    <div className="hc-coll-item-name">{found ? p.name : "???"}</div>
+                    <div className="hc-coll-item-desc">{found ? HAND_TABLE[p.handId].name : "Planet"}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {collTab === "tarots" && (
+            <div className="hc-coll-grid">
+              {TAROT_DEFS.map((t) => {
+                const found = collection.discoveredTarots.some((id) => id === t.name.toLowerCase().replace(/[^a-z0-9]+/g, "_") || t.name.toLowerCase().includes(id.toLowerCase()));
+                return (
+                  <div key={t.name} className={`hc-coll-item${found ? "" : " locked"}`}>
+                    <PixelSpriteView sprite={getTarotSprite(t.name.toLowerCase().replace(/\s+/g, "_"))} size={28} small locked={!found} />
+                    <div className="hc-coll-item-name">{found ? t.name : "???"}</div>
+                    <div className="hc-coll-item-desc">{found ? "Tarot" : "Locked"}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {collTab === "badges" && (
+            <div className="hc-ach-list">
+              {ACHIEVEMENTS.map((ach) => {
+                const unlocked = collection.unlockedAchievements.includes(ach.id);
+                return (
+                  <div key={ach.id} className={`hc-ach-row${unlocked ? " unlocked" : ""}`}>
+                    <div>
+                      <div className="hc-coll-item-name">{ach.name}</div>
+                      <div className="hc-coll-item-desc">{ach.description}</div>
+                    </div>
+                    <span className="hc-ach-badge">{unlocked ? "UNLOCKED" : "LOCKED"}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    ) : null;
+
+  if (tutorial) {
+    return <HighcardTutorial
+      firstPlay={tutorial === "first-play"}
+      uiScale={uiScale}
+      onAccept={markTutorialAnswered}
+      onExit={() => setTutorial(null)}
+      onPlay={() => {
+        markTutorialAnswered();
+        setTutorial(null);
+        startNewRun(seedInput);
+      }}
+    />;
+  }
+
+  if (view === "title") {
+    return (
+      <div className="hc-root hc-title-screen">
+        <div className="hc-title-bg-cards" aria-hidden="true">
+          {titleJokers.map((id, index) => (
+            <div key={id} className={`hc-float-card c${index + 1}`}>
+              <PixelSpriteView sprite={getJokerSprite(id)} size={34} />
+              <span>{JOKER_DEFS[id].name}</span>
+            </div>
+          ))}
+        </div>
+
+        <div className="hc-title-card">
+          <h1 className="hc-title-logo">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/highcard-logo-v2.png" alt="HIGHCARD" width={2172} height={724} />
+          </h1>
+          <div className="hc-title-brand">
+            <span>ONLY ON</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src="/docslogos/barron47-wordmark-white.png"
+              alt="barron47"
+              className="hc-title-brand-logo"
+            />
+          </div>
+          <div className="hc-title-stats">
+            <div>
+              <span>Best Ante</span>
+              <strong>{bestStats.bestAnte || "—"}</strong>
+            </div>
+            <div>
+              <span>Best Hand</span>
+              <strong>{bestStats.highestHand > 0 ? bestStats.highestHand.toLocaleString() : "—"}</strong>
+            </div>
+            <div>
+              <span>Wins</span>
+              <strong>{bestStats.wins}</strong>
+            </div>
+            <div>
+              <span>Runs</span>
+              <strong>{bestStats.runsPlayed}</strong>
+            </div>
+          </div>
+
+          <div className="hc-title-actions">
+            {hasSavedRun && (
+              <button
+                type="button"
+                className="hc-btn-play hc-title-btn"
+                onClick={() => {
+                  highcardAudio.startMusic();
+                  setView("game");
+                  if (soundOn) highcardAudio.cashout();
+                }}
+              >
+                Continue Run (Ante {run.ante})
+              </button>
+            )}
+            <button
+              type="button"
+              className={hasSavedRun ? "hc-btn-discard hc-title-btn" : "hc-btn-play hc-title-btn"}
+              disabled={!hydrated}
+              onClick={() => {
+                highcardAudio.startMusic();
+                if (hasSavedRun && run.phase !== "game_over") {
+                  setConfirmNewRun(true);
+                  return;
+                }
+                handleTitlePlay();
+              }}
+            >
+              {hasSavedRun ? "New Run" : "Play"}
+            </button>
+            <button
+              type="button"
+              className="hc-btn-sub hc-title-btn"
+              onClick={() => {
+                markTutorialAnswered();
+                setTutorial("replay");
+              }}
+            >
+              Tutorial
+            </button>
+            <button
+              type="button"
+              className="hc-btn-sub hc-title-btn"
+              onClick={openLeaderboardModal}
+            >
+              Leaderboard
+            </button>
+            <button
+              type="button"
+              className="hc-btn-sub hc-title-btn"
+              onClick={() => setShowCollection(true)}
+            >
+              Collection ({collProgress.discovered}/{collProgress.total})
+            </button>
+            <button
+              type="button"
+              className="hc-btn-sub hc-title-btn"
+              onClick={() => setShowSettings(true)}
+            >
+              {isAdmin ? "Settings & God Mode" : "Settings"}
+            </button>
+          </div>
+
+          <label className="hc-seed-input-row">
+            <span>Seed</span>
+            <input
+              type="text"
+              maxLength={16}
+              placeholder="Random"
+              value={seedInput}
+              onChange={(e) => setSeedInput(e.target.value.toUpperCase())}
+            />
+          </label>
+          <div className="hc-modal-foot">
+            {accountUser && !accountUser.isPreview
+              ? `Synced to @${accountUser.username}`
+              : accountUser?.isPreview
+                ? `Preview (@${accountUser.username}) · saved locally`
+                : "Saved locally · sign in to sync to your account"}
+          </div>
+        </div>
+        {renderCollectionModal()}
+        {renderLeaderboardModal()}
+        {renderSettingsModal()}
+        {renderConfirmModal()}
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={rootRef}
+      className={`hc-root${shaking ? " hc-shake" : ""}`}
+      style={{ zoom: Math.round(autoFitScale * uiScale * 100) / 100 } as React.CSSProperties}
+    >
+      {burstKey > 0 && (
+        <div key={burstKey} className={`hc-burst tone-${burstTone}`} aria-hidden="true">
+          {Array.from({ length: 14 }, (_, i) => (
+            <span
+              key={i}
+              style={
+                {
+                  "--dx": `${Math.cos((i / 14) * Math.PI * 2) * (70 + (i % 3) * 35)}px`,
+                  "--dy": `${Math.sin((i / 14) * Math.PI * 2) * (50 + (i % 2) * 35)}px`,
+                } as React.CSSProperties
+              }
+            />
+          ))}
+        </div>
+      )}
+      <aside className="hc-sidebar">
+        <div className="hc-blind-card">
+          <div className="hc-blind-kicker">
+            ANTE {run.ante} {run.endless ? "· ENDLESS" : "/ 8"}
+          </div>
+          <div className="hc-blind-name">{blindLabel}</div>
+          {run.blind === "boss" && (
+            <div className="hc-blind-desc">{BOSS_BLINDS[run.bossBlind].description}</div>
+          )}
+          <div className="hc-target-row">
+            <span>Score at least</span>
+            <strong>{run.target.toLocaleString()}</strong>
+          </div>
+          <div className="hc-round-score">
+            <span>Round score</span>
+            <strong>{run.roundScore.toLocaleString()}</strong>
+          </div>
+        </div>
+
+        <div className="hc-score-box">
+          <div className="hc-hand-name">{shownLabel}</div>
+          <div className="hc-equation">
+            <span className="hc-pill hc-pill-chips">{shownChips.toLocaleString()}</span>
+            <span className="hc-times">×</span>
+            <span className="hc-pill hc-pill-mult">
+              {Number.isInteger(shownMult) ? shownMult.toLocaleString() : shownMult.toFixed(1)}
+            </span>
+          </div>
+        </div>
+
+        <div className="hc-stats-grid">
+          <div className="hc-stat">
+            <span className="hc-stat-label">Hands</span>
+            <strong className="hc-stat-val blue">{run.handsRemaining}</strong>
+          </div>
+          <div className="hc-stat">
+            <span className="hc-stat-label">Discards</span>
+            <strong className="hc-stat-val red">{run.discardsRemaining}</strong>
+          </div>
+          <div className="hc-stat hc-stat-wide">
+            <span className="hc-stat-label">Money</span>
+            <strong className="hc-stat-val gold">${run.money}</strong>
+          </div>
+        </div>
+
+        <div className="hc-side-actions">
+          <button type="button" className="hc-btn-sub" onClick={() => setView("title")}>
+            Menu
+          </button>
+          <button type="button" className="hc-btn-sub" onClick={() => setShowInfo(true)}>
+            Info
+          </button>
+          <button type="button" className="hc-btn-sub" onClick={() => setShowCollection(true)}>
+            Dex
+          </button>
+          <button type="button" className="hc-btn-sub" onClick={openLeaderboardModal} title="Leaderboard">
+            Top
+          </button>
+          <button
+            type="button"
+            className="hc-btn-sub"
+            aria-label={isAdmin ? "Settings and God Mode" : "Settings"}
+            title={isAdmin ? "Settings & God Mode" : "Settings"}
+            onClick={() => setShowSettings(true)}
+            style={{ display: "inline-flex", alignItems: "center", justifyContent: "center" }}
+          >
+            {isAdmin ? (
+              "God"
+            ) : (
+              <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                <rect x="6" y="1" width="4" height="2" />
+                <rect x="6" y="13" width="4" height="2" />
+                <rect x="1" y="6" width="2" height="4" />
+                <rect x="13" y="6" width="2" height="4" />
+                <rect x="3" y="3" width="2" height="2" />
+                <rect x="11" y="3" width="2" height="2" />
+                <rect x="3" y="11" width="2" height="2" />
+                <rect x="11" y="11" width="2" height="2" />
+                <path d="M4 4h8v8H4V4zm2 2v4h4V6H6z" />
+              </svg>
+            )}
+          </button>
+          <button type="button" className="hc-btn-sub" onClick={() => setSpeed((s) => (s === 1 ? 2 : s === 2 ? 4 : 1))}>
+            {speed}×
+          </button>
+        </div>
+
+        <div className="hc-seed">SEED: {String(run.seed)}</div>
+      </aside>
+
+      <main className="hc-table">
+        {/* Top bar: Jokers + Consumables */}
+        <section className="hc-top-row" aria-label="Jokers and consumables">
+          <div className="hc-joker-row">
+            <div className="hc-row-meta">Jokers {run.jokers.length}/5</div>
+            <div className="hc-jokers">
+              {run.jokers.map((joker, idx) => {
+                const def = JOKER_DEFS[joker.id];
+                const pop = jokerPopups[joker.instanceId];
+                return (
+                  <div
+                    key={joker.instanceId}
+                    className={`hc-joker rarity-${def.rarity}${joker.edition !== "base" ? ` ed-${joker.edition}` : ""}`}
+                    draggable={!isScoring}
+                    onDragStart={() => {
+                      dragJokerIdx.current = idx;
+                    }}
+                    onDragOver={(e) => e.preventDefault()}
+                    onDrop={() => {
+                      if (dragJokerIdx.current !== null && dragJokerIdx.current !== idx) {
+                        setRun((prev) => reorderJokers(prev, dragJokerIdx.current!, idx));
+                      }
+                      dragJokerIdx.current = null;
+                    }}
+                    title={def.description}
+                  >
+                    {pop && <span className={`hc-popup tone-${pop.tone}`}>{pop.label}</span>}
+                    <PixelSpriteView sprite={getJokerSprite(joker.id)} size={34} />
+                    <div className="hc-joker-name">{def.name}</div>
+                    <div className="hc-joker-desc">{def.description}</div>
+                    <button
+                      type="button"
+                      className="hc-joker-sell"
+                      disabled={isScoring}
+                      onClick={() => {
+                        setRun((prev) => sellJoker(prev, joker.instanceId));
+                        if (soundOn) highcardAudio.cashout();
+                      }}
+                    >
+                      Sell ${joker.sellValue}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="hc-consumables-col">
+            <div className="hc-row-meta">Items {run.consumables.length}/2</div>
+            <div className="hc-consumables">
+              {run.consumables.map((item) => (
+                <div key={item.id} className={`hc-consumable kind-${item.kind}`}>
+                  <PixelSpriteView
+                    sprite={
+                      item.kind === "planet"
+                        ? getPlanetSprite(item.handId)
+                        : getTarotSprite(item.id)
+                    }
+                    size={28}
+                    small
+                  />
+                  <div className="hc-joker-name">{item.name}</div>
+                  <div className="hc-joker-desc">
+                    {item.kind === "planet"
+                      ? `${HAND_TABLE[item.handId].name} (+${HAND_TABLE[item.handId].levelChips}/+${HAND_TABLE[item.handId].levelMult})`
+                      : getTarotHint(item)}
+                  </div>
+                  <button
+                    type="button"
+                    className="hc-joker-sell"
+                    disabled={isScoring}
+                    onClick={() => handleUseConsumable(item)}
+                  >
+                    Use
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        {/* Center stage varies by phase */}
+        <section className="hc-stage">
+          {statusBanner && <div className="hc-banner">{statusBanner}</div>}
+
+          {playedCards.length > 0 && (
+            <div className="hc-played-row">
+              {playedCards.map((card) => (
+                <HighcardCard
+                  key={card.id}
+                  card={card}
+                  compact
+                  scoring={scoringCardIds.has(card.id)}
+                  unscored={!scoringCardIds.has(card.id)}
+                  popup={cardPopups[card.id] ?? null}
+                />
+              ))}
+            </div>
+          )}
+
+          {run.phase === "blind_select" && (
+            <div className="hc-blind-grid">
+              {(["small", "big", "boss"] as const).map((kind) => {
+                const isCurrent = run.blind === kind;
+                const isPast =
+                  (kind === "small" && (run.blind === "big" || run.blind === "boss")) ||
+                  (kind === "big" && run.blind === "boss");
+                const boss = kind === "boss" ? BOSS_BLINDS[run.bossBlind] : undefined;
+                const target = getBlindTarget(run.ante, kind, boss);
+                return (
+                  <div
+                    key={kind}
+                    className={`hc-blind-option${isCurrent ? " current" : ""}${isPast ? " past" : ""}`}
+                  >
+                    <div className="hc-blind-opt-kind">
+                      {kind === "small" ? "Small Blind" : kind === "big" ? "Big Blind" : boss!.name}
+                    </div>
+                    <div className="hc-blind-opt-target">{target.toLocaleString()}</div>
+                    {boss && <div className="hc-blind-opt-desc">{boss.description}</div>}
+                    {isCurrent && (
+                      <div className="hc-overlay-actions">
+                        <button
+                          type="button"
+                          className="hc-btn-play"
+                          onClick={() => {
+                            setRun((prev) => selectBlind(prev));
+                            setStatusBanner(null);
+                            if (soundOn) highcardAudio.play();
+                          }}
+                        >
+                          Select
+                        </button>
+                        {kind !== "boss" && (
+                          <button
+                            type="button"
+                            className="hc-btn-sub"
+                            onClick={() => {
+                              setRun((prev) => skipBlind(prev));
+                              setStatusBanner(kind === "small" ? "Skipped for +$5 tag!" : "Skipped for Free Reroll tag!");
+                              if (soundOn) highcardAudio.cashout();
+                            }}
+                          >
+                            Skip
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    {isPast && <div className="hc-blind-opt-done">Cleared</div>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {run.phase === "round_eval" && run.roundPayout && (
+            <div className="hc-overlay-card">
+              <h3>Blind Defeated!</h3>
+              <div className="hc-payout-rows">
+                <div><span>Base reward</span><strong>+${run.roundPayout.base}</strong></div>
+                <div><span>Unused hands</span><strong>+${run.roundPayout.unusedHands}</strong></div>
+                <div><span>Interest</span><strong>+${run.roundPayout.interest}</strong></div>
+                {run.roundPayout.heldGold > 0 && (
+                  <div><span>Gold cards</span><strong>+${run.roundPayout.heldGold}</strong></div>
+                )}
+                <div className="total"><span>Total</span><strong>+${run.roundPayout.total}</strong></div>
+              </div>
+              <button
+                type="button"
+                className="hc-btn-play"
+                onClick={() => {
+                  setRun((prev) => nextRound(prev));
+                  setStatusBanner(null);
+                  if (soundOn) highcardAudio.cashout();
+                }}
+              >
+                Cash Out → Shop
+              </button>
+            </div>
+          )}
+
+          {run.phase === "shop" && run.shop && (
+            <div className="hc-shop-panel">
+              <div className="hc-shop-head">
+                <strong>Shop</strong>
+                <div className="hc-overlay-actions">
+                  <button
+                    type="button"
+                    className="hc-btn-sub"
+                    disabled={run.money < rerollPrice}
+                    onClick={() => {
+                      const next = rerollShop(run);
+                      if (next !== run) {
+                        setRun(next);
+                        if (soundOn) highcardAudio.select(true);
+                      }
+                    }}
+                  >
+                    Reroll {rerollPrice === 0 ? "(FREE)" : `$${rerollPrice}`}
+                  </button>
+                  <button
+                    type="button"
+                    className="hc-btn-play"
+                    onClick={() => {
+                      setRun((prev) => nextRound(prev));
+                      setStatusBanner(null);
+                      if (soundOn) highcardAudio.play();
+                    }}
+                  >
+                    Next Round
+                  </button>
+                </div>
+              </div>
+
+              <div className="hc-shop-offers">
+                {run.shop.offers.length === 0 ? (
+                  <div className="hc-shop-empty">Sold out! Reroll or continue.</div>
+                ) : (
+                  run.shop.offers.map((offer) => {
+                    const desc =
+                      offer.kind === "joker"
+                        ? JOKER_DEFS[offer.jokerId].description
+                        : offer.kind === "planet"
+                          ? `${HAND_TABLE[offer.handId].name} (+${HAND_TABLE[offer.handId].levelChips}/+${HAND_TABLE[offer.handId].levelMult})`
+                          : getTarotHint(offer);
+                    const full =
+                      (offer.kind === "joker" && run.jokers.length >= 5) ||
+                      (offer.kind !== "joker" && run.consumables.length >= 2);
+                    return (
+                      <div
+                        key={offer.id}
+                        className={`hc-shop-item kind-${offer.kind}${
+                          offer.kind === "joker" ? ` rarity-${offer.rarity} ed-${offer.edition}` : ""
+                        }`}
+                      >
+                        <div className="hc-shop-badge">{offer.kind.toUpperCase()}</div>
+                        <PixelSpriteView
+                          sprite={
+                            offer.kind === "joker"
+                              ? getJokerSprite(offer.jokerId)
+                              : offer.kind === "planet"
+                                ? getPlanetSprite(offer.handId)
+                                : getTarotSprite(offer.id)
+                          }
+                          size={34}
+                        />
+                        <div className="hc-joker-name">{offer.name}</div>
+                        <div className="hc-joker-desc">{desc}</div>
+                        <button
+                          type="button"
+                          className="hc-btn-play sm"
+                          disabled={run.money < offer.cost || full}
+                          onClick={() => {
+                            const next = buyShopItem(run, offer.id);
+                            if (next !== run) {
+                              setRun(next);
+                              setStatusBanner(`Bought ${offer.name}!`);
+                              if (soundOn) highcardAudio.cashout();
+                            }
+                          }}
+                        >
+                          {full ? "Full" : `Buy $${offer.cost}`}
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              <div className="hc-shop-extras">
+                {shopPacks.map((pack) => {
+                  const sold = boughtPacks.has(pack.id);
+                  const cost = applyVoucherDiscount(pack.cost, ownedVouchers);
+                  return (
+                    <div key={pack.id} className={`hc-pack-card kind-${pack.kind}`}>
+                      <div className="hc-shop-badge">PACK</div>
+                      <div className="hc-joker-name" style={{ color: "#ffffff" }}>{pack.name}</div>
+                      <div className="hc-joker-desc" style={{ color: "#cbd5e1" }}>{pack.description}</div>
+                      <button
+                        type="button"
+                        className="hc-btn-play sm"
+                        disabled={sold || run.money < cost}
+                        onClick={() => handleOpenPack(pack)}
+                      >
+                        {sold ? "Opened" : `Open $${cost}`}
+                      </button>
+                    </div>
+                  );
+                })}
+
+                {anteVoucher && (
+                  <div className="hc-voucher-card">
+                    <div className="hc-shop-badge" style={{ color: "#f3c158" }}>VOUCHER</div>
+                    <div className="hc-joker-name" style={{ color: "#ffffff" }}>{anteVoucher.name}</div>
+                    <div className="hc-joker-desc" style={{ color: "#fde68a" }}>{anteVoucher.description}</div>
+                    <button
+                      type="button"
+                      className="hc-btn-play sm"
+                      disabled={run.money < anteVoucher.cost}
+                      onClick={handleBuyVoucher}
+                    >
+                      Buy ${anteVoucher.cost}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {run.phase === "victory" && (
+            <div className="hc-overlay-card">
+              <h3>You Beat Ante 8!</h3>
+              <p>Final Bank: ${run.money}</p>
+              <div className="hc-overlay-actions">
+                <button
+                  type="button"
+                  className="hc-btn-play"
+                  onClick={() => {
+                    setRun((prev) => nextRound(prev));
+                    setStatusBanner("Endless Mode!");
+                  }}
+                >
+                  Endless Mode
+                </button>
+                <button type="button" className="hc-btn-discard" onClick={handleRestart}>
+                  New Run
+                </button>
+              </div>
+            </div>
+          )}
+
+          {run.phase === "game_over" && (
+            <div className="hc-overlay-card">
+              <h3>Game Over</h3>
+              <p>
+                Ante {run.ante} · {run.roundScore.toLocaleString()} / {run.target.toLocaleString()}
+              </p>
+              <button type="button" className="hc-btn-play" onClick={handleRestart}>
+                New Run
+              </button>
+            </div>
+          )}
+        </section>
+
+        {/* Hand (shown during playing phase) */}
+        {run.phase === "playing" && (
+          <section className="hc-hand-area">
+            <div className="hc-hand-row">
+              {visibleHand.map((card, idx) => (
+                <HighcardCard
+                  key={card.id}
+                  card={card}
+                  selected={selectedIds.includes(card.id)}
+                  disabled={isScoring}
+                  draggable={!isScoring}
+                  popup={cardPopups[card.id] ?? null}
+                  onClick={() => toggleCard(card.id)}
+                  onDragStart={() => {
+                    dragCardIdx.current = idx;
+                  }}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={() => {
+                    if (dragCardIdx.current !== null && dragCardIdx.current !== idx) {
+                      setRun((prev) => {
+                        const ordered = sortCards(prev.hand, sortMode);
+                        const [moved] = ordered.splice(dragCardIdx.current!, 1);
+                        ordered.splice(idx, 0, moved);
+                        return { ...prev, hand: ordered };
+                      });
+                    }
+                    dragCardIdx.current = null;
+                  }}
+                />
+              ))}
+            </div>
+
+            <div className="hc-controls">
+              <button
+                type="button"
+                className="hc-btn-play"
+                disabled={isScoring || selectedIds.length === 0 || run.handsRemaining <= 0}
+                onClick={handlePlayHand}
+              >
+                Play Hand
+              </button>
+              <div className="hc-sort-group">
+                <button type="button" className="hc-btn-sub" onClick={() => handleSort("rank")}>
+                  Rank
+                </button>
+                <button type="button" className="hc-btn-sub" onClick={() => handleSort("suit")}>
+                  Suit
+                </button>
+              </div>
+              <button
+                type="button"
+                className="hc-btn-discard"
+                disabled={isScoring || selectedIds.length === 0 || run.discardsRemaining <= 0}
+                onClick={handleDiscard}
+              >
+                Discard
+              </button>
+              <button
+                type="button"
+                className="hc-btn-sub hc-deck-btn"
+                onClick={() => setShowDeck(true)}
+                title="View remaining deck"
+              >
+                Deck {run.drawPile.length}
+              </button>
+            </div>
+          </section>
+        )}
+      </main>
+
+      {showInfo && (
+        <div className="hc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setShowInfo(false)}>
+          <div className="hc-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="hc-modal-head">
+              <strong>Run Info · Poker Hands</strong>
+              <button type="button" className="hc-btn-sub" onClick={() => setShowInfo(false)}>
+                Close
+              </button>
+            </div>
+            <div className="hc-hand-table">
+              {HAND_ORDER.map((id: HandId) => {
+                const def = HAND_TABLE[id];
+                const lv = run.handLevels[id] ?? 1;
+                const st = getHandStatsForLevel(id, lv);
+                return (
+                  <div key={id} className="hc-hand-table-row">
+                    <span>
+                      {def.name} <small>Lv.{lv}</small>
+                    </span>
+                    <span className="hc-hand-table-nums">
+                      <span className="hc-pill hc-pill-chips sm">{st.chips}</span>
+                      <span>×</span>
+                      <span className="hc-pill hc-pill-mult sm">{st.mult}</span>
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hc-modal-foot">
+              Best Ante: {bestStats.bestAnte || 1} · Highest Hand: {bestStats.highestHand.toLocaleString()} · Wins: {bestStats.wins}
+            </div>
+            <div className="hc-modal-foot">
+              Draw pile remaining: {run.drawPile.length} cards (
+              {sortCards(run.drawPile, "rank")
+                .slice(0, 12)
+                .map((c) => formatRank(c.rank))
+                .join(", ")}
+              {run.drawPile.length > 12 ? "…" : ""})
+            </div>
+          </div>
+        </div>
+      )}
+
+      {openPack && (
+        <div className="hc-modal-backdrop" role="dialog" aria-modal="true">
+          <div className="hc-modal" style={{ maxWidth: "560px" }}>
+            <div className="hc-modal-head">
+              <strong>{openPack.offer.name} · Pick 1</strong>
+              <button type="button" className="hc-btn-sub" onClick={() => setOpenPack(null)}>
+                Skip
+              </button>
+            </div>
+            <div className="hc-shop-offers">
+              {openPack.choices.map((choice) => {
+                if ("rank" in choice) {
+                  return (
+                    <div key={choice.id} className="hc-shop-item" style={{ alignItems: "center" }}>
+                      <HighcardCard card={choice} compact disabled />
+                      <button
+                        type="button"
+                        className="hc-btn-play sm"
+                        onClick={() => handlePickPackChoice(choice)}
+                      >
+                        Add to Deck
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <div key={choice.id} className={`hc-shop-item kind-${choice.kind}`}>
+                    <PixelSpriteView
+                      sprite={
+                        choice.kind === "joker"
+                          ? getJokerSprite(choice.jokerId)
+                          : choice.kind === "planet"
+                            ? getPlanetSprite(choice.handId)
+                            : getTarotSprite(choice.id)
+                      }
+                      size={32}
+                    />
+                    <div className="hc-joker-name">{choice.name}</div>
+                    <div className="hc-joker-desc">
+                      {choice.kind === "joker"
+                        ? JOKER_DEFS[choice.jokerId].description
+                        : choice.kind === "planet"
+                          ? `${HAND_TABLE[choice.handId].name} (+${HAND_TABLE[choice.handId].levelChips}/+${HAND_TABLE[choice.handId].levelMult})`
+                          : getTarotHint(choice)}
+                    </div>
+                    <button
+                      type="button"
+                      className="hc-btn-play sm"
+                      onClick={() => handlePickPackChoice(choice)}
+                    >
+                      Pick
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {showDeck && (
+        <div className="hc-modal-backdrop" role="dialog" aria-modal="true" onClick={() => setShowDeck(false)}>
+          <div className="hc-modal" style={{ maxWidth: "620px" }} onClick={(e) => e.stopPropagation()}>
+            <div className="hc-modal-head">
+              <strong>
+                Deck Viewer · {run.drawPile.length} in Draw · {run.discardPile.length} in Discard
+              </strong>
+              <button type="button" className="hc-btn-sub" onClick={() => setShowDeck(false)}>
+                Close
+              </button>
+            </div>
+            {(["spades", "hearts", "clubs", "diamonds"] as const).map((suit) => {
+              const suitCards = sortCards(
+                run.drawPile.filter((c) => c.suit === suit),
+                "rank",
+              );
+              const sym = suit === "spades" ? "♠" : suit === "hearts" ? "♥" : suit === "clubs" ? "♣" : "♦";
+              const col = suit === "hearts" ? "#fb7185" : suit === "diamonds" ? "#fdba74" : suit === "clubs" ? "#86efac" : "#e2e8f0";
+              return (
+                <div key={suit} className="hc-deck-suit-row">
+                  <span className="hc-deck-suit-label" style={{ color: col }}>
+                    {sym} ({suitCards.length})
+                  </span>
+                  <div className="hc-deck-suit-cards">
+                    {suitCards.length === 0 ? (
+                      <span style={{ color: "#64748b", fontSize: "13px" }}>None left</span>
+                    ) : (
+                      suitCards.map((c) => (
+                        <span
+                          key={c.id}
+                          className={`hc-deck-pip${c.enhancement !== "none" ? ` enh-${c.enhancement}` : ""}${
+                            isCardDebuffedByBoss(c, activeBoss) ? " debuffed" : ""
+                          }`}
+                          title={`${formatRank(c.rank)} of ${suit}${c.enhancement !== "none" ? ` (${c.enhancement})` : ""}${c.edition !== "base" ? ` [${c.edition}]` : ""}`}
+                        >
+                          {formatRank(c.rank)}
+                        </span>
+                      ))
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+            <div className="hc-modal-foot">
+              Total remaining cards: {run.drawPile.length + run.hand.length + run.discardPile.length}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {renderCollectionModal()}
+      {renderLeaderboardModal()}
+      {renderSettingsModal()}
+      {renderConfirmModal()}
+    </div>
+  );
+}
