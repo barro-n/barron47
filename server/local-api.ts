@@ -10,8 +10,14 @@ import {
   submitHighcardScore,
 } from "../app/lib/highcard-leaderboard";
 import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
-import { evaluateGuess, getDailyWordlePuzzle, isValidWordleDate } from "../app/lib/wordle";
+import {
+  evaluateGuess,
+  getDailyWordlePuzzle,
+  isValidWordleDate,
+  NORMALIZED_WORDLE_ANSWERS,
+} from "../app/lib/wordle";
 import { getDailySpellingBeePuzzle, validateBeeGuess } from "../app/lib/spelling-bee";
+import { isDictionaryWord } from "../app/lib/word-dictionary";
 import { evaluateConnectionsGuess, getDailyConnectionsPuzzle } from "../app/lib/connections";
 import fs from "node:fs";
 import os from "node:os";
@@ -684,6 +690,10 @@ export function handleLocalContentRequest(
           sendJson(res, 400, { error: "Guess must be exactly 5 letters (A–Z)." });
           return;
         }
+        if (!NORMALIZED_WORDLE_ANSWERS.includes(guess) && !isDictionaryWord(guess)) {
+          sendJson(res, 400, { error: "Not in word list" });
+          return;
+        }
         const dateParam = typeof body.date === "string" && isValidWordleDate(body.date) ? body.date : undefined;
         const puzzle = getDailyWordlePuzzle(dateParam);
         const states = evaluateGuess(guess, puzzle.word);
@@ -755,7 +765,7 @@ export function handleLocalContentRequest(
           ? body.foundWords.filter((item): item is string => typeof item === "string")
           : [];
         const puzzle = getDailySpellingBeePuzzle(dateParam);
-        const check = validateBeeGuess(word, puzzle, foundWords);
+        const check = validateBeeGuess(word, puzzle, foundWords, isDictionaryWord);
         if (!check.ok) {
           sendJson(res, 400, { ok: false, error: check.error });
           return;

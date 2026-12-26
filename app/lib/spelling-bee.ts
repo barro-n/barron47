@@ -189,6 +189,7 @@ export function validateBeeGuess(
   rawWord: string,
   puzzle: SpellingBeePuzzle,
   foundWords: readonly string[] = [],
+  extraValidator?: (word: string) => boolean,
 ): { ok: true; word: string; points: number; isPangram: boolean } | { ok: false; error: string } {
   const word = rawWord.trim().toUpperCase();
   if (word.length < 4) return { ok: false, error: "Too short" };
@@ -203,7 +204,7 @@ export function validateBeeGuess(
   if (foundWords.includes(word)) {
     return { ok: false, error: "Already found" };
   }
-  if (!puzzle.words.includes(word)) {
+  if (!puzzle.words.includes(word) && !extraValidator?.(word)) {
     return { ok: false, error: "Not in word list" };
   }
   const scored = scoreBeeWord(word, allLetters);
