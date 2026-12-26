@@ -85,7 +85,7 @@ test("removes starter preview and legacy game artifacts", async () => {
   assert.doesNotMatch(page, /SkeletonPreview|_sites-preview|codex-preview|Sunmeadow/);
   assert.doesNotMatch(page, /bareen-mark|self-host command surface|Homebase/);
   assert.doesNotMatch(layout, /Starter Project|codex-preview|_sites-preview|bareen/i);
-  assert.doesNotMatch(packageJson, /react-loading-skeleton|three|pdfjs-dist|epubjs|shelf:build/);
+  assert.doesNotMatch(packageJson, /react-loading-skeleton|pdfjs-dist|epubjs|shelf:build/);
 
   await access(new URL("../public/favicon.ico", import.meta.url));
   await access(new URL("../public/favicon.svg", import.meta.url));
@@ -102,7 +102,6 @@ test("removes starter preview and legacy game artifacts", async () => {
     "../app/components/ChristmasVillage.tsx",
     "../public/shelf",
     "../public/game",
-    "../public/models",
     "../public/library-icon.png",
     "../public/library-icon.webp",
     "../public/archive-icon.png",

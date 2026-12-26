@@ -8,7 +8,9 @@ export type DeepLinkAppId =
   | "highcard"
   | "typesite"
   | "canvas"
-  | "barrongpt";
+  | "barrongpt"
+  | "cs2"
+  | "dust2dm";
 
 export type DeepLinkState = {
   app: DeepLinkAppId | null;
@@ -39,6 +41,12 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   draw: "canvas",
   barrongpt: "barrongpt",
   bgpt: "barrongpt",
+  cs2: "cs2",
+  constantstrike: "cs2",
+  dust2: "cs2",
+  dust2dm: "dust2dm",
+  dm: "dust2dm",
+  deathmatch: "dust2dm",
 };
 
 const VALID_SNOW: ReadonlySet<SnowMode> = new Set(["gentle", "blizzard", "off"]);

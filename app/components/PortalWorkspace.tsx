@@ -23,6 +23,8 @@ const HighcardApp = lazy(() => import("@/app/highcard/HighcardApp"));
 const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
 const CanvasApp = lazy(() => import("@/app/canvas/CanvasApp"));
 const BarronGptApp = lazy(() => import("@/app/barrongpt/BarronGptApp"));
+const Cs2App = lazy(() => import("@/app/cs2/Cs2App"));
+const DmApp = lazy(() => import("@/app/dm/DmApp"));
 
 type WinState = {
   id: AppId;
@@ -39,14 +41,15 @@ function defaultRect(id: AppId, index: number): Pick<WinState, "x" | "y" | "w" |
   if (id === "tetris") {
     return { x: 240 + offset, y: 88 + offset, w: 540, h: 580 };
   }
-  if (id === "highcard") {
+  if (id === "highcard" || id === "cs2" || id === "dust2dm") {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    const large = id === "cs2" || id === "dust2dm";
     return {
       x: 170 + offset,
       y: 78 + offset,
-      w: Math.min(980, Math.max(460, vw - 220)),
-      h: Math.min(640, Math.max(420, vh - 140)),
+      w: Math.min(large ? 1120 : 980, Math.max(460, vw - 180)),
+      h: Math.min(large ? 700 : 640, Math.max(420, vh - 120)),
     };
   }
   const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
@@ -132,6 +135,10 @@ function AppBody({
       return <CanvasApp />;
     case "barrongpt":
       return <BarronGptApp />;
+    case "cs2":
+      return <Cs2App visible={visible} />;
+    case "dust2dm":
+      return <DmApp visible={visible} />;
   }
 }
 
@@ -543,11 +550,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             alt="Terry Davis"
             className="portal-brand-gif"
           />
-        </div>
-        <div className="portal-xmas-banner" aria-label="Holiday greeting">
-          <span className="portal-xmas-star" aria-hidden="true">&#10052;</span>
-          <span className="portal-xmas-text">Merry Christmas!</span>
-          <span className="portal-xmas-star" aria-hidden="true">&#10052;</span>
         </div>
         <div className="portal-header-links">
           <button

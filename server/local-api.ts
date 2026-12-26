@@ -9,6 +9,11 @@ import {
   loadHighcardLeaderboard,
   submitHighcardScore,
 } from "../app/lib/highcard-leaderboard";
+import {
+  attachCs2LeaderboardProfiles,
+  loadCs2Leaderboard,
+  submitCs2Score,
+} from "../app/lib/cs2-leaderboard";
 import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
 import {
   evaluateGuess,
@@ -16,9 +21,9 @@ import {
   isValidWordleDate,
   NORMALIZED_WORDLE_ANSWERS,
 } from "../app/lib/wordle";
-import { getDailySpellingBeePuzzle, validateBeeGuess } from "../app/lib/spelling-bee";
+import { validateBeeGuess } from "../app/lib/spelling-bee";
+import { getServerDailySpellingBeePuzzle } from "../app/lib/spelling-bee-server";
 import { isDictionaryWord } from "../app/lib/word-dictionary";
-import { evaluateConnectionsGuess, getDailyConnectionsPuzzle } from "../app/lib/connections";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -727,7 +732,7 @@ export function handleLocalContentRequest(
   // 5b-spelling-bee. Daily Spelling Bee API (deterministic UTC daily puzzle; never leaks word list)
   if (url.pathname === "/api/spelling-bee/today" && req.method === "GET") {
     const requestedDate = url.searchParams.get("date");
-    const puzzle = getDailySpellingBeePuzzle(
+    const puzzle = getServerDailySpellingBeePuzzle(
       requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined,
     );
     sendJson(
@@ -764,69 +769,13 @@ export function handleLocalContentRequest(
         const foundWords = Array.isArray(body.foundWords)
           ? body.foundWords.filter((item): item is string => typeof item === "string")
           : [];
-        const puzzle = getDailySpellingBeePuzzle(dateParam);
+        const puzzle = getServerDailySpellingBeePuzzle(dateParam);
         const check = validateBeeGuess(word, puzzle, foundWords, isDictionaryWord);
         if (!check.ok) {
           sendJson(res, 400, { ok: false, error: check.error });
           return;
         }
         sendJson(res, 200, check, { "Cache-Control": "no-store" });
-      })
-      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
-    return;
-  }
-
-  // 5b-connections. Daily Connections API (deterministic UTC daily puzzle; never leaks groups before solve/loss)
-  if (url.pathname === "/api/connections/today" && req.method === "GET") {
-    const requestedDate = url.searchParams.get("date");
-    const puzzle = getDailyConnectionsPuzzle(
-      requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined,
-    );
-    sendJson(
-      res,
-      200,
-      {
-        date: puzzle.date,
-        puzzleNumber: puzzle.puzzleNumber,
-        words: puzzle.words,
-      },
-      { "Cache-Control": "no-store" },
-    );
-    return;
-  }
-
-  if (url.pathname === "/api/connections/guess" && req.method === "POST") {
-    if (!isSameOriginRequest(reqHeaders)) {
-      req.resume();
-      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
-      return;
-    }
-    void readRequestBody(req, 4 * 1024)
-      .then((buf) => {
-        const body = JSON.parse(buf.toString("utf8") || "{}") as {
-          words?: unknown;
-          date?: unknown;
-          solvedIds?: unknown;
-          reveal?: unknown;
-        };
-        const words = Array.isArray(body.words)
-          ? body.words.filter((item): item is string => typeof item === "string")
-          : [];
-        const solvedIds = Array.isArray(body.solvedIds)
-          ? body.solvedIds.filter((item): item is string => typeof item === "string")
-          : [];
-        const dateParam = typeof body.date === "string" && isValidWordleDate(body.date) ? body.date : undefined;
-        const puzzle = getDailyConnectionsPuzzle(dateParam);
-        const result = evaluateConnectionsGuess(words, puzzle, solvedIds);
-        if (!result.ok) {
-          sendJson(res, 400, result);
-          return;
-        }
-        if (!result.correct && body.reveal === true) {
-          sendJson(res, 200, { ...result, revealGroups: puzzle.groups }, { "Cache-Control": "no-store" });
-          return;
-        }
-        sendJson(res, 200, result, { "Cache-Control": "no-store" });
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
     return;
@@ -949,7 +898,64 @@ export function handleLocalContentRequest(
     }
   }
 
-  // 5b-highcard. Per-account HIGHCARD collection & best-stats sync
+  // 5b-cs2-lb. Constant-Strike 2 public leaderboard
+  if (url.pathname === "/api/cs2/leaderboard") {
+    if (req.method === "GET") {
+      sendJson(
+        res,
+        200,
+        { entries: attachCs2LeaderboardProfiles(loadCs2Leaderboard()) },
+        { "Cache-Control": "no-store" },
+      );
+      return;
+    }
+    if (req.method === "POST") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+        return;
+      }
+      const sessionRes = getAuthSession(reqHeaders);
+      const userObj =
+        sessionRes.status === 200 && sessionRes.body.authenticated
+          ? (sessionRes.body.user as { id?: string; username?: string; isPreview?: boolean } | undefined)
+          : undefined;
+      if (!userObj?.id || !userObj.username) {
+        req.resume();
+        sendJson(res, 401, { error: "Sign in to save your score to the leaderboard." });
+        return;
+      }
+      if (userObj.isPreview) {
+        req.resume();
+        sendJson(res, 200, {
+          ok: true,
+          preview: true,
+          entries: attachCs2LeaderboardProfiles(loadCs2Leaderboard()),
+        });
+        return;
+      }
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = submitCs2Score({
+            userId: userObj.id!,
+            username: userObj.username!,
+            wave: body.wave,
+            kills: body.kills,
+            headshots: body.headshots,
+            score: body.score,
+            survivalSec: body.survivalSec,
+          });
+          if (!result.ok) {
+            sendJson(res, result.status, { error: result.error });
+            return;
+          }
+          sendJson(res, 200, result, { "Cache-Control": "no-store" });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+  }
   if (url.pathname === "/api/highcard/progress") {
     const sessionRes = getAuthSession(reqHeaders);
     const userObj =

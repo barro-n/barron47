@@ -15,11 +15,14 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@types/three": "^0.188.0",
     "drizzle-orm": "0.45.2",
     "katex": "0.16.22",
     "next": "16.2.6",
     "react": "19.2.6",
-    "react-dom": "19.2.6"
+    "react-dom": "19.2.6",
+    "three": "^0.188.0",
+    "three-mesh-bvh": "^0.10.1"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.37.1",

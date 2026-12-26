@@ -18,12 +18,11 @@ import { formatFileSize } from "@/app/shelf/catalog";
 import { buildDeepLinkUrl } from "@/app/deep-link";
 import WordleGame from "./WordleGame";
 import SpellingBeeGame from "./SpellingBeeGame";
-import ConnectionsGame from "./ConnectionsGame";
 import "./games.css";
 import "./reader.css";
 
 type ReaderFilter = "games" | "article" | "pdf" | "document";
-type ActiveGame = "wordle" | "spelling-bee" | "connections" | null;
+type ActiveGame = "wordle" | "spelling-bee" | null;
 
 function storyLabel(item: ContentItem) {
   if (linkedDoc(item)) return "DOCS ↗";
@@ -511,13 +510,7 @@ export default function ReaderApp({
                   ← All Games
                 </button>
               </div>
-              {activeGame === "wordle" ? (
-                <WordleGame />
-              ) : activeGame === "spelling-bee" ? (
-                <SpellingBeeGame />
-              ) : (
-                <ConnectionsGame />
-              )}
+              {activeGame === "wordle" ? <WordleGame /> : <SpellingBeeGame />}
             </div>
           ) : (
             <div className="tci-games-hub">
@@ -566,36 +559,6 @@ export default function ReaderApp({
                   </div>
                   <h3>Spelling Bee</h3>
                   <p>Make words from 7 letters using the center hex.</p>
-                  <span className="tci-game-cta">Play</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="tci-game-card connections"
-                  onClick={() => setActiveGame("connections")}
-                >
-                  <div className="tci-game-icon" aria-hidden="true">
-                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
-                      <rect x="2" y="2" width="14" height="14" rx="2" fill="#f9df6d" />
-                      <rect x="19" y="2" width="14" height="14" rx="2" fill="#f9df6d" />
-                      <rect x="36" y="2" width="14" height="14" rx="2" fill="#f9df6d" />
-                      <rect x="53" y="2" width="13" height="14" rx="2" fill="#f9df6d" />
-                      <rect x="2" y="19" width="14" height="14" rx="2" fill="#a0c35a" />
-                      <rect x="19" y="19" width="14" height="14" rx="2" fill="#a0c35a" />
-                      <rect x="36" y="19" width="14" height="14" rx="2" fill="#a0c35a" />
-                      <rect x="53" y="19" width="13" height="14" rx="2" fill="#a0c35a" />
-                      <rect x="2" y="36" width="14" height="14" rx="2" fill="#b0c4ef" />
-                      <rect x="19" y="36" width="14" height="14" rx="2" fill="#b0c4ef" />
-                      <rect x="36" y="36" width="14" height="14" rx="2" fill="#b0c4ef" />
-                      <rect x="53" y="36" width="13" height="14" rx="2" fill="#b0c4ef" />
-                      <rect x="2" y="53" width="14" height="13" rx="2" fill="#ba81c5" />
-                      <rect x="19" y="53" width="14" height="13" rx="2" fill="#ba81c5" />
-                      <rect x="36" y="53" width="14" height="13" rx="2" fill="#ba81c5" />
-                      <rect x="53" y="53" width="13" height="13" rx="2" fill="#ba81c5" />
-                    </svg>
-                  </div>
-                  <h3>Connections</h3>
-                  <p>Group 16 words into 4 hidden categories.</p>
                   <span className="tci-game-cta">Play</span>
                 </button>
               </div>

@@ -22,12 +22,8 @@
 
 .tci-games-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
-  gap: 16px;
-}
-
-.tci-game-card.connections {
-  background: linear-gradient(180deg, #faf8ff 0%, #f1eafb 100%);
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 18px;
 }
 
 .tci-game-card {

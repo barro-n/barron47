@@ -131,38 +131,6 @@
   opacity: 0.9;
 }
 
-.portal-xmas-banner {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: none;
-  white-space: nowrap;
-  z-index: 4;
-}
-
-.portal-xmas-text {
-  font-family: Georgia, "Times New Roman", serif;
-  font-style: italic;
-  font-weight: bold;
-  font-size: 16px;
-  letter-spacing: 0.04em;
-  color: #ffffff;
-  text-shadow:
-    0 0 8px rgba(196, 30, 58, 0.55),
-    0 1px 0 rgba(0, 0, 0, 0.8);
-}
-
-.portal-xmas-star {
-  color: #e5c158;
-  font-size: 13px;
-  line-height: 1;
-  opacity: 0.9;
-}
-
 .portal-snow-ground-canvas {
   position: fixed;
   inset: 0;
@@ -1447,10 +1415,6 @@
   .portal-card {
     width: 100%;
     height: 100%;
-  }
-
-  .portal-xmas-banner {
-    display: none;
   }
 
   .portal-footer {

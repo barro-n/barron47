@@ -1,0 +1,90 @@
+import type { WeaponId } from "@/app/cs2/engine/types";
+
+export type DmPhase = "menu" | "playing" | "paused" | "respawning" | "ended";
+
+export type DmBotModelKind = "terrorist" | "idf" | "brute";
+
+export interface DmScoreboardRow {
+  id: string;
+  name: string;
+  isPlayer: boolean;
+  kills: number;
+  deaths: number;
+  headshots: number;
+  weapon: WeaponId;
+  alive: boolean;
+  model: DmBotModelKind;
+}
+
+export interface DmKillFeedEntry {
+  id: number;
+  killer: string;
+  killerIsPlayer: boolean;
+  victim: string;
+  victimIsPlayer: boolean;
+  weapon: WeaponId;
+  headshot: boolean;
+  age: number;
+}
+
+export interface DmRadarBlip {
+  x: number;
+  z: number;
+  firing: boolean;
+  isBrute: boolean;
+}
+
+export interface DmHudSnapshot {
+  phase: DmPhase;
+  pointerLocked: boolean;
+  hp: number;
+  maxHp: number;
+  armor: number;
+  maxArmor: number;
+  stamina: number; // 0..1
+  weaponId: WeaponId;
+  mag: number;
+  reserve: number;
+  reloading: boolean;
+  reloadProgress: number;
+  scoped: boolean;
+  crosshairSpread: number;
+  hitMarker: number;
+  hitMarkerHeadshot: boolean;
+  damageFlash: number;
+  damageDirAngle: number;
+  respawnTimer: number;
+  killedBy: string | null;
+  matchTimeRemaining: number;
+  killLimit: number;
+  playerKills: number;
+  playerDeaths: number;
+  playerHeadshots: number;
+  playerRank: number;
+  scoreboard: DmScoreboardRow[];
+  scoreboardOpen: boolean;
+  weaponMenuOpen: boolean;
+  killFeed: DmKillFeedEntry[];
+  playerX: number;
+  playerZ: number;
+  playerYaw: number;
+  radarBlips: DmRadarBlip[];
+  fps: number;
+  muted: boolean;
+  sensitivity: number;
+  sfxVolume: number;
+  botCount: number;
+  mapLoaded: boolean;
+  winnerName: string | null;
+}
+
+export const DM_WEAPON_ORDER: WeaponId[] = [
+  "m4a4",
+  "ak47",
+  "awp",
+  "deagle",
+  "nova",
+  "p90",
+  "usp",
+  "knife",
+];

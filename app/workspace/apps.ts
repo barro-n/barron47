@@ -31,6 +31,20 @@ export const apps = {
     group: "Chat",
     path: "/barrongpt",
   },
+  cs2: {
+    section: "Utilities",
+    name: "Constant-Strike 2",
+    group: "Play",
+    path: "/cs2",
+    devOnly: true,
+  },
+  dust2dm: {
+    section: "Utilities",
+    name: "Dust II Deathmatch",
+    group: "Play",
+    path: "/dm",
+    devOnly: true,
+  },
 } satisfies Record<string, AppMeta>;
 export type AppId = keyof typeof apps;
 export const ids = Object.keys(apps) as AppId[];

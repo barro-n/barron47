@@ -6,6 +6,10 @@ import {
   scoreBeeWord,
   validateBeeGuess,
 } from "../app/lib/spelling-bee.ts";
+import {
+  getServerDailySpellingBeePuzzle,
+  getServerSpellingBeeCount,
+} from "../app/lib/spelling-bee-server.ts";
 
 test("daily Spelling Bee puzzle is deterministic and every word uses valid letters including center", () => {
   const puzzle = getDailySpellingBeePuzzle("2026-12-26");
@@ -67,4 +71,14 @@ test("scoreBeeWord, getBeeRank, and validateBeeGuess enforce exact Spelling Bee 
   for (const p of puzzle.pangrams) {
     assert.equal(scoreBeeWord(p, allLetters).isPangram, true);
   }
+});
+
+test("server Spelling Bee bank has 365 unique daily puzzles with pangrams", () => {
+  assert.equal(getServerSpellingBeeCount(), 365);
+  const d1 = getServerDailySpellingBeePuzzle("2026-01-01");
+  const d2 = getServerDailySpellingBeePuzzle("2026-01-02");
+  assert.notEqual(d1.centerLetter + d1.outerLetters.join(""), d2.centerLetter + d2.outerLetters.join(""));
+  assert.ok(d1.pangrams.length >= 1);
+  assert.ok(d1.words.length >= 22);
+  assert.ok(d2.pangrams.length >= 1);
 });
