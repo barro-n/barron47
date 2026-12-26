@@ -178,6 +178,7 @@ export default function HighcardApp() {
   const [shaking, setShaking] = useState(false);
   const [burstKey, setBurstKey] = useState<number>(0);
   const [burstTone, setBurstTone] = useState<"gold" | "glass" | "mult">("gold");
+  const [scoreFlash, setScoreFlash] = useState<{ key: number; total: number; defeated: boolean } | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [accountUser, setAccountUser] = useState<{
     username: string;
@@ -653,6 +654,16 @@ export default function HighcardApp() {
       setDisplayChips(0);
       setDisplayMult(0);
       setRun(next);
+
+      if (result.total > 0 && !result.notAllowed) {
+        const flashKey = Date.now();
+        const defeated = next.phase === "round_eval" || next.phase === "victory";
+        setScoreFlash({ key: flashKey, total: result.total, defeated });
+        const clearFlashId = window.setTimeout(() => {
+          setScoreFlash((prev) => (prev?.key === flashKey ? null : prev));
+        }, defeated ? 1150 : 850);
+        timerIds.current.push(clearFlashId);
+      }
 
       if (next.phase === "round_eval" || next.phase === "victory") {
         if (soundOn) highcardAudio.roundClear();
@@ -1668,9 +1679,19 @@ export default function HighcardApp() {
   return (
     <div
       ref={rootRef}
-      className={`hc-root${shaking ? " hc-shake" : ""}`}
+      className={`hc-root${shaking ? " hc-shake" : ""}${activeBoss ? " hc-boss-active" : ""}`}
+      data-boss={activeBoss ?? undefined}
       style={{ zoom: Math.round(autoFitScale * uiScale * 100) / 100 } as React.CSSProperties}
     >
+      {scoreFlash && (
+        <div
+          key={scoreFlash.key}
+          className={`hc-score-flash${scoreFlash.defeated ? " defeated" : ""}`}
+          aria-hidden="true"
+        >
+          +{scoreFlash.total.toLocaleString()}
+        </div>
+      )}
       {burstKey > 0 && (
         <div key={burstKey} className={`hc-burst tone-${burstTone}`} aria-hidden="true">
           {Array.from({ length: 14 }, (_, i) => (
@@ -1705,9 +1726,9 @@ export default function HighcardApp() {
           </div>
         </div>
 
-        <div className="hc-score-box">
+        <div className={`hc-score-box${run.phase === "playing" && shownChips * shownMult > 0 && shownChips * shownMult >= run.target - run.roundScore ? " on-fire" : ""}`}>
           <div className="hc-hand-name">{shownLabel}</div>
-          <div className="hc-equation">
+          <div className={`hc-equation${run.phase === "playing" && shownChips * shownMult > 0 && shownChips * shownMult >= run.target - run.roundScore ? " on-fire" : ""}`}>
             <span className="hc-pill hc-pill-chips">{shownChips.toLocaleString()}</span>
             <span className="hc-times">×</span>
             <span className="hc-pill hc-pill-mult">
@@ -1810,7 +1831,7 @@ export default function HighcardApp() {
                 return (
                   <div
                     key={joker.instanceId}
-                    className={`hc-joker rarity-${def.rarity}${joker.edition !== "base" ? ` ed-${joker.edition}` : ""}`}
+                    className={`hc-joker rarity-${def.rarity}${joker.edition !== "base" ? ` ed-${joker.edition}` : ""}${pop ? " triggered" : ""}`}
                     draggable={!isScoring}
                     onDragStart={() => {
                       dragJokerIdx.current = idx;
@@ -1826,6 +1847,7 @@ export default function HighcardApp() {
                   >
                     {pop && <span className={`hc-popup tone-${pop.tone}`}>{pop.label}</span>}
                     <PixelSpriteView sprite={getJokerSprite(joker.id)} size={34} />
+                    <span className={`hc-rarity-pill r-${def.rarity}`}>{def.rarity}</span>
                     <div className="hc-joker-name">{def.name}</div>
                     <div className="hc-joker-desc">{def.description}</div>
                     <button
@@ -2055,7 +2077,13 @@ export default function HighcardApp() {
                           offer.kind === "joker" ? ` rarity-${offer.rarity} ed-${offer.edition}` : ""
                         }`}
                       >
-                        <div className="hc-shop-badge">{offer.kind.toUpperCase()}</div>
+                        <div className="hc-shop-badge">
+                          {offer.kind === "joker" ? (
+                            <span className={`hc-rarity-pill r-${offer.rarity}`}>{offer.rarity}</span>
+                          ) : (
+                            offer.kind.toUpperCase()
+                          )}
+                        </div>
                         <PixelSpriteView
                           sprite={
                             offer.kind === "joker"
@@ -2279,7 +2307,8 @@ export default function HighcardApp() {
                 onClick={() => setShowDeck(true)}
                 title="View remaining deck"
               >
-                Deck {run.drawPile.length}
+                <span className="hc-deck-mini-stack" aria-hidden="true" />
+                <span>Deck {run.drawPile.length}/{run.drawPile.length + run.hand.length + run.discardPile.length}</span>
               </button>
             </div>
           </section>

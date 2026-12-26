@@ -1,0 +1,106 @@
+.tci-games-hub {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 6px 18px 28px;
+  font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
+  color: #121212;
+}
+
+.tci-games-head {
+  text-align: center;
+  border-bottom: 1px solid #dfdfdf;
+  padding-bottom: 10px;
+  margin-bottom: 18px;
+}
+
+.tci-games-head h2 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 26px;
+  line-height: 1.05;
+}
+
+.tci-games-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 16px;
+}
+
+.tci-game-card.connections {
+  background: linear-gradient(180deg, #faf8ff 0%, #f1eafb 100%);
+}
+
+.tci-game-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+  padding: 26px 20px 22px;
+  border: 1px solid #dfdfdf;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #121212;
+  cursor: pointer;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.tci-game-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.1);
+  border-color: #b4b4bb;
+}
+
+.tci-game-card.wordle {
+  background: linear-gradient(180deg, #ffffff 0%, #f7f9f7 100%);
+}
+
+.tci-game-card.bee {
+  background: linear-gradient(180deg, #fffdf0 0%, #fff9d6 100%);
+}
+
+.tci-game-icon {
+  width: 76px;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tci-game-card h3 {
+  margin: 0;
+  font-family: "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+  font-size: 24px;
+  line-height: 1.1;
+}
+
+.tci-game-card p {
+  margin: 0;
+  font-size: 13px;
+  color: #52525b;
+  line-height: 1.4;
+}
+
+.tci-game-cta {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 7px 18px;
+  border-radius: 999px;
+  background: #121212;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.tci-game-view {
+  padding: 2px 14px 12px;
+}
+
+.tci-game-back-bar {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 0 10px;
+}

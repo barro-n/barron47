@@ -16,9 +16,14 @@ import {
 } from "@/app/lib/content-index";
 import { formatFileSize } from "@/app/shelf/catalog";
 import { buildDeepLinkUrl } from "@/app/deep-link";
+import WordleGame from "./WordleGame";
+import SpellingBeeGame from "./SpellingBeeGame";
+import ConnectionsGame from "./ConnectionsGame";
+import "./games.css";
 import "./reader.css";
 
-type ReaderFilter = "article" | "pdf" | "document";
+type ReaderFilter = "games" | "article" | "pdf" | "document";
+type ActiveGame = "wordle" | "spelling-bee" | "connections" | null;
 
 function storyLabel(item: ContentItem) {
   if (linkedDoc(item)) return "DOCS ↗";
@@ -44,7 +49,8 @@ export default function ReaderApp({
   const [items, setItems] = useState<ContentItem[]>([]);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [openArticleId, setOpenArticleId] = useState<string | null>(null);
-  const [filter, setFilter] = useState<ReaderFilter>("article");
+  const [filter, setFilter] = useState<ReaderFilter>("games");
+  const [activeGame, setActiveGame] = useState<ActiveGame>(null);
   const [query, setQuery] = useState("");
   const [fontSize, setFontSize] = useState(17);
   const [loading, setLoading] = useState(false);
@@ -114,6 +120,7 @@ export default function ReaderApp({
   }, [loadItems]);
 
   const filtered = useMemo(() => {
+    if (filter === "games") return [];
     const q = query.trim().toLowerCase();
     return items.filter((item) => {
       if (!matchesReaderSection(item, filter)) return false;
@@ -250,8 +257,12 @@ export default function ReaderApp({
             <button
               type="button"
               className="tci-masthead-btn"
-              onClick={() => openArticle(null)}
-              aria-label="The Cartesian Intercept Front Page"
+              onClick={() => {
+                setFilter("games");
+                setActiveGame(null);
+                openArticle(null);
+              }}
+              aria-label="The Cartesian Intercept Games"
             >
               {logoFailed ? (
                 <span className="tci-brand-name">The Cartesian Intercept</span>
@@ -282,6 +293,7 @@ export default function ReaderApp({
           <div className="tci-section-links">
             {(
               [
+                ["games", "Games"],
                 ["article", "Front Page"],
                 ["pdf", "White Papers"],
                 ["document", "Documents"],
@@ -293,6 +305,7 @@ export default function ReaderApp({
                 className={filter === id && !activeItem ? "tci-section-link active" : "tci-section-link"}
                 onClick={() => {
                   setFilter(id);
+                  if (id === "games") setActiveGame(null);
                   openArticle(null);
                 }}
               >
@@ -486,6 +499,108 @@ export default function ReaderApp({
               </article>
             )}
           </div>
+        ) : filter === "games" ? (
+          activeGame ? (
+            <div className="tci-game-view">
+              <div className="tci-game-back-bar">
+                <button
+                  type="button"
+                  className="tci-back-btn"
+                  onClick={() => setActiveGame(null)}
+                >
+                  ← All Games
+                </button>
+              </div>
+              {activeGame === "wordle" ? (
+                <WordleGame />
+              ) : activeGame === "spelling-bee" ? (
+                <SpellingBeeGame />
+              ) : (
+                <ConnectionsGame />
+              )}
+            </div>
+          ) : (
+            <div className="tci-games-hub">
+              <div className="tci-games-head">
+                <h2>Games</h2>
+              </div>
+              <div className="tci-games-grid">
+                <button
+                  type="button"
+                  className="tci-game-card wordle"
+                  onClick={() => setActiveGame("wordle")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+                      <rect x="2" y="2" width="19" height="19" rx="3" fill="#787c7e" />
+                      <rect x="24.5" y="2" width="19" height="19" rx="3" fill="#b59f3b" />
+                      <rect x="47" y="2" width="19" height="19" rx="3" fill="#787c7e" />
+                      <rect x="2" y="24.5" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="24.5" y="24.5" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="47" y="24.5" width="19" height="19" rx="3" fill="#b59f3b" />
+                      <rect x="2" y="47" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="24.5" y="47" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="47" y="47" width="19" height="19" rx="3" fill="#538d4e" />
+                    </svg>
+                  </div>
+                  <h3>Wordle</h3>
+                  <p>Guess the hidden 5-letter word in 6 tries.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tci-game-card bee"
+                  onClick={() => setActiveGame("spelling-bee")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="72" height="72" viewBox="0 0 80 80" fill="none">
+                      <polygon points="30,11 40,17 40,28 30,34 20,28 20,17" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="50,11 60,17 60,28 50,34 40,28 40,17" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="20,28 30,34 30,45 20,51 10,45 10,34" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="40,28 50,34 50,45 40,51 30,45 30,34" fill="#f7da21" stroke="#121212" strokeWidth="2" />
+                      <polygon points="60,28 70,34 70,45 60,51 50,45 50,34" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="30,45 40,51 40,62 30,68 20,62 20,51" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="50,45 60,51 60,62 50,68 40,62 40,51" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                    </svg>
+                  </div>
+                  <h3>Spelling Bee</h3>
+                  <p>Make words from 7 letters using the center hex.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tci-game-card connections"
+                  onClick={() => setActiveGame("connections")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+                      <rect x="2" y="2" width="14" height="14" rx="2" fill="#f9df6d" />
+                      <rect x="19" y="2" width="14" height="14" rx="2" fill="#f9df6d" />
+                      <rect x="36" y="2" width="14" height="14" rx="2" fill="#f9df6d" />
+                      <rect x="53" y="2" width="13" height="14" rx="2" fill="#f9df6d" />
+                      <rect x="2" y="19" width="14" height="14" rx="2" fill="#a0c35a" />
+                      <rect x="19" y="19" width="14" height="14" rx="2" fill="#a0c35a" />
+                      <rect x="36" y="19" width="14" height="14" rx="2" fill="#a0c35a" />
+                      <rect x="53" y="19" width="13" height="14" rx="2" fill="#a0c35a" />
+                      <rect x="2" y="36" width="14" height="14" rx="2" fill="#b0c4ef" />
+                      <rect x="19" y="36" width="14" height="14" rx="2" fill="#b0c4ef" />
+                      <rect x="36" y="36" width="14" height="14" rx="2" fill="#b0c4ef" />
+                      <rect x="53" y="36" width="13" height="14" rx="2" fill="#b0c4ef" />
+                      <rect x="2" y="53" width="14" height="13" rx="2" fill="#ba81c5" />
+                      <rect x="19" y="53" width="14" height="13" rx="2" fill="#ba81c5" />
+                      <rect x="36" y="53" width="14" height="13" rx="2" fill="#ba81c5" />
+                      <rect x="53" y="53" width="13" height="13" rx="2" fill="#ba81c5" />
+                    </svg>
+                  </div>
+                  <h3>Connections</h3>
+                  <p>Group 16 words into 4 hidden categories.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+              </div>
+            </div>
+          )
         ) : filtered.length === 0 ? (
           <div className="tci-empty">
             <p>No selections match your current filter.</p>

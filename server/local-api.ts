@@ -9,11 +9,10 @@ import {
   loadHighcardLeaderboard,
   submitHighcardScore,
 } from "../app/lib/highcard-leaderboard";
-import {
-  getPublicShowcardSlides,
-  loadShowcardSlides,
-  saveShowcardSlides,
-} from "../app/lib/showcard-store";
+import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
+import { evaluateGuess, getDailyWordlePuzzle, isValidWordleDate } from "../app/lib/wordle";
+import { getDailySpellingBeePuzzle, validateBeeGuess } from "../app/lib/spelling-bee";
+import { evaluateConnectionsGuess, getDailyConnectionsPuzzle } from "../app/lib/connections";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -648,6 +647,179 @@ export function handleLocalContentRequest(
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
+  }
+
+  // 5b-wordle. Daily Wordle API (deterministic UTC daily word; never leaks the answer before completion)
+  if (url.pathname === "/api/wordle/today" && req.method === "GET") {
+    const requestedDate = url.searchParams.get("date");
+    const puzzle = getDailyWordlePuzzle(requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined);
+    sendJson(
+      res,
+      200,
+      {
+        date: puzzle.date,
+        puzzleNumber: puzzle.puzzleNumber,
+        wordLength: 5,
+      },
+      { "Cache-Control": "no-store" },
+    );
+    return;
+  }
+
+  if (url.pathname === "/api/wordle/guess" && req.method === "POST") {
+    if (!isSameOriginRequest(reqHeaders)) {
+      req.resume();
+      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    void readRequestBody(req, 4 * 1024)
+      .then((buf) => {
+        const body = JSON.parse(buf.toString("utf8") || "{}") as {
+          guess?: unknown;
+          date?: unknown;
+          attempt?: unknown;
+        };
+        const guess = typeof body.guess === "string" ? body.guess.trim().toUpperCase() : "";
+        if (!/^[A-Z]{5}$/.test(guess)) {
+          sendJson(res, 400, { error: "Guess must be exactly 5 letters (A–Z)." });
+          return;
+        }
+        const dateParam = typeof body.date === "string" && isValidWordleDate(body.date) ? body.date : undefined;
+        const puzzle = getDailyWordlePuzzle(dateParam);
+        const states = evaluateGuess(guess, puzzle.word);
+        const solved = guess === puzzle.word;
+        const attempt = typeof body.attempt === "number" && Number.isFinite(body.attempt) ? Math.floor(body.attempt) : 1;
+        const payload: {
+          ok: true;
+          guess: string;
+          date: string;
+          puzzleNumber: number;
+          states: ReturnType<typeof evaluateGuess>;
+          solved: boolean;
+          answer?: string;
+        } = {
+          ok: true,
+          guess,
+          date: puzzle.date,
+          puzzleNumber: puzzle.puzzleNumber,
+          states,
+          solved,
+        };
+        if (solved || attempt >= 6) {
+          payload.answer = puzzle.word;
+        }
+        sendJson(res, 200, payload, { "Cache-Control": "no-store" });
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+    return;
+  }
+
+  // 5b-spelling-bee. Daily Spelling Bee API (deterministic UTC daily puzzle; never leaks word list)
+  if (url.pathname === "/api/spelling-bee/today" && req.method === "GET") {
+    const requestedDate = url.searchParams.get("date");
+    const puzzle = getDailySpellingBeePuzzle(
+      requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined,
+    );
+    sendJson(
+      res,
+      200,
+      {
+        date: puzzle.date,
+        puzzleNumber: puzzle.puzzleNumber,
+        centerLetter: puzzle.centerLetter,
+        outerLetters: puzzle.outerLetters,
+        maxScore: puzzle.maxScore,
+        wordCount: puzzle.words.length,
+      },
+      { "Cache-Control": "no-store" },
+    );
+    return;
+  }
+
+  if (url.pathname === "/api/spelling-bee/guess" && req.method === "POST") {
+    if (!isSameOriginRequest(reqHeaders)) {
+      req.resume();
+      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    void readRequestBody(req, 4 * 1024)
+      .then((buf) => {
+        const body = JSON.parse(buf.toString("utf8") || "{}") as {
+          word?: unknown;
+          date?: unknown;
+          foundWords?: unknown;
+        };
+        const word = typeof body.word === "string" ? body.word : "";
+        const dateParam = typeof body.date === "string" && isValidWordleDate(body.date) ? body.date : undefined;
+        const foundWords = Array.isArray(body.foundWords)
+          ? body.foundWords.filter((item): item is string => typeof item === "string")
+          : [];
+        const puzzle = getDailySpellingBeePuzzle(dateParam);
+        const check = validateBeeGuess(word, puzzle, foundWords);
+        if (!check.ok) {
+          sendJson(res, 400, { ok: false, error: check.error });
+          return;
+        }
+        sendJson(res, 200, check, { "Cache-Control": "no-store" });
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+    return;
+  }
+
+  // 5b-connections. Daily Connections API (deterministic UTC daily puzzle; never leaks groups before solve/loss)
+  if (url.pathname === "/api/connections/today" && req.method === "GET") {
+    const requestedDate = url.searchParams.get("date");
+    const puzzle = getDailyConnectionsPuzzle(
+      requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined,
+    );
+    sendJson(
+      res,
+      200,
+      {
+        date: puzzle.date,
+        puzzleNumber: puzzle.puzzleNumber,
+        words: puzzle.words,
+      },
+      { "Cache-Control": "no-store" },
+    );
+    return;
+  }
+
+  if (url.pathname === "/api/connections/guess" && req.method === "POST") {
+    if (!isSameOriginRequest(reqHeaders)) {
+      req.resume();
+      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    void readRequestBody(req, 4 * 1024)
+      .then((buf) => {
+        const body = JSON.parse(buf.toString("utf8") || "{}") as {
+          words?: unknown;
+          date?: unknown;
+          solvedIds?: unknown;
+          reveal?: unknown;
+        };
+        const words = Array.isArray(body.words)
+          ? body.words.filter((item): item is string => typeof item === "string")
+          : [];
+        const solvedIds = Array.isArray(body.solvedIds)
+          ? body.solvedIds.filter((item): item is string => typeof item === "string")
+          : [];
+        const dateParam = typeof body.date === "string" && isValidWordleDate(body.date) ? body.date : undefined;
+        const puzzle = getDailyConnectionsPuzzle(dateParam);
+        const result = evaluateConnectionsGuess(words, puzzle, solvedIds);
+        if (!result.ok) {
+          sendJson(res, 400, result);
+          return;
+        }
+        if (!result.correct && body.reveal === true) {
+          sendJson(res, 200, { ...result, revealGroups: puzzle.groups }, { "Cache-Control": "no-store" });
+          return;
+        }
+        sendJson(res, 200, result, { "Cache-Control": "no-store" });
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+    return;
   }
 
   // 5b-showcard. Public & Admin Showcard widget configuration

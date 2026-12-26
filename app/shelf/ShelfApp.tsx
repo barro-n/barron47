@@ -17,6 +17,7 @@ import {
   type ShelfMovie,
   type WatchProgress,
 } from "./catalog";
+import ShelfVideoPlayer from "./ShelfVideoPlayer";
 import {
   loadLocalContentIndex,
   sanitizeContentIndex,
@@ -463,14 +464,11 @@ export default function ShelfApp({
               </a>
             </div>
           ) : (
-            <video
-              ref={videoRef}
-              className="shelf-video"
+            <ShelfVideoPlayer
+              videoRef={videoRef}
               src={streamSrc}
-              controls
-              autoPlay
-              playsInline
-              preload="metadata"
+              title={playingMovie.title}
+              subtitles={playingMovie.subtitles}
               onLoadedMetadata={(event) => {
                 const video = event.currentTarget;
                 if (pendingSeekRef.current !== undefined) {
@@ -527,12 +525,7 @@ export default function ShelfApp({
                   setVideoError("The media URL could not be loaded or the format is unsupported. Try the Download link to check whether the file is reachable.");
                 }
               }}
-            >
-              {playingMovie.subtitles?.map((track) => (
-                <track key={track.src} src={track.src} label={track.label}
-                  srcLang={track.language} kind={track.kind} />
-              ))}
-            </video>
+            />
           )}
         </div>
 

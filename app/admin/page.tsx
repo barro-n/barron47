@@ -34,6 +34,7 @@ import { ShowcardEditor } from "./ShowcardEditor";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
+import { ProfileView } from "@/app/u/[username]/ProfileView";
 import "./admin.css";
 
 type AdminTab =
@@ -80,6 +81,7 @@ type ManagedUser = {
   color?: string | null;
   flag?: string | null;
   createdAt?: string;
+  lastSeenAt?: string | null;
 };
 
 type ManagedLeaderboardEntry = {
@@ -296,6 +298,7 @@ export default function AdminPage() {
 
   // User management state
   const [managedUsers, setManagedUsers] = useState<ManagedUser[]>([]);
+  const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [userQuery, setUserQuery] = useState("");
   const [userFilter, setUserFilter] = useState<"all" | "t1" | "t2" | "admin">("all");
   const [usersLoading, setUsersLoading] = useState(false);
@@ -2853,6 +2856,21 @@ export default function AdminPage() {
                   <div className="admin-index-list">
                     {filteredUsers.map((u) => {
                       const flagUrl = getFlagUrl(u.flag);
+                      const nameColors = u.color ? getContrastBoxColors(u.color, "#111111") : null;
+                      const lastSeenMs = u.lastSeenAt ? Date.parse(u.lastSeenAt) : NaN;
+                      const ageMs = Number.isFinite(lastSeenMs) ? Date.now() - lastSeenMs : Infinity;
+                      const isOnlineNow = ageMs >= 0 && ageMs < 5 * 60_000;
+                      const lastOnlineLabel = !Number.isFinite(lastSeenMs)
+                        ? "Never"
+                        : ageMs < 2 * 60_000
+                          ? "Online now"
+                          : ageMs < 60 * 60_000
+                            ? `${Math.floor(ageMs / 60_000)}m ago`
+                            : ageMs < 24 * 60 * 60_000
+                              ? `${Math.floor(ageMs / (60 * 60_000))}h ago`
+                              : ageMs < 7 * 24 * 60 * 60_000
+                                ? `${Math.floor(ageMs / (24 * 60 * 60_000))}d ago`
+                                : new Date(lastSeenMs).toLocaleDateString();
                       return (
                         <article
                           key={u.id}
@@ -2860,39 +2878,52 @@ export default function AdminPage() {
                           style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "12px" }}
                         >
                           <div style={{ display: "flex", alignItems: "center", gap: "10px", minWidth: 0 }}>
-                            {u.avatarUrl ? (
-                              <img
-                                src={u.avatarUrl}
-                                alt=""
-                                width={34}
-                                height={34}
-                                style={{
-                                  width: 34,
-                                  height: 34,
-                                  borderRadius: "50%",
-                                  objectFit: "cover",
-                                  border: "1px solid rgba(0,0,0,0.25)",
-                                  flexShrink: 0,
-                                }}
-                              />
-                            ) : (
-                              <div
-                                style={{
-                                  width: 34,
-                                  height: 34,
-                                  borderRadius: "50%",
-                                  background: "rgba(0,0,0,0.08)",
-                                  display: "grid",
-                                  placeItems: "center",
-                                  fontWeight: 700,
-                                  fontSize: "13px",
-                                  color: u.color || "#333",
-                                  flexShrink: 0,
-                                }}
-                              >
-                                {u.username.slice(0, 1).toUpperCase()}
-                              </div>
-                            )}
+                            <button
+                              type="button"
+                              onClick={() => setProfilePopup(u.username)}
+                              title={`View ${u.username}'s profile`}
+                              style={{
+                                padding: 0,
+                                border: 0,
+                                background: "transparent",
+                                cursor: "pointer",
+                                flexShrink: 0,
+                                borderRadius: "50%",
+                              }}
+                            >
+                              {u.avatarUrl ? (
+                                <img
+                                  src={u.avatarUrl}
+                                  alt=""
+                                  width={34}
+                                  height={34}
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: "50%",
+                                    objectFit: "cover",
+                                    border: "1px solid rgba(0,0,0,0.25)",
+                                    display: "block",
+                                  }}
+                                />
+                              ) : (
+                                <div
+                                  style={{
+                                    width: 34,
+                                    height: 34,
+                                    borderRadius: "50%",
+                                    background: "rgba(0,0,0,0.08)",
+                                    display: "grid",
+                                    placeItems: "center",
+                                    fontWeight: 700,
+                                    fontSize: "13px",
+                                    color: u.color || "#333",
+                                  }}
+                                >
+                                  {u.username.slice(0, 1).toUpperCase()}
+                                </div>
+                              )}
+                            </button>
 
                             <div style={{ display: "grid", gap: "2px", minWidth: 0 }}>
                               <div style={{ display: "flex", alignItems: "center", gap: "6px", flexWrap: "wrap" }}>
@@ -2906,9 +2937,23 @@ export default function AdminPage() {
                                     style={{ width: 15, height: 10, imageRendering: "pixelated", border: "1px solid rgba(0,0,0,0.25)" }}
                                   />
                                 )}
-                                <strong style={u.color ? { color: u.color } : undefined}>
+                                <button
+                                  type="button"
+                                  onClick={() => setProfilePopup(u.username)}
+                                  title={`Open ${u.username}'s profile`}
+                                  style={{
+                                    border: nameColors ? `1px solid ${nameColors.borderColor}` : "1px solid transparent",
+                                    borderRadius: 4,
+                                    padding: nameColors ? "1px 6px" : 0,
+                                    background: nameColors ? nameColors.backgroundColor : "transparent",
+                                    color: nameColors ? nameColors.color : "inherit",
+                                    fontWeight: 700,
+                                    fontSize: "13px",
+                                    cursor: "pointer",
+                                  }}
+                                >
                                   {u.username}
-                                </strong>
+                                </button>
                                 <span
                                   style={{
                                     fontSize: "10px",
@@ -2942,6 +2987,16 @@ export default function AdminPage() {
                               <div style={{ fontSize: "12px", opacity: 0.78 }}>
                                 {u.email || "No email"} · ID: <code>{u.id}</code>
                                 {u.createdAt ? ` · Joined ${new Date(u.createdAt).toLocaleDateString()}` : ""}
+                                {" · "}
+                                <span
+                                  title={u.lastSeenAt ? new Date(u.lastSeenAt).toLocaleString() : "No recorded activity"}
+                                  style={{
+                                    fontWeight: isOnlineNow ? 700 : 400,
+                                    color: isOnlineNow ? "#15803d" : "inherit",
+                                  }}
+                                >
+                                  {isOnlineNow ? "● " : ""}Last online: {lastOnlineLabel}
+                                </span>
                               </div>
                             </div>
                           </div>
@@ -3875,6 +3930,73 @@ export default function AdminPage() {
               </div>
             </form>
           </dialog>
+        )}
+
+        {profilePopup && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={`${profilePopup}'s profile`}
+            onClick={() => setProfilePopup(null)}
+            style={{
+              position: "fixed",
+              inset: 0,
+              background: "rgba(0, 0, 0, 0.55)",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              padding: 16,
+              zIndex: 1200,
+            }}
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                width: "100%",
+                maxWidth: 460,
+                maxHeight: "calc(100dvh - 32px)",
+                display: "flex",
+                flexDirection: "column",
+                background: "#ffffff",
+                border: "2px solid #000000",
+                boxShadow: "0 18px 48px rgba(0, 0, 0, 0.4)",
+                overflow: "hidden",
+              }}
+            >
+              <div
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  justifyContent: "space-between",
+                  padding: "8px 12px",
+                  background: "#6d1a2c",
+                  color: "#ffffff",
+                  fontWeight: 700,
+                  fontSize: 13,
+                }}
+              >
+                <span>Profile — {profilePopup}</span>
+                <button
+                  type="button"
+                  onClick={() => setProfilePopup(null)}
+                  aria-label="Close profile popup"
+                  style={{
+                    background: "#ffffff",
+                    color: "#000000",
+                    border: "1px solid #000000",
+                    padding: "1px 8px",
+                    fontWeight: 700,
+                    cursor: "pointer",
+                  }}
+                >
+                  ×
+                </button>
+              </div>
+              <div style={{ overflowY: "auto", flex: 1 }}>
+                <ProfileView username={profilePopup} embedded />
+              </div>
+            </div>
+          </div>
         )}
       </div>
     </main>
