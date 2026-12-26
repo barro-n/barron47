@@ -231,7 +231,7 @@ export function HighcardTutorial({
             <strong>1 Ante Voucher</strong> for permanent run upgrades like +1 Hand or 25% shop discounts.
           </p>
           <p>
-            Every Joker, Planet, and Tarot you find is saved to your <strong>Collection (69 items)</strong> and{" "}
+            Every Joker, Planet, and Tarot you find is saved to your <strong>Collection (70 items)</strong> and{" "}
             <strong>11 Badges</strong> — synced automatically to your <strong>barron47</strong> account!
           </p>
         </>

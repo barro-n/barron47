@@ -1,4 +1,5 @@
-import { BOSS_BLINDS, HAND_TABLE, JOKER_DEFS } from "./engine/content.ts";
+import { BOSS_BLINDS, DECK_DEFS, HAND_TABLE, JOKER_DEFS, STAKE_DEFS } from "./engine/content.ts";
+import { VOUCHER_DEFS } from "./engine/packs.ts";
 import type { RunPhase, RunState } from "./engine/run.ts";
 import type { Edition, Enhancement, Seal, Suit } from "./engine/types.ts";
 
@@ -103,7 +104,12 @@ function isRunState(value: unknown): value is RunState {
     (shop === null
       ? value.phase !== "shop"
       : isRecord(shop) && Array.isArray(shop.offers) && isCount(shop.rerolls) && isCount(shop.paidRerolls)) &&
-    typeof value.endless === "boolean"
+    typeof value.endless === "boolean" &&
+    (value.ownedVouchers === undefined ||
+      (Array.isArray(value.ownedVouchers) && value.ownedVouchers.every((id) => hasKey(VOUCHER_DEFS, id)))) &&
+    (value.grosMichelExtinct === undefined || typeof value.grosMichelExtinct === "boolean") &&
+    (value.deck === undefined || hasKey(DECK_DEFS, value.deck)) &&
+    (value.stake === undefined || hasKey(STAKE_DEFS, value.stake))
   );
 }
 
@@ -138,7 +144,14 @@ export function saveRunState(state: RunState, storage?: Storage): void {
 
 export function loadRunState(storage?: Storage): RunState | null {
   const state = readJson(HIGHCARD_RUN_KEY, storage);
-  return isRunState(state) ? state : null;
+  if (!isRunState(state)) return null;
+  return {
+    ...state,
+    deck: state.deck ?? "red",
+    stake: state.stake ?? "white",
+    ownedVouchers: Array.isArray(state.ownedVouchers) ? state.ownedVouchers : [],
+    grosMichelExtinct: Boolean(state.grosMichelExtinct),
+  };
 }
 
 export function clearRunState(storage?: Storage): void {

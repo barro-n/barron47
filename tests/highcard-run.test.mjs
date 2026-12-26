@@ -13,6 +13,14 @@ import {
   rerollShop,
   sellJoker,
   reorderJokers,
+  reorderHand,
+  sellConsumable,
+  buyAndUseShopConsumable,
+  getMaxJokers,
+  getMaxHandSize,
+  getBaseHands,
+  getBaseDiscards,
+  getInterestCap,
   usePlanetCard,
   applyTarotCard,
   nextRound,
@@ -95,7 +103,7 @@ test("run creation, blind dealing, and action replay are deterministic", () => {
   assert.notDeepEqual(state.hand, selectBlind(createRun("another seed")).hand);
   assert.equal(state.phase, "playing");
   assert.equal(state.handsRemaining, 4);
-  assert.equal(state.discardsRemaining, 3);
+  assert.equal(state.discardsRemaining, 4);
   assert.equal(state.hand.length, 8);
   assert.equal(state.drawPile.length, 44);
   assertFullDeck(state);
@@ -116,7 +124,7 @@ test("discard refills the hand and recycles the discard pile after the draw pile
   const afterDiscard = discardSelected(state, ids);
   assert.deepEqual(cardIds(afterDiscard.hand), cardIds([...state.hand.slice(5), ...state.drawPile.slice(0, 5)]));
   assert.deepEqual(cardIds(afterDiscard.discardPile), ids);
-  assert.equal(afterDiscard.discardsRemaining, 2);
+  assert.equal(afterDiscard.discardsRemaining, 3);
   assertFullDeck(afterDiscard);
 
   const lowDraw = {
@@ -145,7 +153,7 @@ test("playing scores in hand order, replenishes cards, and exposes all scoring s
   assert.deepEqual(afterPlay.lastScoreResult, expected);
   assert.equal(afterPlay.roundScore, expected.total);
   assert.equal(afterPlay.handsRemaining, 3);
-  assert.equal(afterPlay.discardsRemaining, 3);
+  assert.equal(afterPlay.discardsRemaining, 4);
   assert.equal(afterPlay.hand.length, 8);
   assert.deepEqual(afterPlay.discardPile, playedCards);
   assertFullDeck(afterPlay);
@@ -232,7 +240,8 @@ test("rerolls scale per shop and skip tags award money or a free reroll", () => 
   assert.equal(free.shop.offers.length, 2);
   assert.notDeepEqual(free.shop.offers, shop.shop.offers);
   assert.deepEqual(free, rerollShop(shop));
-  assert.deepEqual([0, 1, 2].map(getRerollCost), [5, 6, 7]);
+  assert.deepEqual([0, 1, 2].map((n) => getRerollCost(n)), [5, 6, 7]);
+  assert.deepEqual([0, 1, 2].map((n) => getRerollCost(n, 2)), [3, 4, 5]);
 
   const paid = rerollShop(free);
   assert.equal(paid.money, free.money - 5);
@@ -360,7 +369,7 @@ test("The Water disables discards, The Needle limits hands, and The Psychic requ
 
   const needle = startBoss("the_needle");
   assert.equal(needle.handsRemaining, 1);
-  assert.equal(needle.discardsRemaining, 3);
+  assert.equal(needle.discardsRemaining, 4);
   const loss = playSelectedHand(needle, [needle.hand[0].id]);
   assert.equal(loss.phase, "game_over");
   assert.equal(loss.handsRemaining, 0);
@@ -371,10 +380,159 @@ test("The Water disables discards, The Needle limits hands, and The Psychic requ
   assert.equal(lastHandWin.roundPayout.unusedHands, 0);
 
   const psychic = startBoss("the_psychic");
-  assert.strictEqual(playSelectedHand(psychic, cardIds(psychic.hand.slice(0, 4))), psychic);
+  const blocked = playSelectedHand(psychic, cardIds(psychic.hand.slice(0, 4)));
+  assert.equal(blocked.handsRemaining, 3);
+  assert.equal(blocked.roundScore, 0);
+  assert.equal(blocked.lastScoreResult.total, 0);
+  assert.equal(blocked.lastScoreResult.notAllowed, true);
+  assert.equal(blocked.lastScoreResult.steps.length, 1);
   const played = playSelectedHand(psychic, cardIds(psychic.hand.slice(0, 5)));
   assert.equal(played.handsRemaining, 3);
   assert.ok(played.lastScoreResult.steps.length > 0);
+  assert.ok(!played.lastScoreResult.notAllowed);
+});
+
+test("Phase 1: vouchers, seals, Cavendish gating, and blind-clear replenish work", () => {
+  // All 7 vouchers affect RunState
+  let state = {
+    ...createRun("phase1-vouchers"),
+    ownedVouchers: ["overstock", "crystal_ball", "grabber", "reroll_surplus", "paint_brush", "clearance_sale", "seed_money"],
+    money: 60,
+  };
+  const playing = selectBlind(state);
+  assert.equal(playing.hand.length, 9);
+  assert.equal(playing.handsRemaining, 5);
+  assert.equal(playing.discardsRemaining, 4);
+
+  // Replenish hands/discards on blind win and apply seed_money interest cap ($10)
+  const winning = playSelectedHand({ ...playing, target: 1 }, [playing.hand[0].id]);
+  assert.equal(winning.phase, "round_eval");
+  assert.equal(winning.roundPayout.interest, 10);
+  assert.equal(winning.roundPayout.unusedHands, 4);
+  assert.equal(winning.handsRemaining, 5);
+  assert.equal(winning.discardsRemaining, 4);
+
+  // Overstock gives 3 shop slots and clearance_sale discounts prices
+  const shop = nextRound(winning);
+  assert.equal(shop.phase, "shop");
+  assert.equal(shop.shop.offers.length, 3);
+  const rerolled = rerollShop(shop);
+  assert.equal(shop.money - rerolled.money, 3);
+
+  // Purple seal creates a Tarot when discarded; respects crystal_ball (3 slots)
+  const purpleCard = { ...playing.hand[0], seal: "purple" };
+  const afterDiscard = discardSelected({ ...playing, hand: [purpleCard, ...playing.hand.slice(1)] }, [purpleCard.id]);
+  assert.equal(afterDiscard.consumables.length, 1);
+  assert.equal(afterDiscard.consumables[0].kind, "tarot");
+
+  // Blue seal creates Planet for final played hand when clearing blind
+  const blueCard = { ...playing.hand[1], seal: "blue" };
+  const afterBlue = playSelectedHand(
+    { ...playing, target: 1, hand: [playing.hand[0], blueCard, ...playing.hand.slice(2)] },
+    [playing.hand[0].id],
+  );
+  assert.equal(afterBlue.phase, "round_eval");
+  assert.equal(afterBlue.consumables.length, 1);
+  assert.equal(afterBlue.consumables[0].kind, "planet");
+  assert.equal(afterBlue.consumables[0].handId, "high_card");
+
+  // Gold seal pays $3 when played and scored
+  const goldSealCard = { ...playing.hand[0], seal: "gold" };
+  const afterGold = playSelectedHand(
+    { ...playing, target: 1e9, hand: [goldSealCard, ...playing.hand.slice(1)] },
+    [goldSealCard.id],
+  );
+  assert.equal(afterGold.money - playing.money, 3);
+  assert.equal(afterGold.lastScoreResult.moneyEarned, 3);
+
+  // Cavendish only appears when grosMichelExtinct is true
+  let sawCavendishBefore = false;
+  let sawCavendishAfter = false;
+  for (let i = 0; i < 400; i++) {
+    for (const offer of rollShopOffers(`cav-${i}`, { grosMichelExtinct: false })) {
+      if (offer.kind === "joker" && offer.jokerId === "cavendish") sawCavendishBefore = true;
+    }
+    for (const offer of rollShopOffers(`cav-${i}`, { grosMichelExtinct: true })) {
+      if (offer.kind === "joker" && offer.jokerId === "cavendish") sawCavendishAfter = true;
+    }
+  }
+  assert.equal(sawCavendishBefore, false);
+  assert.equal(sawCavendishAfter, true);
+});
+
+test("Phase 2: reorderHand, sellConsumable, and buyAndUseShopConsumable work", () => {
+  const playing = selectBlind(createRun("phase2"));
+  const firstId = playing.hand[0].id;
+  const secondId = playing.hand[1].id;
+  const reordered = reorderHand(playing, 0, 1);
+  assert.equal(reordered.hand[0].id, secondId);
+  assert.equal(reordered.hand[1].id, firstId);
+  assert.strictEqual(reorderHand(playing, 0, 0), playing);
+
+  const planetOffer = { ...PLANET_DEFS.find((p) => p.handId === "pair"), kind: "planet", id: "buy-use-pair" };
+  const hermitOffer = { ...TAROT_DEFS.find((t) => t.tarotId === "hermit"), kind: "tarot", id: "buy-use-hermit" };
+  const shop = {
+    ...playing,
+    phase: "shop",
+    money: 20,
+    consumables: [
+      { ...PLANET_DEFS.find((p) => p.handId === "high_card"), kind: "planet", id: "held-1" },
+      { ...PLANET_DEFS.find((p) => p.handId === "flush"), kind: "planet", id: "held-2" },
+    ],
+    shop: { offers: [planetOffer, hermitOffer], rerolls: 0, paidRerolls: 0 },
+  };
+
+  // Buy-and-use Planet works even when consumable slots are full!
+  const afterPlanet = buyAndUseShopConsumable(shop, planetOffer.id);
+  assert.equal(afterPlanet.handLevels.pair, 2);
+  assert.equal(afterPlanet.money, 17);
+  assert.equal(afterPlanet.consumables.length, 2);
+
+  // Buy-and-use Hermit doubles money (up to +$20) after subtracting cost
+  const afterHermit = buyAndUseShopConsumable(afterPlanet, hermitOffer.id);
+  assert.equal(afterHermit.money, 28); // (17 - 3) * 2
+
+  // Selling a consumable grants half cost (min $1) and frees the slot
+  const afterSell = sellConsumable(afterHermit, "held-1");
+  assert.equal(afterSell.consumables.length, 1);
+  assert.equal(afterSell.money, 29);
+});
+
+test("Phase 4: Deck types and Stakes apply their starting rules and modifiers", () => {
+  const red = selectBlind(createRun("deck-red", { deck: "red", stake: "white" }));
+  assert.equal(getBaseDiscards(red), 4);
+  assert.equal(red.money, 4);
+
+  const blue = selectBlind(createRun("deck-blue", { deck: "blue", stake: "white" }));
+  assert.equal(getBaseHands(blue), 5);
+
+  const yellow = createRun("deck-yellow", { deck: "yellow", stake: "white" });
+  assert.equal(yellow.money, 14);
+
+  const green = selectBlind(createRun("deck-green", { deck: "green", stake: "white" }));
+  assert.equal(getInterestCap(green), 0);
+  const greenWin = playSelectedHand({ ...green, target: 1 }, [green.hand[0].id]);
+  assert.equal(greenWin.roundPayout.interest, 0);
+  assert.equal(greenWin.roundPayout.unusedHands, greenWin.roundPayout.total - greenWin.roundPayout.base - greenWin.roundPayout.heldGold);
+
+  const black = selectBlind(createRun("deck-black", { deck: "black", stake: "white" }));
+  assert.equal(getMaxJokers(black), 6);
+  assert.equal(getBaseHands(black), 3);
+
+  const abandoned = createRun("deck-abandoned", { deck: "abandoned", stake: "white" });
+  assert.equal(abandoned.drawPile.length, 40);
+  assert.equal(abandoned.drawPile.some((c) => c.rank >= 11 && c.rank <= 13), false);
+
+  const checkered = createRun("deck-checkered", { deck: "checkered", stake: "white" });
+  assert.equal(checkered.drawPile.length, 52);
+  assert.equal(checkered.drawPile.every((c) => c.suit === "spades" || c.suit === "hearts"), true);
+
+  const gold = selectBlind(createRun("stake-gold", { deck: "red", stake: "gold" }));
+  assert.equal(getMaxHandSize(gold), 7);
+  assert.equal(gold.hand.length, 7);
+  assert.ok(gold.target > red.target);
+  const goldWin = playSelectedHand({ ...gold, target: 1 }, [gold.hand[0].id]);
+  assert.equal(goldWin.roundPayout.base, 0); // Red+ stake: Small Blind gives $0 base
 });
 
 test("clearing Ante 8 enters victory, and continuing opens the last shop before Ante 9", () => {

@@ -1,7 +1,7 @@
 import { createStandardDeck, JOKER_DEFS } from "./content.ts";
 import { createSeededRng, pickRandom, shuffle } from "./rng.ts";
-import { PLANET_DEFS, TAROT_DEFS, type ShopOffer } from "./shop.ts";
-import type { Card, Edition, Enhancement, HandId, JokerDef, Seal } from "./types.ts";
+import { PLANET_DEFS, TAROT_DEFS, type ConsumableOffer, type ShopOffer } from "./shop.ts";
+import type { Card, Edition, Enhancement, HandId, JokerDef, JokerId, Seal } from "./types.ts";
 
 export type PackKind = "arcana" | "celestial" | "buffoon" | "standard";
 
@@ -71,26 +71,43 @@ export function rollShopPacks(seed: string | number, options: { discount?: numbe
 export function rollPackChoices(
   seed: string | number,
   kind: PackKind,
-  options: { playedHands?: readonly HandId[] } = {},
+  options: {
+    playedHands?: readonly HandId[];
+    ownedJokers?: readonly JokerId[];
+    ownedConsumables?: readonly ConsumableOffer[];
+    grosMichelExtinct?: boolean;
+  } = {},
 ): Array<ShopOffer | Card> {
   const rng = createSeededRng(JSON.stringify(["pack-choices", seed, kind]));
   const { choiceCount } = PACK_DEFS[kind];
   const choiceId = (slot: number) => JSON.stringify(["pack-choice", seed, kind, slot]);
 
   switch (kind) {
-    case "arcana":
-      return shuffle(TAROT_DEFS, rng).slice(0, choiceCount).map((tarot, slot) => ({
+    case "arcana": {
+      const tarots = TAROT_DEFS.filter(
+        (tarot) => !options.ownedConsumables?.some((card) => card.kind === "tarot" && card.tarotId === tarot.tarotId),
+      );
+      return shuffle(tarots, rng).slice(0, choiceCount).map((tarot, slot) => ({
         ...tarot, effect: { ...tarot.effect }, kind: "tarot", id: choiceId(slot),
       }));
+    }
     case "celestial": {
-      const planets = PLANET_DEFS.filter((planet) => !planet.secret || options.playedHands?.includes(planet.handId));
+      const planets = PLANET_DEFS.filter(
+        (planet) =>
+          (!planet.secret || options.playedHands?.includes(planet.handId)) &&
+          !options.ownedConsumables?.some((card) => card.kind === "planet" && card.handId === planet.handId),
+      );
       return shuffle(planets, rng).slice(0, choiceCount).map((planet, slot) => ({
         ...planet, kind: "planet", id: choiceId(slot),
       }));
     }
     case "buffoon": {
       const jokers = Object.values(JOKER_DEFS).filter(
-        (joker): joker is JokerDef & { rarity: Exclude<JokerDef["rarity"], "legendary"> } => joker.rarity !== "legendary",
+        (joker): joker is JokerDef & { rarity: Exclude<JokerDef["rarity"], "legendary"> } =>
+          joker.rarity !== "legendary" &&
+          (joker.id !== "cavendish" || options.grosMichelExtinct === true) &&
+          (joker.id !== "gros_michel" || options.grosMichelExtinct !== true) &&
+          !options.ownedJokers?.includes(joker.id),
       );
       return shuffle(jokers, rng).slice(0, choiceCount).map((joker, slot) => ({
         kind: "joker", id: choiceId(slot), jokerId: joker.id,

@@ -91,6 +91,8 @@ type ShopOptions = {
   playedHands?: readonly HandId[];
   ownedJokers?: readonly JokerId[];
   ownedConsumables?: readonly ConsumableOffer[];
+  grosMichelExtinct?: boolean;
+  extraSlots?: number;
 };
 
 const EDITION_COST: Record<ShopEdition, number> = {
@@ -112,6 +114,8 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
   const rng = createSeededRng(seed);
   const jokers = Object.values(JOKER_DEFS)
     .filter((joker): joker is JokerDef & { rarity: ShopRarity } => joker.rarity !== "legendary")
+    .filter((joker) => joker.id !== "cavendish" || options.grosMichelExtinct === true)
+    .filter((joker) => joker.id !== "gros_michel" || options.grosMichelExtinct !== true)
     .filter((joker) => !options.ownedJokers?.includes(joker.id));
   const planets = PLANET_DEFS.filter((planet) =>
     (!planet.secret || options.playedHands?.includes(planet.handId)) &&
@@ -121,8 +125,9 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
     !options.ownedConsumables?.some((card) => card.kind === "tarot" && card.tarotId === tarot.tarotId),
   );
 
+  const slotCount = 2 + Math.max(0, options.extraSlots ?? 0);
   const offers: ShopOffer[] = [];
-  for (let slot = 0; slot < 2; slot++) {
+  for (let slot = 0; slot < slotCount; slot++) {
     const id = JSON.stringify([seed, slot]);
     const jokerWeight = jokers.length > 0 ? 5 : 0;
     const tarotWeight = tarots.length > 0 ? 2 : 0;
@@ -155,8 +160,8 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
   return offers;
 }
 
-export function getRerollCost(paidRerolls: number): number {
-  return 5 + paidRerolls;
+export function getRerollCost(paidRerolls: number, discount = 0): number {
+  return Math.max(0, 5 + paidRerolls - discount);
 }
 
 export function calculateInterest(money: number, cap = 5): number {

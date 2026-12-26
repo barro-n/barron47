@@ -19,7 +19,8 @@
 }
 
 .hc-root button,
-.hc-root input {
+.hc-root input,
+.hc-root select {
   font-family: inherit;
 }
 
@@ -707,6 +708,21 @@
   font-weight: 900;
   cursor: pointer;
   color: #ffffff;
+  transition: transform 0.1s ease, filter 0.12s ease, box-shadow 0.12s ease;
+}
+
+.hc-btn-play:hover:not(:disabled),
+.hc-btn-discard:hover:not(:disabled),
+.hc-btn-sub:hover:not(:disabled) {
+  transform: translateY(-1px);
+  filter: brightness(1.08);
+}
+
+.hc-btn-play:active:not(:disabled),
+.hc-btn-discard:active:not(:disabled),
+.hc-btn-sub:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+  filter: brightness(0.96);
 }
 
 .hc-btn-play {
@@ -1717,10 +1733,10 @@
     height: 30px;
   }
   .hc-joker-name {
-    font-size: 10px;
+    font-size: 12px;
   }
   .hc-joker-desc {
-    font-size: 9px;
+    font-size: 11px;
   }
   .hc-stage {
     gap: 4px;
@@ -1833,5 +1849,125 @@
     width: 58px;
     min-width: 54px;
     height: 86px;
+  }
+}
+
+/* Deck viewer seal dots & edition star */
+.hc-deck-pip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.hc-deck-tag {
+  font-size: 9px;
+  color: #fde047;
+  line-height: 1;
+}
+
+.hc-deck-seal {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  display: inline-block;
+  border: 1px solid rgba(0, 0, 0, 0.55);
+}
+
+.hc-deck-seal.seal-gold { background: #facc15; }
+.hc-deck-seal.seal-red { background: #ef4444; }
+.hc-deck-seal.seal-blue { background: #38bdf8; }
+.hc-deck-seal.seal-purple { background: #c084fc; }
+
+/* Art-first hover tooltips on desktop (touch devices keep descriptions visible) */
+@media (hover: hover) and (pointer: fine) {
+  .hc-joker,
+  .hc-consumable {
+    position: relative;
+  }
+
+  .hc-joker > .hc-joker-desc,
+  .hc-consumable > .hc-joker-desc {
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 6px);
+    transform: translateX(-50%);
+    width: 170px;
+    padding: 6px 8px;
+    border-radius: 6px;
+    border: 1px solid #facc15;
+    background: rgba(7, 17, 26, 0.96);
+    color: #f8fafc;
+    font-size: 12px;
+    line-height: 1.25;
+    text-align: center;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
+    pointer-events: none;
+    opacity: 0;
+    visibility: hidden;
+    z-index: 60;
+    transition: opacity 0.12s ease;
+  }
+
+  .hc-joker:hover > .hc-joker-desc,
+  .hc-joker:focus-within > .hc-joker-desc,
+  .hc-consumable:hover > .hc-joker-desc,
+  .hc-consumable:focus-within > .hc-joker-desc {
+    opacity: 1;
+    visibility: visible;
+  }
+}
+
+/* Additional polish: tactile card/shop lifts, living title screen & reduced-motion respect */
+.hc-joker,
+.hc-consumable,
+.hc-shop-item,
+.hc-pack-card {
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.hc-joker:hover,
+.hc-consumable:hover,
+.hc-shop-item:hover,
+.hc-pack-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.42);
+}
+
+.hc-card.scoring {
+  box-shadow: 0 0 0 2px #facc15, 0 10px 22px rgba(250, 204, 21, 0.35);
+}
+
+.hc-popup.tone-xmult {
+  box-shadow: 0 0 12px rgba(250, 204, 21, 0.55), 0 3px 8px rgba(0, 0, 0, 0.45);
+}
+
+@keyframes hc-float-bob {
+  0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+  50% { transform: translateY(-10px) rotate(var(--r, 0deg)); }
+}
+
+.hc-float-card.c1 { --r: -16deg; animation: hc-float-bob 5.4s ease-in-out infinite; }
+.hc-float-card.c2 { --r: 14deg; animation: hc-float-bob 6.1s ease-in-out 0.6s infinite; }
+.hc-float-card.c3 { --r: 11deg; animation: hc-float-bob 5.8s ease-in-out 1.1s infinite; }
+.hc-float-card.c4 { --r: -13deg; animation: hc-float-bob 6.4s ease-in-out 0.3s infinite; }
+
+.hc-modal {
+  animation: hc-modal-in 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes hc-modal-in {
+  from { opacity: 0; transform: translateY(8px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hc-float-card,
+  .hc-card-sheen,
+  .hc-popup,
+  .hc-modal,
+  .hc-rotate-icon,
+  .hc-root.hc-shake {
+    animation: none !important;
   }
 }

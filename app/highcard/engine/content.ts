@@ -1,4 +1,18 @@
-import type { BossBlindDef, BossBlindId, Card, HandId, HandStats, JokerDef, JokerId, Rank, Suit } from "./types.ts";
+import type {
+  BossBlindDef,
+  BossBlindId,
+  Card,
+  DeckDef,
+  DeckId,
+  HandId,
+  HandStats,
+  JokerDef,
+  JokerId,
+  Rank,
+  StakeDef,
+  StakeId,
+  Suit,
+} from "./types.ts";
 
 /** Exact base Chips, Mult, and Planet level-up increments from Balatro. */
 export const HAND_TABLE: Record<HandId, HandStats> = {
@@ -98,7 +112,7 @@ export const BOSS_BLINDS: Record<BossBlindId, BossBlindDef> = {
   the_club: { id: "the_club", name: "The Club", description: "All Club cards are debuffed.", minAnte: 1, scoreMultiplier: 2 },
   the_goad: { id: "the_goad", name: "The Goad", description: "All Spade cards are debuffed.", minAnte: 1, scoreMultiplier: 2 },
   the_plant: { id: "the_plant", name: "The Plant", description: "All face cards are debuffed.", minAnte: 4, scoreMultiplier: 2 },
-  the_psychic: { id: "the_psychic", name: "The Psychic", description: "Must play 5 cards.", minAnte: 1, scoreMultiplier: 2 },
+  the_psychic: { id: "the_psychic", name: "The Psychic", description: "Must play 5 cards (scores 0 otherwise).", minAnte: 1, scoreMultiplier: 2 },
   the_needle: { id: "the_needle", name: "The Needle", description: "Play only 1 hand.", minAnte: 2, scoreMultiplier: 1 },
   the_eye: { id: "the_eye", name: "The Eye", description: "No repeat hand types this round.", minAnte: 3, scoreMultiplier: 2 },
   the_mouth: { id: "the_mouth", name: "The Mouth", description: "Play only 1 hand type this round.", minAnte: 2, scoreMultiplier: 2 },
@@ -106,7 +120,7 @@ export const BOSS_BLINDS: Record<BossBlindId, BossBlindDef> = {
   violet_vessel: { id: "violet_vessel", name: "Violet Vessel", description: "Very large blind.", minAnte: 8, scoreMultiplier: 6 },
 };
 
-/** Core 41-Joker Phase 1 catalog matching Balatro's exact mechanics and rarities. */
+/** Core 42-Joker catalog matching Balatro's exact mechanics and rarities. */
 export const JOKER_DEFS: Record<JokerId, JokerDef> = {
   joker: { id: "joker", name: "Joker", rarity: "common", cost: 2, description: "+4 Mult." },
   greedy_joker: { id: "greedy_joker", name: "Greedy Joker", rarity: "common", cost: 5, description: "Played Diamonds give +3 Mult when scored." },
@@ -144,12 +158,49 @@ export const JOKER_DEFS: Record<JokerId, JokerDef> = {
   the_family: { id: "the_family", name: "The Family", rarity: "rare", cost: 8, description: "X4 Mult if played hand contains a Four of a Kind." },
   the_order: { id: "the_order", name: "The Order", rarity: "rare", cost: 8, description: "X3 Mult if played hand contains a Straight." },
   the_tribe: { id: "the_tribe", name: "The Tribe", rarity: "rare", cost: 8, description: "X2 Mult if played hand contains a Flush." },
+  gros_michel: { id: "gros_michel", name: "Gros Michel", rarity: "common", cost: 5, description: "+15 Mult. 1 in 6 chance destroyed at end of round." },
   cavendish: { id: "cavendish", name: "Cavendish", rarity: "common", cost: 4, description: "X3 Mult." },
   blackboard: { id: "blackboard", name: "Blackboard", rarity: "uncommon", cost: 6, description: "X3 Mult if all cards held in hand are Spades or Clubs." },
   acrobat: { id: "acrobat", name: "Acrobat", rarity: "uncommon", cost: 6, description: "X3 Mult on final hand of round." },
   blueprint: { id: "blueprint", name: "Blueprint", rarity: "rare", cost: 10, description: "Copies ability of Joker to the right." },
   brainstorm: { id: "brainstorm", name: "Brainstorm", rarity: "rare", cost: 10, description: "Copies the ability of leftmost Joker." },
 };
+
+export const DECK_DEFS: Record<DeckId, DeckDef> = {
+  red: { id: "red", name: "Red Deck", description: "+1 discard every round." },
+  blue: { id: "blue", name: "Blue Deck", description: "+1 hand every round." },
+  yellow: { id: "yellow", name: "Yellow Deck", description: "Start with extra $10." },
+  green: { id: "green", name: "Green Deck", description: "No interest; +$2/hand & +$1/discard left." },
+  black: { id: "black", name: "Black Deck", description: "+1 Joker slot, -1 hand every round." },
+  abandoned: { id: "abandoned", name: "Abandoned Deck", description: "Start with no face cards (J, Q, K)." },
+  checkered: { id: "checkered", name: "Checkered Deck", description: "Start with 26 Spades and 26 Hearts." },
+};
+
+export const STAKE_DEFS: Record<StakeId, StakeDef> = {
+  white: { id: "white", name: "White Stake", description: "Base difficulty.", targetMultiplier: 1 },
+  red: { id: "red", name: "Red Stake", description: "Small Blind gives no reward money.", targetMultiplier: 1 },
+  green: { id: "green", name: "Green Stake", description: "Required score scales faster (1.35×).", targetMultiplier: 1.35 },
+  black: { id: "black", name: "Black Stake", description: "Required score scales faster (1.7×).", targetMultiplier: 1.7 },
+  blue: { id: "blue", name: "Blue Stake", description: "-1 Discard per round.", targetMultiplier: 1.7 },
+  purple: { id: "purple", name: "Purple Stake", description: "Required score scales faster (2.1×).", targetMultiplier: 2.1 },
+  orange: { id: "orange", name: "Orange Stake", description: "Rerolls start at $6.", targetMultiplier: 2.1 },
+  gold: { id: "gold", name: "Gold Stake", description: "2.6× targets and -1 hand size.", targetMultiplier: 2.6 },
+};
+
+export function createDeckForType(deckId: DeckId = "red"): Card[] {
+  const base = createStandardDeck();
+  if (deckId === "abandoned") {
+    return base.filter((card) => card.rank < 11 || card.rank === 14);
+  }
+  if (deckId === "checkered") {
+    return base.map((card) => {
+      if (card.suit === "clubs") return { ...card, suit: "spades", id: `spades-c-${card.rank}` };
+      if (card.suit === "diamonds") return { ...card, suit: "hearts", id: `hearts-d-${card.rank}` };
+      return card;
+    });
+  }
+  return base;
+}
 
 /** Create a standard 52-card deck with deterministic card IDs. */
 export function createStandardDeck(): Card[] {

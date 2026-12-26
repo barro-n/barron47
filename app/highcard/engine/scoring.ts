@@ -281,6 +281,12 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
       // Card edition
       applyEdition("card", card.id, "Card", card.edition);
 
+      // Gold Seal pays out $3 when scored (retriggers apply).
+      if (card.seal === "gold") {
+        moneyEarned += 3;
+        push("card", "money", card.id, "Gold Seal +$3", 3);
+      }
+
       // On-score Joker effects triggered by this card
       applyOnScoreJokers(card);
     }
@@ -331,11 +337,9 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
   }
 
   // 3. Evaluate Joker slots left-to-right (edition first, then main effect).
-  const allHeldDark =
-    heldCards.length > 0 &&
-    heldCards.every(
-      (c) => !isStoneCard(c) && (cardMatchesSuit(c, "spades") || cardMatchesSuit(c, "clubs")),
-    );
+  const allHeldDark = heldCards.every(
+    (c) => !isStoneCard(c) && (cardMatchesSuit(c, "spades") || cardMatchesSuit(c, "clubs")),
+  );
 
   const has = (target: "pair" | "two_pair" | "three_of_a_kind" | "straight" | "flush" | "four_of_a_kind") =>
     evaluationContains(playedCards, hand.handId, target, ctx.handOptions);
@@ -470,6 +474,10 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
           mult *= 2;
           push("joker", "x_mult", joker.instanceId, `${effName}: X2 Mult`, 2);
         }
+        break;
+      case "gros_michel":
+        mult += 15;
+        push("joker", "mult", joker.instanceId, `${effName}: +15 Mult`, 15);
         break;
       case "cavendish":
         mult *= 3;

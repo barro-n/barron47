@@ -46,8 +46,8 @@ function renderPixels(sprite) {
   return JSON.stringify(pixels);
 }
 
-test("all 41 Jokers, 12 planets, and 16 Tarots have distinct rendered sprites", () => {
-  assert.equal(jokerIds.length, 41);
+test("all 42 Jokers, 12 planets, and 16 Tarots have distinct rendered sprites", () => {
+  assert.equal(jokerIds.length, 42);
   assert.equal(handIds.length, 12);
   assert.equal(tarotIds.length, 16);
 
@@ -61,7 +61,7 @@ test("all 41 Jokers, 12 planets, and 16 Tarots have distinct rendered sprites", 
       seen.set(pixels, id);
     }
   }
-  assert.equal(seen.size, 69);
+  assert.equal(seen.size, 70);
 });
 
 test("unknown Tarot IDs produce deterministic emblems", () => {
@@ -157,20 +157,20 @@ test("recovers from corrupt, blocked, and dirty storage", () => {
 });
 
 test("computes progress from the unique cards in the catalog", () => {
-  assert.deepEqual(getCollectionProgress(emptyCollection), { discovered: 0, total: 69, pct: 0 });
+  assert.deepEqual(getCollectionProgress(emptyCollection), { discovered: 0, total: 70, pct: 0 });
   const partial = {
     ...emptyCollection,
     discoveredJokers: ["joker", "joker"],
     discoveredPlanets: ["pair"],
     discoveredTarots: ["magician", "unknown"],
   };
-  assert.deepEqual(getCollectionProgress(partial), { discovered: 3, total: 69, pct: (3 / 69) * 100 });
+  assert.deepEqual(getCollectionProgress(partial), { discovered: 3, total: 70, pct: (3 / 70) * 100 });
   assert.deepEqual(getCollectionProgress({
     ...emptyCollection,
     discoveredJokers: jokerIds,
     discoveredPlanets: handIds,
     discoveredTarots: tarotIds,
-  }), { discovered: 69, total: 69, pct: 100 });
+  }), { discovered: 70, total: 70, pct: 100 });
 });
 
 test("awards milestones at their thresholds and keeps earned achievements", () => {

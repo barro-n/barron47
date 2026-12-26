@@ -240,6 +240,16 @@ export function HighcardCard({
     .filter(Boolean)
     .join(" ");
 
+  const modParts = [
+    card.enhancement !== "none" ? `${card.enhancement} enhancement` : null,
+    card.edition !== "base" ? `${card.edition} edition` : null,
+    card.seal !== "none" ? `${card.seal} seal` : null,
+    card.debuffed ? "debuffed" : null,
+  ].filter(Boolean);
+  const titleText = `${isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`}${
+    modParts.length > 0 ? ` — ${modParts.join(", ")}` : ""
+  }`;
+
   return (
     <button
       type="button"
@@ -248,6 +258,7 @@ export function HighcardCard({
       draggable={draggable}
       aria-pressed={selected}
       aria-label={isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`}
+      title={titleText}
       onClick={onClick}
       onDragStart={onDragStart}
       onDragOver={onDragOver}

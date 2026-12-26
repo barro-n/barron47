@@ -1,3 +1,20 @@
+export type DeckId = "red" | "blue" | "yellow" | "green" | "black" | "abandoned" | "checkered";
+
+export type DeckDef = {
+  id: DeckId;
+  name: string;
+  description: string;
+};
+
+export type StakeId = "white" | "red" | "green" | "black" | "blue" | "purple" | "orange" | "gold";
+
+export type StakeDef = {
+  id: StakeId;
+  name: string;
+  description: string;
+  targetMultiplier: number;
+};
+
 export type Suit = "spades" | "hearts" | "clubs" | "diamonds";
 
 /** 2..10 = pip cards, 11 = J, 12 = Q, 13 = K, 14 = A */
@@ -107,6 +124,7 @@ export type JokerId =
   | "the_family"
   | "the_order"
   | "the_tribe"
+  | "gros_michel"
   | "cavendish"
   | "blackboard"
   | "acrobat"
@@ -204,5 +222,6 @@ export type ScoringResult = {
   total: number;
   moneyEarned: number;
   shatteredCardIds: string[];
+  notAllowed?: boolean;
   steps: ScoreStep[];
 };

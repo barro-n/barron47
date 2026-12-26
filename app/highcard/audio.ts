@@ -79,6 +79,42 @@ function playTone(
   osc.stop(now + duration + 0.025);
 }
 
+let lastHoverAt = 0;
+
+function playNoise(
+  duration: number,
+  cutoff = 1800,
+  gainPeak = 0.04,
+  filterType: BiquadFilterType = "bandpass",
+) {
+  if (sfxVolume <= 0.001) return;
+  const ctx = getCtx();
+  if (!ctx) return;
+  const sampleCount = Math.max(1, Math.floor(ctx.sampleRate * duration));
+  const buffer = ctx.createBuffer(1, sampleCount, ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  for (let i = 0; i < sampleCount; i++) {
+    data[i] = Math.random() * 2 - 1;
+  }
+  const now = ctx.currentTime;
+  const source = ctx.createBufferSource();
+  source.buffer = buffer;
+  const filter = ctx.createBiquadFilter();
+  filter.type = filterType;
+  filter.frequency.setValueAtTime(cutoff, now);
+  filter.Q.value = 1.1;
+  const gain = ctx.createGain();
+  const peak = Math.max(0.0002, gainPeak * sfxVolume);
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(peak, now + Math.min(0.012, duration * 0.2));
+  gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+  source.connect(filter);
+  filter.connect(gain);
+  gain.connect(ctx.destination);
+  source.start(now);
+  source.stop(now + duration + 0.02);
+}
+
 // Late-night casino lounge progression (Dm9 -> G13 -> Cmaj9 -> A7alt)
 const LOUNGE_CHORDS: readonly number[][] = [
   [146.83, 220.0, 261.63, 329.63, 440.0],
@@ -159,14 +195,14 @@ function playMusicBar() {
 
 export const highcardAudio = {
   setSfxVolume(vol: number) {
+    if (!Number.isFinite(vol)) return;
     sfxVolume = Math.max(0, Math.min(1, vol));
   },
   setMusicVolume(vol: number) {
+    if (!Number.isFinite(vol)) return;
     musicVolume = Math.max(0, Math.min(1, vol));
     if (musicVolume <= 0.001) {
       this.stopMusic();
-    } else if (musicTimer === null && typeof window !== "undefined") {
-      this.startMusic();
     }
   },
   setMusicIntensity(boss: boolean) {
@@ -236,5 +272,56 @@ export const highcardAudio = {
   },
   error() {
     playTone(165, 0.12, "sawtooth", 0.05, 110);
+  },
+  hover() {
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (now - lastHoverAt < 65) return;
+    lastHoverAt = now;
+    playTone(620, 0.028, "sine", 0.022, 740);
+  },
+  uiClick() {
+    playTone(510, 0.035, "triangle", 0.032, 430);
+  },
+  sort() {
+    playNoise(0.08, 2100, 0.035);
+    [0, 35, 70].forEach((delay, i) => {
+      setTimeout(() => playTone(360 + i * 75, 0.04, "triangle", 0.03), delay);
+    });
+  },
+  reorder() {
+    playNoise(0.05, 1400, 0.028);
+    playTone(280, 0.045, "triangle", 0.035, 360);
+  },
+  buy() {
+    playTone(880, 0.06, "triangle", 0.055);
+    setTimeout(() => playTone(1318.5, 0.14, "sine", 0.065), 55);
+  },
+  sell() {
+    playTone(659.25, 0.07, "triangle", 0.05);
+    setTimeout(() => playTone(523.25, 0.09, "triangle", 0.045), 60);
+  },
+  reroll() {
+    playNoise(0.11, 2400, 0.04);
+    setTimeout(() => playNoise(0.09, 1700, 0.035), 75);
+  },
+  packTear() {
+    playNoise(0.16, 2800, 0.055, "highpass");
+    setTimeout(() => playTone(587.33, 0.12, "triangle", 0.055, 880), 95);
+    setTimeout(() => playTone(880, 0.18, "sine", 0.05, 1174.66), 150);
+  },
+  tarot() {
+    [329.63, 440, 554.37, 659.25].forEach((freq, i) => {
+      setTimeout(() => playTone(freq, 0.18, "sine", 0.042, freq * 1.03), i * 50);
+    });
+  },
+  planet() {
+    [392, 493.88, 587.33, 783.99, 987.77].forEach((freq, i) => {
+      setTimeout(() => playTone(freq, 0.16, "triangle", 0.045, freq * 1.02), i * 48);
+    });
+  },
+  voucher() {
+    [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+      setTimeout(() => playTone(freq, 0.2, "triangle", 0.06), i * 65);
+    });
   },
 };
