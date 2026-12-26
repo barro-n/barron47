@@ -304,7 +304,7 @@
   gap: 8px;
   min-height: 92px;
   align-items: stretch;
-  overflow-x: auto;
+  overflow: visible;
   padding-bottom: 4px;
 }
 
@@ -1888,6 +1888,7 @@
 
   .hc-joker > .hc-joker-desc,
   .hc-consumable > .hc-joker-desc {
+    display: none;
     position: absolute;
     left: 50%;
     top: calc(100% + 6px);
@@ -1903,18 +1904,21 @@
     text-align: center;
     box-shadow: 0 10px 24px rgba(0, 0, 0, 0.55);
     pointer-events: none;
-    opacity: 0;
-    visibility: hidden;
     z-index: 60;
-    transition: opacity 0.12s ease;
+  }
+
+  .hc-joker:hover,
+  .hc-joker:focus-within,
+  .hc-consumable:hover,
+  .hc-consumable:focus-within {
+    z-index: 40;
   }
 
   .hc-joker:hover > .hc-joker-desc,
   .hc-joker:focus-within > .hc-joker-desc,
   .hc-consumable:hover > .hc-joker-desc,
   .hc-consumable:focus-within > .hc-joker-desc {
-    opacity: 1;
-    visibility: visible;
+    display: block;
   }
 }
 
