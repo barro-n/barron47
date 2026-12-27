@@ -196,7 +196,7 @@ export async function loadAssaultWithBmw(
     const bmwSize = new THREE.Vector3();
     bmwRawBox.getSize(bmwSize);
     const maxHoriz = Math.max(bmwSize.x, bmwSize.z, 0.01);
-    const bmwScale = 4.9 / maxHoriz;
+    const bmwScale = 3.85 / maxHoriz; // Balanced proportions against cs_assault streets & doorways
     bmw.scale.setScalar(bmwScale);
     bmw.updateMatrixWorld(true);
 
@@ -369,11 +369,15 @@ export async function loadAssaultWithBmw(
       }
       if (!corrected) break;
     }
-    const pad = padded + 0.5;
-    if (pos.x < worldBox.min.x + pad) pos.x = worldBox.min.x + pad;
-    if (pos.x > worldBox.max.x - pad) pos.x = worldBox.max.x - pad;
-    if (pos.z < worldBox.min.z + pad) pos.z = worldBox.min.z + pad;
-    if (pos.z > worldBox.max.z - pad) pos.z = worldBox.max.z - pad;
+    // Clamp strictly to playable fenced-in cs_assault streets & warehouse (blocks walking into skybox void!)
+    const minPlayX = -32;
+    const maxPlayX = 28;
+    const minPlayZ = -26;
+    const maxPlayZ = 30;
+    if (pos.x < minPlayX) pos.x = minPlayX;
+    if (pos.x > maxPlayX) pos.x = maxPlayX;
+    if (pos.z < minPlayZ) pos.z = minPlayZ;
+    if (pos.z > maxPlayZ) pos.z = maxPlayZ;
   };
 
   const sweepHorizontal = (

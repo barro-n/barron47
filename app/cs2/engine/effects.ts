@@ -307,14 +307,14 @@ export class EffectsPool {
       Math.random() * Math.PI,
       Math.random() * Math.PI,
     );
-    const s = 0.78 + Math.random() * 0.45;
+    const s = 0.28 + Math.random() * 0.18;
     this.muzzleGroup.scale.setScalar(s);
     this.muzzleGroup.visible = true;
-    this.muzzleMat.opacity = 0.95;
+    this.muzzleMat.opacity = 0.88;
 
     this.muzzleLight.position.copy(pos).addScaledVector(dir, 0.2);
-    this.muzzleLight.intensity = 6.5;
-    this.muzzleTimer = 0.045;
+    this.muzzleLight.intensity = 4.5;
+    this.muzzleTimer = 0.038;
   }
 
   public spawnTracer(

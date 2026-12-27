@@ -651,7 +651,8 @@ export class Dust2DmEngine {
     if (!tpl || bot.glbWrapper) return;
 
     const cloned = SkeletonUtils.clone(tpl.scene);
-    const scale = BOT_HEIGHT / tpl.height;
+    // Natural street scale relative to cs_assault doorways, curbs, and hydrants
+    const scale = (BOT_HEIGHT * 0.78) / tpl.height;
     cloned.scale.setScalar(scale);
     cloned.position.set(0, -tpl.minY * scale, 0);
 
@@ -1905,10 +1906,10 @@ export class Dust2DmEngine {
 
       // Hit flash visual feedback
       if (bot.hitFlash > 0.02) {
-        this.tmpFlashColor.setHex(0xff4a3a).lerp(this.tmpWhite, bot.hitFlash * 0.45);
+        this.tmpFlashColor.setHex(0xd94828).lerp(this.tmpWhite, bot.hitFlash * 0.15);
         for (const m of bot.clonedMats) {
           m.emissive.copy(this.tmpFlashColor);
-          m.emissiveIntensity = bot.hitFlash * 1.25;
+          m.emissiveIntensity = bot.hitFlash * 0.28;
         }
         bot.lastFlashOn = true;
       } else if (bot.lastFlashOn) {
