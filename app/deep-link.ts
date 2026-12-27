@@ -9,7 +9,6 @@ export type DeepLinkAppId =
   | "typesite"
   | "canvas"
   | "barrongpt"
-  | "cs2"
   | "dust2dm";
 
 export type DeepLinkState = {
@@ -41,9 +40,10 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   draw: "canvas",
   barrongpt: "barrongpt",
   bgpt: "barrongpt",
-  cs2: "cs2",
-  constantstrike: "cs2",
-  dust2: "cs2",
+  cs2: "dust2dm",
+  constantstrike: "dust2dm",
+  constantstrike2: "dust2dm",
+  dust2: "dust2dm",
   dust2dm: "dust2dm",
   dm: "dust2dm",
   deathmatch: "dust2dm",

@@ -9,11 +9,6 @@ import {
   loadHighcardLeaderboard,
   submitHighcardScore,
 } from "../app/lib/highcard-leaderboard";
-import {
-  attachCs2LeaderboardProfiles,
-  loadCs2Leaderboard,
-  submitCs2Score,
-} from "../app/lib/cs2-leaderboard";
 import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
 import {
   evaluateGuess,
@@ -898,64 +893,6 @@ export function handleLocalContentRequest(
     }
   }
 
-  // 5b-cs2-lb. Constant-Strike 2 public leaderboard
-  if (url.pathname === "/api/cs2/leaderboard") {
-    if (req.method === "GET") {
-      sendJson(
-        res,
-        200,
-        { entries: attachCs2LeaderboardProfiles(loadCs2Leaderboard()) },
-        { "Cache-Control": "no-store" },
-      );
-      return;
-    }
-    if (req.method === "POST") {
-      if (!isSameOriginRequest(reqHeaders)) {
-        req.resume();
-        sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
-        return;
-      }
-      const sessionRes = getAuthSession(reqHeaders);
-      const userObj =
-        sessionRes.status === 200 && sessionRes.body.authenticated
-          ? (sessionRes.body.user as { id?: string; username?: string; isPreview?: boolean } | undefined)
-          : undefined;
-      if (!userObj?.id || !userObj.username) {
-        req.resume();
-        sendJson(res, 401, { error: "Sign in to save your score to the leaderboard." });
-        return;
-      }
-      if (userObj.isPreview) {
-        req.resume();
-        sendJson(res, 200, {
-          ok: true,
-          preview: true,
-          entries: attachCs2LeaderboardProfiles(loadCs2Leaderboard()),
-        });
-        return;
-      }
-      void readRequestBody(req, 16 * 1024)
-        .then((buf) => {
-          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
-          const result = submitCs2Score({
-            userId: userObj.id!,
-            username: userObj.username!,
-            wave: body.wave,
-            kills: body.kills,
-            headshots: body.headshots,
-            score: body.score,
-            survivalSec: body.survivalSec,
-          });
-          if (!result.ok) {
-            sendJson(res, result.status, { error: result.error });
-            return;
-          }
-          sendJson(res, 200, result, { "Cache-Control": "no-store" });
-        })
-        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
-      return;
-    }
-  }
   if (url.pathname === "/api/highcard/progress") {
     const sessionRes = getAuthSession(reqHeaders);
     const userObj =

@@ -282,61 +282,12 @@ export async function loadAssaultWithBmw(
   const centerVec = new THREE.Vector3();
   worldBox.getCenter(centerVec);
 
-  const hasHeadroom = (x: number, groundY: number, z: number): boolean => {
-    rayOrigin.set(x, groundY + 0.5, z);
-    raycaster.set(rayOrigin, upDir);
-    raycaster.near = 0.05;
-    raycaster.far = 2.0;
-    hitBuf.length = 0;
-    return raycaster.intersectObjects(meshes, false, hitBuf).length === 0;
-  };
-
-  const isSpawnClear = (x: number, gy: number, z: number, minWallDist = 1.5): boolean => {
-    if (!hasHeadroom(x, gy, z)) return false;
-    rayOrigin.set(x, gy + 1.05, z);
-    // Fast 4 cardinal direction probes (prevents main-thread stall on large maps!)
-    for (let i = 0; i < 4; i++) {
-      const [dx, dz] = RADIAL_DIRS[i * 3];
-      rayDir.set(dx, 0, dz);
-      raycaster.set(rayOrigin, rayDir);
-      raycaster.near = 0.05;
-      raycaster.far = minWallDist;
-      hitBuf.length = 0;
-      if (raycaster.intersectObjects(meshes, false, hitBuf).length > 0) return false;
-    }
-    return true;
-  };
-
-  report(95, "Verifying open-street spawn anchors…");
-  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const verifiedSpawnPoints: Vec3[] = [];
-  for (let idx = 0; idx < SEED_PLAZAS.length; idx++) {
-    const [sx, sy, sz] = SEED_PLAZAS[idx];
-    // Skip right inside parked BMW M3 footprint
-    if (Math.hypot(sx - carCenterX, sz - carCenterZ) < 3.4) continue;
-    rayOrigin.set(sx, sy + 2.0, sz);
-    raycaster.set(rayOrigin, downDir);
-    raycaster.near = 0.05;
-    raycaster.far = 7.5;
-    hitBuf.length = 0;
-    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
-    if (hits.length === 0) continue;
-    const h = hits[0];
-    if (h.face) {
-      normalMat.getNormalMatrix(h.object.matrixWorld);
-      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
-      if (Math.abs(hitNormal.y) < 0.85) continue;
-    }
-    const gy = h.point.y;
-    if (gy < -1.0 || gy > 6.5) continue;
-    if (isSpawnClear(sx, gy, sz, 1.4)) {
-      verifiedSpawnPoints.push({ x: sx, y: gy + 0.06, z: sz });
-    }
-    if (idx % 5 === 4) {
-      report(95 + Math.round((idx / SEED_PLAZAS.length) * 4), "Verifying open-street spawn anchors…");
-      await new Promise<void>((resolve) => setTimeout(resolve, 0));
-    }
+  for (const [sx, sy, sz] of SEED_PLAZAS) {
+    if (Math.hypot(sx - carCenterX, sz - carCenterZ) < 3.5) continue;
+    verifiedSpawnPoints.push({ x: sx, y: sy + 0.08, z: sz });
   }
+  report(100, "Ready to deploy.");
 
   const getGroundHeightAt = (
     x: number,
