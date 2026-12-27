@@ -23,6 +23,7 @@ import { WEAPONS, createOwnedWeapon } from "@/app/cs2/engine/weapons";
 import {
   DM_WEAPON_ORDER,
   type DmBotModelKind,
+  type DmDifficulty,
   type DmHudSnapshot,
   type DmKillFeedEntry,
   type DmPhase,
@@ -41,6 +42,10 @@ const JUMP_BUFFER_TIME = 0.12;
 const BASE_FOV = 74;
 const MAX_KILL_FEED = 6;
 const KILL_FEED_TTL = 6.5;
+const STREAK_BANNER_TTL = 2.2;
+const STREAK_BANNERS = ["DOUBLE KILL", "TRIPLE KILL", "MEGA KILL", "GODLIKE"];
+const KILL_HEAL = 25;
+const SPAWN_MIN_DISTANCE = 10;
 const BOT_HEIGHT = 1.78;
 const BOT_RADIUS = 0.42;
 const BOT_HEAD_Y = 1.56;
@@ -49,6 +54,13 @@ const BOT_EYE_Y = 1.52;
 const BOT_DETECT_RANGE = 38;
 const BOT_MOVE_SPEED = 4.65;
 const BOT_STRAFE_SPEED = 3.2;
+const BOT_FIRE_ALIGNMENT = THREE.MathUtils.degToRad(8);
+const BOT_DIFFICULTY = {
+  easy: { reactionScale: 1.45, spreadScale: 1.35, cooldownScale: 1.25, fov: 130 },
+  normal: { reactionScale: 1, spreadScale: 1, cooldownScale: 1, fov: 160 },
+  hard: { reactionScale: 0.76, spreadScale: 0.78, cooldownScale: 0.87, fov: 190 },
+  pro: { reactionScale: 0.55, spreadScale: 0.58, cooldownScale: 0.75, fov: 220 },
+};
 
 interface BotProfile {
   id: string;
@@ -217,6 +229,11 @@ export class Dust2DmEngine {
   private playerKills = 0;
   private playerDeaths = 0;
   private playerHeadshots = 0;
+  private streak = 0;
+  private streakBannerTimer = 0;
+  private readonly damageByBot = new Map<string, { damage: number; hits: number }>();
+  private lastKillerDamageDealt = 0;
+  private lastKillerHits = 0;
   private respawnTimer = 0;
   private killedBy: string | null = null;
   private damageFlash = 0;
@@ -243,6 +260,7 @@ export class Dust2DmEngine {
   private sensitivity = 0.0022;
   private sfxVolume = 0.85;
   private muted = false;
+  private difficulty: DmDifficulty = "normal";
 
   // Kill feed
   private killFeed: DmKillFeedEntry[] = [];
@@ -273,7 +291,6 @@ export class Dust2DmEngine {
   private readonly tmpFlashColor = new THREE.Color(0xff4a3a);
   private readonly tmpWhite = new THREE.Color(0xffffff);
   private readonly tmpBlack = new THREE.Color(0x000000);
-  private botNoiseBuffer: AudioBuffer | null = null;
 
   constructor(container: HTMLElement, onHudUpdate: (snapshot: DmHudSnapshot) => void) {
     this.container = container;
@@ -374,7 +391,7 @@ export class Dust2DmEngine {
     if (this.disposed) return;
     if (this.phase !== "paused") return;
     this.audio.unlock();
-    this.phase = "playing";
+    this.phase = this.respawnTimer > 0 ? "respawning" : "playing";
     this.weaponMenuOpen = false;
     this.requestPointerLock();
     this.emitHud();
@@ -476,6 +493,11 @@ export class Dust2DmEngine {
     this.emitHud();
   }
 
+  setDifficulty(d: DmDifficulty): void {
+    this.difficulty = d;
+    this.emitHud();
+  }
+
   setVisible(visible: boolean): void {
     this.visible = visible;
     if (!visible) {
@@ -537,10 +559,12 @@ export class Dust2DmEngine {
       const start = world.findPlayerStart();
       this.playerPos = { x: start.x, y: start.y, z: start.z };
       this.playerVel = { x: 0, y: 0, z: 0 };
+      const occupied = this.hp > 0 ? [this.playerPos] : [];
       for (const bot of this.bots) {
         if (bot.alive) {
-          const sp = this.pickSpawnPoint(this.playerPos, 10, 44);
+          const sp = this.pickRespawnPoint(occupied);
           bot.pos = { x: sp.x, y: sp.y, z: sp.z };
+          occupied.push(bot.pos);
           bot.root.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
           bot.waypoint = null;
         }
@@ -828,7 +852,8 @@ export class Dust2DmEngine {
       this.playerHeadshots = 0;
     }
     this.resetInventory();
-    this.respawnPlayer();
+    for (const bot of this.bots) bot.alive = false;
+    this.respawnPlayer(false);
 
     for (const bot of this.bots) {
       if (resetScores) {
@@ -840,10 +865,8 @@ export class Dust2DmEngine {
     }
   }
 
-  private respawnPlayer(): void {
-    const sp = this.glbWorld
-      ? this.glbWorld.findSafeSpawnPoint(0, 0, 4, 34) ?? this.glbWorld.findPlayerStart()
-      : this.pickProceduralSpawn(null, 0, 26);
+  private respawnPlayer(playSound = true): void {
+    const sp = this.pickRespawnPoint(this.bots.filter((bot) => bot.alive).map((bot) => bot.pos));
     this.playerPos = { x: sp.x, y: sp.y, z: sp.z };
     this.playerVel = { x: 0, y: 0, z: 0 };
     this.playerYaw = Math.random() * Math.PI * 2;
@@ -855,6 +878,11 @@ export class Dust2DmEngine {
     this.armor = this.maxArmor;
     this.stamina = 1;
     this.killedBy = null;
+    this.streak = 0;
+    this.streakBannerTimer = 0;
+    this.damageByBot.clear();
+    this.lastKillerDamageDealt = 0;
+    this.lastKillerHits = 0;
     this.respawnTimer = 0;
     this.reloading = false;
     this.reloadTimer = 0;
@@ -866,10 +894,13 @@ export class Dust2DmEngine {
       owned.mag = def.magSize;
       owned.reserve = def.reserveMax;
     }
+    if (playSound) this.audio.playRespawn();
   }
 
   private respawnBot(bot: BotEntity): void {
-    const sp = this.pickSpawnPoint(this.playerPos, 10, 42);
+    const occupied = this.bots.filter((other) => other !== bot && other.alive).map((other) => other.pos);
+    if (this.hp > 0) occupied.push(this.playerPos);
+    const sp = this.pickRespawnPoint(occupied);
     bot.alive = true;
     bot.hp = bot.maxHp;
     bot.pos = { x: sp.x, y: sp.y, z: sp.z };
@@ -878,6 +909,7 @@ export class Dust2DmEngine {
     bot.targetYaw = bot.yaw;
     bot.respawnTimer = 0;
     bot.targetId = null;
+    bot.losTimer = Math.random() * 0.18;
     bot.waypoint = null;
     bot.waypointTimer = 0;
     bot.reactionTimer = 0.28 + Math.random() * 0.16;
@@ -911,6 +943,38 @@ export class Dust2DmEngine {
       }
       bot.lastFlashOn = false;
     }
+  }
+
+  private pickRespawnPoint(occupied: readonly Vec3[]): Vec3 {
+    const nodes = DUST2_MAP.navNodes;
+    const world = this.glbWorld;
+    const attempts = world ? 17 : nodes.length;
+    const startIndex = Math.floor(Math.random() * nodes.length);
+    let best: Vec3 | null = null;
+    let bestDistance = -1;
+
+    for (let i = 0; i < attempts; i++) {
+      let candidate: Vec3 | null;
+      if (world) {
+        candidate = i === attempts - 1 ? world.findPlayerStart() : world.findSafeSpawnPoint(0, 0, 0, 44);
+      } else {
+        const { pos } = nodes[(startIndex + i) % nodes.length];
+        candidate = { x: pos.x, y: pos.y + 0.05, z: pos.z };
+      }
+      if (!candidate) continue;
+
+      let nearest = Infinity;
+      for (const pos of occupied) {
+        nearest = Math.min(nearest, Math.hypot(candidate.x - pos.x, candidate.z - pos.z));
+      }
+      if (nearest >= SPAWN_MIN_DISTANCE) return candidate;
+      if (nearest > bestDistance) {
+        best = candidate;
+        bestDistance = nearest;
+      }
+    }
+
+    return best ?? DUST2_MAP.playerSpawn;
   }
 
   private pickSpawnPoint(avoidPos: Vec3 | null, minDist: number, maxDist: number): Vec3 {
@@ -1050,6 +1114,7 @@ export class Dust2DmEngine {
   };
 
   private stepSimulation(dt: number): void {
+    if (this.phase !== "playing" && this.phase !== "respawning") return;
     // Match timer
     this.matchTimeRemaining = Math.max(0, this.matchTimeRemaining - dt);
     if (this.matchTimeRemaining <= 0) {
@@ -1060,6 +1125,7 @@ export class Dust2DmEngine {
     // Transient feedback decay
     this.hitMarker = Math.max(0, this.hitMarker - dt * 4.5);
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
+    this.streakBannerTimer = Math.max(0, this.streakBannerTimer - dt);
     this.recoilPitch = Math.max(0, this.recoilPitch - dt * 0.16);
     this.recoilYaw *= Math.max(0, 1 - dt * 10);
     this.dynamicSpread = Math.max(0, this.dynamicSpread - dt * 0.085);
@@ -1275,15 +1341,17 @@ export class Dust2DmEngine {
     this.viewModels.triggerFire();
     this.audio.playShot(def.id, 0);
 
-    const originVec = this.tmpVecA.set(
-      this.playerPos.x,
-      this.playerPos.y + this.eyeHeightCurrent,
-      this.playerPos.z,
-    );
+    const origin: Vec3 = {
+      x: this.playerPos.x,
+      y: this.playerPos.y + this.eyeHeightCurrent,
+      z: this.playerPos.z,
+    };
     const muzzleVec = this.viewModels.getMuzzleWorldPos(this.tmpVecB);
-    this.camera.getWorldDirection(this.tmpVecC).normalize();
-    this.tmpRight.set(1, 0, 0).applyQuaternion(this.camera.quaternion);
-    this.tmpUp.set(0, 1, 0).applyQuaternion(this.camera.quaternion);
+    this.setPlayerAimRotation(this.tmpEuler);
+    const aim = this.tmpQuat.setFromEuler(this.tmpEuler);
+    this.tmpVecC.set(0, 0, -1).applyQuaternion(aim);
+    this.tmpRight.set(1, 0, 0).applyQuaternion(aim);
+    this.tmpUp.set(0, 1, 0).applyQuaternion(aim);
 
     if (!def.isMelee) {
       this.effects.spawnMuzzleFlash(muzzleVec, this.tmpVecC);
@@ -1301,8 +1369,6 @@ export class Dust2DmEngine {
 
     let anyHit = false;
     let anyHeadshot = false;
-    const origin: Vec3 = { x: originVec.x, y: originVec.y, z: originVec.z };
-
     for (let p = 0; p < def.pellets; p++) {
       const rx = (Math.random() - 0.5) * 2 * baseSpread;
       const ry = (Math.random() - 0.5) * 2 * baseSpread;
@@ -1366,9 +1432,10 @@ export class Dust2DmEngine {
         }
         this.effects.spawnImpact(endPt, norm, false, false);
       } else if (!def.isMelee) {
-        const endPt = this.tmpVecD.copy(originVec).addScaledVector(dirVec, Math.min(70, def.range));
+        const endPt = this.tmpVecA.set(origin.x, origin.y, origin.z).addScaledVector(dirVec, maxHitDist);
         this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, 0.018);
       }
+      if (this.phase !== "playing") break;
     }
 
     if (anyHit) {
@@ -1399,6 +1466,13 @@ export class Dust2DmEngine {
     headshot: boolean,
   ): void {
     if (!bot.alive) return;
+    const killerIsPlayer = attackerId === "player";
+    if (killerIsPlayer) {
+      const stats = this.damageByBot.get(bot.id) ?? { damage: 0, hits: 0 };
+      stats.damage += Math.min(dmg, bot.hp);
+      stats.hits++;
+      this.damageByBot.set(bot.id, stats);
+    }
     bot.hp -= dmg;
     bot.hitFlash = 1.0;
 
@@ -1411,19 +1485,23 @@ export class Dust2DmEngine {
       bot.muzzleFlash.visible = false;
       bot.muzzleMat.opacity = 0;
 
-      const killerIsPlayer = attackerId === "player";
       if (killerIsPlayer) {
         this.playerKills++;
+        this.streak++;
+        if (this.streak >= 2) {
+          this.streakBannerTimer = STREAK_BANNER_TTL;
+          this.audio.playKillStreak(this.streak);
+        }
         if (headshot) this.playerHeadshots++;
         // Classic CS:GO DM regen on kill
-        this.hp = Math.min(this.maxHp, this.hp + 25);
+        this.hp = Math.min(this.maxHp, this.hp + KILL_HEAL);
         this.armor = Math.min(this.maxArmor, this.armor + 15);
       } else {
         const killerBot = this.botById.get(attackerId);
         if (killerBot) {
           killerBot.kills++;
           if (headshot) killerBot.headshots++;
-          killerBot.hp = Math.min(killerBot.maxHp, killerBot.hp + 15);
+          killerBot.hp = Math.min(killerBot.maxHp, killerBot.hp + KILL_HEAL);
         }
       }
 
@@ -1456,13 +1534,18 @@ export class Dust2DmEngine {
     const worldAngle = Math.atan2(dx, -dz);
     this.damageDirAngle = normalizeAngle(worldAngle + this.playerYaw);
 
-    this.audio.playPlayerHurt();
-
     if (this.hp <= 0) {
+      this.audio.playPlayerDeath();
       this.playerDeaths++;
       attacker.kills++;
+      attacker.hp = Math.min(attacker.maxHp, attacker.hp + KILL_HEAL);
       if (headshot) attacker.headshots++;
       this.killedBy = attacker.name;
+      const stats = this.damageByBot.get(attacker.id);
+      this.lastKillerDamageDealt = stats?.damage ?? 0;
+      this.lastKillerHits = stats?.hits ?? 0;
+      this.streak = 0;
+      this.streakBannerTimer = 0;
       this.respawnTimer = RESPAWN_DELAY_SEC;
       this.phase = "respawning";
       this.fireHeld = false;
@@ -1473,6 +1556,8 @@ export class Dust2DmEngine {
         this.endMatch();
       }
       this.emitHud();
+    } else {
+      this.audio.playPlayerHurt();
     }
   }
 
@@ -1517,7 +1602,9 @@ export class Dust2DmEngine {
   // ---------------------------------------------------------------------------
 
   private stepBots(dt: number): void {
+    const { cooldownScale, reactionScale } = BOT_DIFFICULTY[this.difficulty];
     for (const bot of this.bots) {
+      if (this.phase === "ended") break;
       if (bot.hitFlash > 0) {
         bot.hitFlash = Math.max(0, bot.hitFlash - dt * 6.5);
       }
@@ -1549,7 +1636,7 @@ export class Dust2DmEngine {
           bot.lastAlpha = alpha;
         }
 
-        if (bot.respawnTimer <= 0 && this.phase !== "ended") {
+        if (bot.respawnTimer <= 0) {
           this.respawnBot(bot);
         }
         continue;
@@ -1564,6 +1651,7 @@ export class Dust2DmEngine {
         if (bot.targetId && bot.targetId !== prevTarget) {
           bot.reactionTimer = 0.28 + Math.random() * 0.16;
           bot.burstRemaining = 0;
+          bot.burstPauseTimer = 0;
         }
       }
 
@@ -1605,19 +1693,23 @@ export class Dust2DmEngine {
 
         // Reaction delay + burst shooting
         if (bot.reactionTimer > 0) {
-          bot.reactionTimer -= dt;
+          bot.reactionTimer -= dt / reactionScale;
         } else {
-          bot.fireCooldown = Math.max(0, bot.fireCooldown - dt);
+          const cooldownStep = dt / cooldownScale;
+          bot.fireCooldown = Math.max(0, bot.fireCooldown - cooldownStep);
           if (bot.burstPauseTimer > 0) {
-            bot.burstPauseTimer -= dt;
-          } else if (bot.fireCooldown <= 0) {
+            bot.burstPauseTimer -= cooldownStep;
+          } else if (
+            bot.fireCooldown <= 0 &&
+            Math.abs(normalizeAngle(bot.targetYaw - bot.yaw)) <= BOT_FIRE_ALIGNMENT &&
+            this.fireBotWeapon(bot, targetInfo.pos, targetInfo.eyeY)
+          ) {
             if (bot.burstRemaining <= 0) {
               bot.burstRemaining =
                 bot.weapon === "awp" || bot.weapon === "nova" || bot.weapon === "deagle"
                   ? 1
                   : 2 + Math.floor(Math.random() * 3);
             }
-            this.fireBotWeapon(bot, targetInfo);
             bot.burstRemaining--;
             if (bot.burstRemaining <= 0) {
               bot.burstPauseTimer = 0.38 + Math.random() * 0.42;
@@ -1797,58 +1889,51 @@ export class Dust2DmEngine {
 
   private findNearestVisibleEnemy(bot: BotEntity): string | null {
     const botEye: Vec3 = { x: bot.pos.x, y: bot.pos.y + BOT_EYE_Y, z: bot.pos.z };
+    // Bot models and gun props face local +Z.
+    const forwardX = Math.sin(bot.yaw);
+    const forwardZ = Math.cos(bot.yaw);
+    const minDot = Math.cos(THREE.MathUtils.degToRad(BOT_DIFFICULTY[this.difficulty].fov * 0.5));
     let bestId: string | null = null;
     let bestDistSq = BOT_DETECT_RANGE * BOT_DETECT_RANGE;
 
-    // Check player if alive
-    if (this.phase === "playing") {
-      const dx = this.playerPos.x - bot.pos.x;
-      const dz = this.playerPos.z - bot.pos.z;
+    const consider = (id: string, pos: Vec3, eyeY: number) => {
+      const dx = pos.x - bot.pos.x;
+      const dz = pos.z - bot.pos.z;
       const dSq = dx * dx + dz * dz;
-      if (dSq < bestDistSq) {
-        const pEye: Vec3 = {
-          x: this.playerPos.x,
-          y: this.playerPos.y + this.eyeHeightCurrent - 0.12,
-          z: this.playerPos.z,
-        };
-        if (this.worldHasLos(botEye, pEye)) {
-          bestDistSq = dSq;
-          bestId = "player";
-        }
-      }
+      if (dSq >= bestDistSq || dx * forwardX + dz * forwardZ < Math.sqrt(dSq) * minDot) return;
+      if (!this.worldHasLos(botEye, { x: pos.x, y: pos.y + eyeY, z: pos.z })) return;
+      bestDistSq = dSq;
+      bestId = id;
+    };
+
+    if (this.phase === "playing") {
+      consider("player", this.playerPos, this.eyeHeightCurrent - 0.12);
     }
 
-    // Check other alive bots
     for (const other of this.bots) {
-      if (other === bot || !other.alive) continue;
-      const dx = other.pos.x - bot.pos.x;
-      const dz = other.pos.z - bot.pos.z;
-      const dSq = dx * dx + dz * dz;
-      if (dSq >= bestDistSq) continue;
-      const oEye: Vec3 = { x: other.pos.x, y: other.pos.y + BOT_EYE_Y - 0.1, z: other.pos.z };
-      if (this.worldHasLos(botEye, oEye)) {
-        bestDistSq = dSq;
-        bestId = other.id;
-      }
+      if (other !== bot && other.alive) consider(other.id, other.pos, BOT_EYE_Y - 0.1);
     }
 
     return bestId;
   }
 
-  private getTargetInfo(targetId: string): { id: string; pos: Vec3; eyeY: number; isPlayer: boolean } | null {
+  private getTargetInfo(targetId: string): { pos: Vec3; eyeY: number } | null {
     if (targetId === "player") {
       if (this.phase !== "playing") return null;
-      return { id: "player", pos: this.playerPos, eyeY: this.eyeHeightCurrent - 0.28, isPlayer: true };
+      return { pos: this.playerPos, eyeY: this.eyeHeightCurrent - 0.28 };
     }
     const other = this.botById.get(targetId);
     if (!other || !other.alive) return null;
-    return { id: other.id, pos: other.pos, eyeY: 1.25, isPlayer: false };
+    return { pos: other.pos, eyeY: 1.25 };
   }
 
-  private fireBotWeapon(
-    bot: BotEntity,
-    target: { id: string; pos: Vec3; eyeY: number; isPlayer: boolean },
-  ): void {
+  private fireBotWeapon(bot: BotEntity, targetPos: Vec3, targetEyeY: number): boolean {
+    bot.root.rotation.y = bot.yaw;
+    const muzzleWorld = bot.gunMuzzle.getWorldPosition(this.tmpVecA);
+    const origin: Vec3 = { x: muzzleWorld.x, y: muzzleWorld.y, z: muzzleWorld.z };
+    const aimPoint: Vec3 = { x: targetPos.x, y: targetPos.y + targetEyeY, z: targetPos.z };
+    if (!this.worldHasLos(origin, aimPoint)) return false;
+
     const def = WEAPONS[bot.weapon];
     const baseCd = 60 / Math.max(45, def.fireRateRpm);
     bot.fireCooldown = baseCd * (1.28 + Math.random() * 0.45);
@@ -1859,28 +1944,26 @@ export class Dust2DmEngine {
     bot.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
     bot.muzzleMat.opacity = 0.95;
 
-    bot.root.updateMatrixWorld(true);
-    const muzzleWorld = bot.gunMuzzle.getWorldPosition(this.tmpVecA);
-
     const distToPlayer = Math.hypot(
-      bot.pos.x - this.playerPos.x,
-      bot.pos.z - this.playerPos.z,
+      muzzleWorld.x - this.playerPos.x,
+      muzzleWorld.y - this.playerPos.y - this.eyeHeightCurrent,
+      muzzleWorld.z - this.playerPos.z,
     );
-    this.playBotGunshot(bot.weapon, distToPlayer);
+    this.audio.playDistanceShot(bot.weapon, distToPlayer);
 
-    const aimX = target.pos.x - muzzleWorld.x;
-    const aimY = target.pos.y + target.eyeY - muzzleWorld.y;
-    const aimZ = target.pos.z - muzzleWorld.z;
+    const aimX = aimPoint.x - origin.x;
+    const aimY = aimPoint.y - origin.y;
+    const aimZ = aimPoint.z - origin.z;
     const aimLen = Math.max(0.01, Math.hypot(aimX, aimY, aimZ));
 
     // Accuracy spread scales with distance and bot skill
-    const spread = (1 - bot.skill) * 0.095 + Math.min(0.04, aimLen * 0.0012);
+    const spread = ((1 - bot.skill) * 0.095 + Math.min(0.04, aimLen * 0.0012)) *
+      BOT_DIFFICULTY[this.difficulty].spreadScale;
     const dx = aimX / aimLen + (Math.random() - 0.5) * 2 * spread;
     const dy = aimY / aimLen + (Math.random() - 0.5) * 1.4 * spread;
     const dz = aimZ / aimLen + (Math.random() - 0.5) * 2 * spread;
     const dLen = Math.hypot(dx, dy, dz);
     const dir: Vec3 = { x: dx / dLen, y: dy / dLen, z: dz / dLen };
-    const origin: Vec3 = { x: muzzleWorld.x, y: muzzleWorld.y, z: muzzleWorld.z };
 
     const maxRange = Math.min(48, def.range);
     const wallHit = this.worldRaycast(origin, dir, maxRange);
@@ -1933,6 +2016,18 @@ export class Dust2DmEngine {
       }
     }
 
+    if (!hitPlayer && this.phase === "playing") {
+      const px = this.playerPos.x - origin.x;
+      const py = this.playerPos.y + this.eyeHeightCurrent * 0.7 - origin.y;
+      const pz = this.playerPos.z - origin.z;
+      const along = px * dir.x + py * dir.y + pz * dir.z;
+      if (along > 0) {
+        const closest = Math.min(along, hitDist);
+        const distance = Math.hypot(px - dir.x * closest, py - dir.y * closest, pz - dir.z * closest);
+        if (distance <= 5) this.audio.playBulletWhiz(distance);
+      }
+    }
+
     if (hitPlayer && hitPoint) {
       const botDmg = Math.round(
         (bot.weapon === "awp" ? 42 : bot.weapon === "nova" ? 20 : bot.weapon === "deagle" ? 24 : 13) *
@@ -1972,49 +2067,7 @@ export class Dust2DmEngine {
       );
       this.effects.spawnTracer(muzzleWorld, endPt, 0xffd27a, 0.016);
     }
-  }
-
-  private playBotGunshot(weapon: WeaponId, distance: number): void {
-    if (this.muted) return;
-    const ctx = this.audio.getContext();
-    if (!ctx || ctx.state !== "running") return;
-    const atten = clamp(1 - distance / 52, 0, 1);
-    if (atten <= 0.06) return;
-
-    if (!this.botNoiseBuffer) {
-      const len = Math.floor(ctx.sampleRate * 0.14);
-      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-      const data = buf.getChannelData(0);
-      for (let i = 0; i < len; i++) {
-        data[i] = (Math.random() * 2 - 1) * Math.exp((-i / len) * 9.5);
-      }
-      this.botNoiseBuffer = buf;
-    }
-
-    const t = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.botNoiseBuffer;
-
-    const filter = ctx.createBiquadFilter();
-    filter.type = "bandpass";
-    filter.frequency.value =
-      weapon === "awp" ? 950 : weapon === "ak47" ? 1250 : weapon === "nova" ? 820 : 1550;
-    filter.Q.value = 0.9;
-
-    const gain = ctx.createGain();
-    const vol = (weapon === "awp" ? 0.34 : weapon === "nova" ? 0.28 : 0.2) * atten * atten * this.sfxVolume;
-    gain.gain.setValueAtTime(Math.max(0.0001, vol), t);
-    gain.gain.exponentialRampToValueAtTime(0.0001, t + (weapon === "awp" ? 0.18 : 0.11));
-
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-    };
-    src.start(t);
+    return true;
   }
 
   // ---------------------------------------------------------------------------
@@ -2032,16 +2085,19 @@ export class Dust2DmEngine {
     }
   }
 
+  private setPlayerAimRotation(rotation: THREE.Euler): void {
+    const pitch = clamp(this.playerPitch + this.recoilPitch * 0.55, -1.48, 1.48);
+    const yaw = this.playerYaw + this.recoilYaw * 0.35;
+    rotation.set(pitch, yaw, 0, "YXZ");
+  }
+
   private syncCameraAndViewModel(dt: number): void {
     this.camera.position.set(
       this.playerPos.x,
       this.playerPos.y + this.eyeHeightCurrent,
       this.playerPos.z,
     );
-    const pitch = clamp(this.playerPitch + this.recoilPitch * 0.55, -1.48, 1.48);
-    const yaw = this.playerYaw + this.recoilYaw * 0.35;
-    this.camera.rotation.order = "YXZ";
-    this.camera.rotation.set(pitch, yaw, 0);
+    this.setPlayerAimRotation(this.camera.rotation);
 
     const moveSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
     const sprinting =
@@ -2101,6 +2157,7 @@ export class Dust2DmEngine {
 
   private emitHud(): void {
     const scoreboard = this.buildScoreboard();
+    const leader = scoreboard[0];
     const playerRank = Math.max(1, scoreboard.findIndex((r) => r.isPlayer) + 1);
     const owned = this.inventory.get(this.activeWeaponId);
     const def = WEAPONS[this.activeWeaponId];
@@ -2163,6 +2220,15 @@ export class Dust2DmEngine {
       botCount: this.bots.length,
       mapLoaded: this.mapLoaded,
       winnerName: this.winnerName,
+      streak: this.streak,
+      streakBanner: this.streakBannerTimer > 0
+        ? STREAK_BANNERS[Math.min(this.streak - 2, STREAK_BANNERS.length - 1)]
+        : null,
+      leaderName: leader.kills > 0 ? leader.name : null,
+      leaderKills: leader.kills,
+      lastKillerDamageDealt: this.lastKillerDamageDealt,
+      lastKillerHits: this.lastKillerHits,
+      difficulty: this.difficulty,
     });
   }
 

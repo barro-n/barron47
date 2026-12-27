@@ -41,6 +41,8 @@ export class Cs2Audio {
   private lastBomberBeepMs = 0;
   private lastChainArcMs = 0;
   private lastXpMs = 0;
+  private lastWhizMs = 0;
+  private lastDistShotMs = 0;
 
   /**
    * Create or resume the AudioContext on a user gesture.
@@ -754,6 +756,338 @@ export class Cs2Audio {
     const t = ctx.currentTime;
     this.playTone(ctx, bus, "square", t, 0.065, 2450, 2420, 0.11, 0.001);
     this.playTone(ctx, bus, "sine", t, 0.07, 1225, 1225, 0.06, 0.001);
+  }
+
+  /**
+   * Supersonic zip-crack Doppler noise sweep when an enemy bullet passes close by.
+   */
+  playBulletWhiz(distance: number): void {
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (nowMs - this.lastWhizMs < 65) return;
+
+    const atten = clamp(1 - Math.max(0, distance) / 7, 0, 1);
+    if (atten <= 0.05) return;
+
+    const r = this.ready();
+    if (!r) return;
+    this.lastWhizMs = nowMs;
+
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+    const j = randRange(0.9, 1.12);
+    const vol = atten * atten;
+
+    // Brief supersonic shock crack
+    this.playNoiseBurst(
+      ctx,
+      bus,
+      this.crackBuffer,
+      t,
+      0.036,
+      "bandpass",
+      3100 * j,
+      980,
+      1.6,
+      0.26 * vol,
+      0.08 * atten,
+    );
+    // Doppler zip sweep (high -> low bandpass noise)
+    this.playNoiseBurst(
+      ctx,
+      bus,
+      this.whiteBuffer,
+      t,
+      0.12,
+      "bandpass",
+      4400 * j,
+      640,
+      3.2,
+      0.24 * atten,
+      0.05 * atten,
+    );
+    // Subtle whistling harmonic edge
+    this.playTone(
+      ctx,
+      bus,
+      "sine",
+      t,
+      0.095,
+      2150 * j,
+      390,
+      0.055 * atten,
+      0.002,
+      0,
+    );
+  }
+
+  /**
+   * Ascending tactical harmonic sting for Deathmatch multi-kill streaks.
+   * 2 = Double, 3 = Triple, 4+ = Mega / Godlike.
+   */
+  playKillStreak(streak: number): void {
+    if (streak < 2) return;
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+
+    if (streak === 2) {
+      // Double kill: crisp ascending fifth
+      const notes = [523.25, 783.99]; // C5 -> G5
+      notes.forEach((freq, idx) => {
+        const start = t + idx * 0.068;
+        this.playTone(ctx, bus, "triangle", start, 0.28, freq, freq, 0.17, 0.004, 0.18);
+        this.playTone(ctx, bus, "sine", start, 0.34, freq * 2, freq * 2, 0.065, 0.004, 0.12);
+      });
+      this.playTone(ctx, bus, "sine", t, 0.16, 130.81, 65.41, 0.22, 0.003, 0.08);
+    } else if (streak === 3) {
+      // Triple kill: tight soaring triad
+      const notes = [587.33, 783.99, 1046.5]; // D5 -> G5 -> C6
+      notes.forEach((freq, idx) => {
+        const start = t + idx * 0.065;
+        this.playTone(ctx, bus, "triangle", start, 0.34, freq, freq, 0.18, 0.004, 0.22);
+        this.playTone(ctx, bus, "sine", start, 0.4, freq * 2, freq * 2, 0.075, 0.004, 0.16);
+      });
+      this.playTone(ctx, bus, "sine", t, 0.22, 146.83, 73.42, 0.26, 0.003, 0.12);
+    } else {
+      // 4+ Mega / Godlike: punchy escalating fanfare with subtle pitch lift per extra kill
+      const lift = Math.min(4, streak - 4);
+      const semis = Math.pow(2, lift / 12);
+      const notes = [659.25, 880, 1174.66, 1567.98]; // E5 -> A5 -> D6 -> G6
+      notes.forEach((freq, idx) => {
+        const start = t + idx * 0.062;
+        const f = freq * semis;
+        this.playTone(ctx, bus, "triangle", start, 0.42, f, f, 0.19, 0.004, 0.28);
+        this.playTone(ctx, bus, "sine", start, 0.48, f * 1.5, f * 1.5, 0.06, 0.005, 0.2);
+        this.playTone(ctx, bus, "sawtooth", start, 0.2, f * 0.5, f * 0.5, 0.055, 0.004, 0.14);
+      });
+      this.playTone(ctx, bus, "sine", t, 0.32, 164.81 * semis, 55, 0.34, 0.003, 0.16);
+      this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.05, "bandpass", 2800, 1200, 1.4, 0.14, 0.15);
+    }
+  }
+
+  /**
+   * Crisp low-to-high tactical radio/boot chime on Deathmatch respawn.
+   */
+  playRespawn(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+
+    // Brief radio squelch burst
+    this.playNoiseBurst(ctx, bus, this.whiteBuffer, t, 0.048, "bandpass", 2150, 1350, 2.2, 0.11, 0.05);
+    // Low-to-high confirmation chime
+    this.playTone(ctx, bus, "triangle", t + 0.015, 0.12, 440, 440, 0.15, 0.003, 0.12);
+    this.playTone(ctx, bus, "triangle", t + 0.08, 0.22, 659.25, 659.25, 0.16, 0.003, 0.16);
+    this.playTone(ctx, bus, "sine", t + 0.08, 0.24, 1318.51, 1318.51, 0.06, 0.003, 0.1);
+    // Subtle lock-in thump
+    this.playTone(ctx, bus, "sine", t, 0.075, 145, 78, 0.2, 0.002, 0);
+  }
+
+  /**
+   * Weighty muffled sub-thud + short ear-ring fade when the player is eliminated.
+   */
+  playPlayerDeath(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+
+    // Heavy muffled sub-bass impact
+    this.playTone(ctx, bus, "sine", t, 0.58, 118, 26, 0.78, 0.004, 0.2);
+    this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.5, "lowpass", 420, 95, 0.9, 0.5, 0.22);
+    this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.09, "lowpass", 760, 180, 1.0, 0.34, 0.1);
+    // Short subtle ear-ring fade
+    this.playTone(ctx, bus, "sine", t + 0.02, 0.95, 2780, 2640, 0.055, 0.07, 0);
+  }
+
+  /**
+   * Distance-attenuated & lowpass-filtered gunshot for enemy bots fighting across Dust II.
+   */
+  playDistanceShot(weaponId: WeaponId, distance: number): void {
+    const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (nowMs - this.lastDistShotMs < 38) return;
+
+    const r = this.ready();
+    if (!r) return;
+
+    const d = Math.max(0, distance);
+    if (weaponId === "knife" && d > 10) return;
+
+    const maxDist =
+      weaponId === "awp"
+        ? 135
+        : weaponId === "ak47" || weaponId === "m4a4" || weaponId === "deagle" || weaponId === "nova"
+          ? 95
+          : 65;
+
+    const norm = clamp(d / maxDist, 0, 1);
+    if (norm >= 0.98) return;
+
+    this.lastDistShotMs = nowMs;
+
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+    const j = randRange(0.92, 1.08);
+    const inv = 1 - norm;
+    const baseGain =
+      weaponId === "awp"
+        ? 0.72
+        : weaponId === "usp"
+          ? 0.26
+          : weaponId === "knife"
+            ? 0.22
+            : 0.52;
+    const atten = inv * inv * baseGain;
+    if (atten <= 0.01) return;
+
+    const cutoff = 460 + Math.pow(inv, 1.8) * 6200;
+    const slapAmount = 0.12 + norm * 0.55;
+
+    // Dedicated distance filter & gain chain, disconnected once every layer ends
+    const distFilter = ctx.createBiquadFilter();
+    distFilter.type = "lowpass";
+    distFilter.frequency.setValueAtTime(cutoff, t);
+    distFilter.Q.value = 0.7;
+
+    const distGain = ctx.createGain();
+    distGain.gain.setValueAtTime(atten, t);
+
+    distFilter.connect(distGain);
+    distGain.connect(bus);
+    const slapSend = this.connectSlapback(distGain, slapAmount);
+
+    let activeNodes = 0;
+    const releaseBus = () => {
+      activeNodes--;
+      if (activeNodes <= 0) {
+        distFilter.disconnect();
+        distGain.disconnect();
+        slapSend?.disconnect();
+      }
+    };
+
+    const spawnNoise = (
+      buffer: AudioBuffer | null,
+      offsetDelay: number,
+      dur: number,
+      fType: BiquadFilterType,
+      fStart: number,
+      fEnd: number,
+      q: number,
+      peak: number,
+    ) => {
+      if (!buffer) return;
+      activeNodes++;
+      const start = t + offsetDelay;
+      const src = ctx.createBufferSource();
+      src.buffer = buffer;
+      const offset = Math.random() * Math.max(0, buffer.duration - dur - 0.02);
+
+      const f = ctx.createBiquadFilter();
+      f.type = fType;
+      f.Q.value = q;
+      f.frequency.setValueAtTime(Math.max(40, fStart), start);
+      if (fEnd !== fStart) {
+        f.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), start + dur);
+      }
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(peak, start + Math.min(0.005, dur * 0.2));
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+      src.connect(f);
+      f.connect(g);
+      g.connect(distFilter);
+      src.onended = () => {
+        src.disconnect();
+        f.disconnect();
+        g.disconnect();
+        releaseBus();
+      };
+      src.start(start, offset, dur + 0.02);
+      src.stop(start + dur + 0.03);
+    };
+
+    const spawnTone = (
+      type: OscillatorType,
+      offsetDelay: number,
+      dur: number,
+      fStart: number,
+      fEnd: number,
+      peak: number,
+    ) => {
+      activeNodes++;
+      const start = t + offsetDelay;
+      const osc = ctx.createOscillator();
+      osc.type = type;
+      osc.frequency.setValueAtTime(Math.max(20, fStart), start);
+      if (fEnd !== fStart) {
+        osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), start + dur);
+      }
+
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, start);
+      g.gain.linearRampToValueAtTime(peak, start + 0.003);
+      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
+
+      osc.connect(g);
+      g.connect(distFilter);
+      osc.onended = () => {
+        osc.disconnect();
+        g.disconnect();
+        releaseBus();
+      };
+      osc.start(start);
+      osc.stop(start + dur + 0.02);
+    };
+
+    switch (weaponId) {
+      case "usp":
+        spawnNoise(this.whiteBuffer, 0, 0.06, "bandpass", 1800 * j, 700, 1.5, 0.28);
+        spawnTone("triangle", 0, 0.055, 210 * j, 65, 0.28);
+        break;
+      case "deagle":
+        spawnTone("sine", 0, 0.24, 170 * j, 34, 0.7);
+        spawnNoise(this.crackBuffer, 0, 0.1, "bandpass", 1700 * j, 480, 0.85, 0.68);
+        spawnNoise(this.pinkBuffer, 0, 0.36 + norm * 0.18, "lowpass", 2200, 220, 0.7, 0.5);
+        break;
+      case "p90":
+        spawnNoise(this.whiteBuffer, 0, 0.05, "bandpass", 2300 * j, 920, 1.3, 0.32);
+        spawnTone("triangle", 0, 0.05, 280 * j, 92, 0.24);
+        break;
+      case "nova":
+        spawnTone("sine", 0, 0.3, 140 * j, 28, 0.74);
+        spawnNoise(this.pinkBuffer, 0, 0.4 + norm * 0.16, "lowpass", 1800 * j, 160, 0.65, 0.66);
+        spawnNoise(this.crackBuffer, 0, 0.12, "bandpass", 1200 * j, 340, 0.7, 0.56);
+        break;
+      case "m4a4":
+        spawnTone("triangle", 0, 0.11, 205 * j, 56, 0.42);
+        spawnNoise(this.crackBuffer, 0, 0.08, "bandpass", 2050 * j, 720, 1.0, 0.54);
+        spawnNoise(this.pinkBuffer, 0, 0.18 + norm * 0.14, "lowpass", 2400, 320, 0.8, 0.36);
+        break;
+      case "ak47":
+        spawnTone("sine", 0, 0.19, 132 * j, 34, 0.54);
+        spawnNoise(this.pinkBuffer, 0, 0.24 + norm * 0.16, "bandpass", 700 * j, 200, 0.9, 0.56);
+        spawnNoise(this.crackBuffer, 0, 0.1, "bandpass", 1550 * j, 500, 0.95, 0.58);
+        break;
+      case "awp":
+        spawnTone("sine", 0, 0.54, 160 * j, 22, 0.86);
+        spawnNoise(this.crackBuffer, 0, 0.16, "highpass", 1300 * j, 380, 0.6, 0.78);
+        spawnNoise(this.pinkBuffer, 0, 0.65 + norm * 0.3, "lowpass", 2500, 140, 0.55, 0.7);
+        break;
+      case "knife":
+        spawnNoise(this.whiteBuffer, 0, 0.11, "bandpass", 3400 * j, 1000, 2.2, 0.22);
+        break;
+    }
+
+    if (activeNodes === 0) {
+      distFilter.disconnect();
+      distGain.disconnect();
+      slapSend?.disconnect();
+    }
   }
 
   dispose(): void {

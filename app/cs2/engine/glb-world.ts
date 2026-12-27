@@ -139,6 +139,7 @@ export async function loadDust2Glb(
   // Reusable scratch objects so collision/raycast stays GC-quiet
   const raycaster = new THREE.Raycaster();
   raycaster.firstHitOnly = true;
+  const hitBuf: THREE.Intersection[] = [];
   const downDir = new THREE.Vector3(0, -1, 0);
   const upDir = new THREE.Vector3(0, 1, 0);
   const rayOrigin = new THREE.Vector3();
@@ -156,9 +157,17 @@ export async function loadDust2Glb(
     raycaster.set(rayOrigin, downDir);
     raycaster.near = 0.01;
     raycaster.far = 36;
-    const hits = raycaster.intersectObjects(meshes, false);
+    hitBuf.length = 0;
+    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
     if (hits.length === 0) return null;
-    return hits[0].point.y;
+    const h = hits[0];
+    if (h.face) {
+      normalMat.getNormalMatrix(h.object.matrixWorld);
+      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+      // Reject near-vertical faces so wall edges never count as walkable floor
+      if (Math.abs(hitNormal.y) < 0.55) return null;
+    }
+    return h.point.y;
   };
 
   const raycastWorld = (origin: Vec3, dir: Vec3, maxDist: number): WorldHit | null => {
@@ -212,6 +221,7 @@ export async function loadDust2Glb(
       Math.min(height - 0.2, 1.48),
     ];
     for (let iter = 0; iter < 4; iter++) {
+      let corrected = false;
       for (let hIdx = 0; hIdx < checkHeights.length; hIdx++) {
         const cy = pos.y + checkHeights[hIdx];
         for (let i = 0; i < RADIAL_DIRS.length; i++) {
@@ -221,7 +231,8 @@ export async function loadDust2Glb(
           raycaster.set(rayOrigin, rayDir);
           raycaster.near = 0.01;
           raycaster.far = padded;
-          const hits = raycaster.intersectObjects(meshes, false);
+          hitBuf.length = 0;
+          const hits = raycaster.intersectObjects(meshes, false, hitBuf);
           if (hits.length > 0) {
             const hit = hits[0];
             let isWall = true;
@@ -249,11 +260,14 @@ export async function loadDust2Glb(
               if (push > 0) {
                 pos.x += nx * push;
                 pos.z += nz * push;
+                corrected = true;
               }
             }
           }
         }
       }
+      // Early-exit as soon as an entire pass has zero contact (huge FPS win in open lanes!)
+      if (!corrected) break;
     }
     // Keep strictly inside outer bounding box
     const pad = padded + 0.5;

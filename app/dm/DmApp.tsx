@@ -4,7 +4,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { WeaponId } from "@/app/cs2/engine/types";
 import { WEAPONS } from "@/app/cs2/engine/weapons";
 import { Dust2DmEngine } from "./engine/dm-game";
-import { DM_WEAPON_ORDER, type DmHudSnapshot, type DmScoreboardRow } from "./engine/types";
+import {
+  DM_WEAPON_ORDER,
+  type DmDifficulty,
+  type DmHudSnapshot,
+  type DmScoreboardRow,
+} from "./engine/types";
 import "./dm.css";
 
 interface DmAppProps {
@@ -12,6 +17,108 @@ interface DmAppProps {
 }
 
 const RADAR_SIZE = 148;
+
+type CrosshairColorId = "green" | "amber" | "cyan" | "white";
+
+const CROSSHAIR_COLORS: { id: CrosshairColorId; label: string; hex: string }[] = [
+  { id: "green", label: "Green", hex: "#22c55e" },
+  { id: "amber", label: "Amber", hex: "#f59e0b" },
+  { id: "cyan", label: "Cyan", hex: "#06b6d4" },
+  { id: "white", label: "White", hex: "#ffffff" },
+];
+
+const DIFFICULTY_OPTIONS: { id: DmDifficulty; label: string }[] = [
+  { id: "easy", label: "Easy" },
+  { id: "normal", label: "Normal" },
+  { id: "hard", label: "Hard" },
+  { id: "pro", label: "Pro" },
+];
+
+const STORAGE_KEYS = {
+  crosshairColor: "dm_crosshair_color",
+  sensitivity: "dm_sensitivity",
+  sfxVolume: "dm_sfx_volume",
+  difficulty: "dm_difficulty",
+} as const;
+
+function readStoredCrosshairColor(): CrosshairColorId {
+  if (typeof window === "undefined") return "green";
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.crosshairColor);
+    if (raw === "green" || raw === "amber" || raw === "cyan" || raw === "white") {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return "green";
+}
+
+function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
+  if (typeof window === "undefined") return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    const n = Number.parseFloat(raw);
+    if (Number.isFinite(n)) {
+      return Math.max(min, Math.min(max, n));
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return fallback;
+}
+
+function readStoredDifficulty(): DmDifficulty {
+  if (typeof window === "undefined") return "normal";
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEYS.difficulty);
+    if (raw === "easy" || raw === "normal" || raw === "hard" || raw === "pro") {
+      return raw;
+    }
+  } catch {
+    // Ignore storage errors
+  }
+  return "normal";
+}
+
+function writeStorage(key: string, value: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(key, value);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function CrosshairColorPicker({
+  value,
+  onChange,
+}: {
+  value: CrosshairColorId;
+  onChange: (c: CrosshairColorId) => void;
+}) {
+  return (
+    <div className="dm-setting-row">
+      <span>Crosshair</span>
+      <div className="dm-swatch-group" role="group" aria-label="Crosshair color">
+        {CROSSHAIR_COLORS.map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            className={`dm-swatch-btn ${value === opt.id ? "is-active" : ""}`.trim()}
+            onClick={() => onChange(opt.id)}
+            aria-pressed={value === opt.id}
+            title={opt.label}
+          >
+            <span className="dm-swatch-dot" style={{ backgroundColor: opt.hex }} />
+            <span>{opt.label}</span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 const INITIAL_HUD: DmHudSnapshot = {
   phase: "menu",
@@ -236,6 +343,14 @@ export function DmApp({ visible = true }: DmAppProps) {
 
   const [snapshot, setSnapshot] = useState<DmHudSnapshot>(INITIAL_HUD);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [crosshairColor, setCrosshairColor] = useState<CrosshairColorId>(readStoredCrosshairColor);
+  const [savedSensitivity, setSavedSensitivity] = useState<number>(() =>
+    readStoredNumber(STORAGE_KEYS.sensitivity, 1.0, 0.2, 2.5),
+  );
+  const [savedSfxVolume, setSavedSfxVolume] = useState<number>(() =>
+    readStoredNumber(STORAGE_KEYS.sfxVolume, 0.7, 0, 1),
+  );
+  const [difficulty, setDifficulty] = useState<DmDifficulty>(readStoredDifficulty);
 
   const phaseRef = useRef(snapshot.phase);
   useEffect(() => {
@@ -255,6 +370,11 @@ export function DmApp({ visible = true }: DmAppProps) {
       }
     });
     engineRef.current = engine;
+    engine.setSensitivity(readStoredNumber(STORAGE_KEYS.sensitivity, 1.0, 0.2, 2.5));
+    engine.setSfxVolume(readStoredNumber(STORAGE_KEYS.sfxVolume, 0.7, 0, 1));
+    (engine as { setDifficulty?: (d: DmDifficulty) => void }).setDifficulty?.(
+      readStoredDifficulty(),
+    );
     engine.setVisible(visible);
 
     return () => {
@@ -299,16 +419,36 @@ export function DmApp({ visible = true }: DmAppProps) {
     engineRef.current?.closeWeaponMenu();
   }, []);
   const handleSetMuted = useCallback((m: boolean) => engineRef.current?.setMuted(m), []);
-  const handleSetSensitivity = useCallback(
-    (v: number) => engineRef.current?.setSensitivity(v),
-    [],
-  );
-  const handleSetSfxVolume = useCallback(
-    (v: number) => engineRef.current?.setSfxVolume(v),
-    [],
-  );
+  const handleSetSensitivity = useCallback((v: number) => {
+    const clamped = Math.max(0.2, Math.min(2.5, v));
+    setSavedSensitivity(clamped);
+    writeStorage(STORAGE_KEYS.sensitivity, clamped.toFixed(2));
+    engineRef.current?.setSensitivity(clamped);
+  }, []);
+  const handleSetSfxVolume = useCallback((v: number) => {
+    const clamped = Math.max(0, Math.min(1, v));
+    setSavedSfxVolume(clamped);
+    writeStorage(STORAGE_KEYS.sfxVolume, clamped.toFixed(2));
+    engineRef.current?.setSfxVolume(clamped);
+  }, []);
+  const handleSetCrosshairColor = useCallback((c: CrosshairColorId) => {
+    setCrosshairColor(c);
+    writeStorage(STORAGE_KEYS.crosshairColor, c);
+  }, []);
+  const handleSetDifficulty = useCallback((d: DmDifficulty) => {
+    setDifficulty(d);
+    writeStorage(STORAGE_KEYS.difficulty, d);
+    (engineRef.current as { setDifficulty?: (d: DmDifficulty) => void } | null)?.setDifficulty?.(
+      d,
+    );
+  }, []);
 
   const activeWeapon = WEAPONS[snapshot.weaponId] ?? WEAPONS.m4a4;
+  const crosshairHex =
+    CROSSHAIR_COLORS.find((c) => c.id === crosshairColor)?.hex ?? "#22c55e";
+  const effectiveDifficulty = snapshot.difficulty ?? difficulty;
+  const killerDamage = snapshot.lastKillerDamageDealt ?? 0;
+  const killerHits = snapshot.lastKillerHits ?? 0;
   const hpPct = snapshot.maxHp > 0 ? Math.max(0, Math.min(100, (snapshot.hp / snapshot.maxHp) * 100)) : 0;
   const armorPct = snapshot.maxArmor > 0 ? Math.max(0, Math.min(100, (snapshot.armor / snapshot.maxArmor) * 100)) : 0;
   const stamPct = Math.max(0, Math.min(100, snapshot.stamina * 100));
@@ -372,12 +512,25 @@ export function DmApp({ visible = true }: DmAppProps) {
 
           {/* Dynamic CS Crosshair (hidden while scoped) */}
           {!snapshot.scoped && (
-            <div className="dm-crosshair">
+            <div
+              className="dm-crosshair"
+              style={{ ["--dm-xhair-color" as string]: crosshairHex }}
+            >
               <span className="dm-xhair-line dm-xhair-top" style={{ top: -(xhairGap + 8) }} />
               <span className="dm-xhair-line dm-xhair-bottom" style={{ top: xhairGap }} />
               <span className="dm-xhair-line dm-xhair-left" style={{ left: -(xhairGap + 8) }} />
               <span className="dm-xhair-line dm-xhair-right" style={{ left: xhairGap }} />
               <span className="dm-xhair-dot" />
+            </div>
+          )}
+
+          {/* Center Killstreak Banner */}
+          {snapshot.streakBanner && (
+            <div
+              key={`${snapshot.streakBanner}-${snapshot.streak ?? 0}`}
+              className="dm-streak-banner"
+            >
+              {snapshot.streakBanner}
             </div>
           )}
 
@@ -395,25 +548,33 @@ export function DmApp({ visible = true }: DmAppProps) {
           )}
 
           {/* Top Center Match Bar */}
-          <div className="dm-top-bar">
-            <div className="dm-top-cell">
-              <span className="dm-top-label">Kills</span>
-              <span className="dm-top-value is-amber">
-                {snapshot.playerKills}
-                <span className="dm-top-dim"> / {snapshot.killLimit}</span>
-              </span>
+          <div className="dm-top-stack">
+            <div className="dm-top-bar">
+              <div className="dm-top-cell">
+                <span className="dm-top-label">Kills</span>
+                <span className="dm-top-value is-amber">
+                  {snapshot.playerKills}
+                  <span className="dm-top-dim"> / {snapshot.killLimit}</span>
+                </span>
+              </div>
+              <div className="dm-top-cell is-timer">
+                <span className="dm-top-label">Time</span>
+                <span className="dm-top-value">{formatClock(snapshot.matchTimeRemaining)}</span>
+              </div>
+              <div className="dm-top-cell">
+                <span className="dm-top-label">Rank</span>
+                <span className="dm-top-value">
+                  #{snapshot.playerRank}
+                  <span className="dm-top-dim"> / {totalPlayers}</span>
+                </span>
+              </div>
             </div>
-            <div className="dm-top-cell is-timer">
-              <span className="dm-top-label">Time</span>
-              <span className="dm-top-value">{formatClock(snapshot.matchTimeRemaining)}</span>
-            </div>
-            <div className="dm-top-cell">
-              <span className="dm-top-label">Rank</span>
-              <span className="dm-top-value">
-                #{snapshot.playerRank}
-                <span className="dm-top-dim"> / {totalPlayers}</span>
-              </span>
-            </div>
+            {snapshot.leaderName && (
+              <div className="dm-leader-chip">
+                LEADER: <span className="dm-leader-name">{snapshot.leaderName}</span>
+                <span className="dm-leader-kills">({snapshot.leaderKills ?? 0})</span>
+              </div>
+            )}
           </div>
 
           {/* Top Right Radar & Kill Feed */}
@@ -438,7 +599,7 @@ export function DmApp({ visible = true }: DmAppProps) {
                     <span className="dm-kf-weapon">
                       {WEAPONS[entry.weapon]?.shortName ?? entry.weapon}
                     </span>
-                    {entry.headshot && <span className="dm-kf-hs">HS</span>}
+                    {entry.headshot && <span className="dm-kf-hs">[HS]</span>}
                     <span className={`dm-kf-victim ${entry.victimIsPlayer ? "is-me" : ""}`.trim()}>
                       {entry.victim}
                     </span>
@@ -522,6 +683,14 @@ export function DmApp({ visible = true }: DmAppProps) {
           <div className="dm-respawn-card">
             <div className="dm-respawn-kicker">Eliminated By</div>
             <div className="dm-respawn-killer">{snapshot.killedBy ?? "Enemy"}</div>
+            {killerDamage > 0 && (
+              <div className="dm-respawn-dmg">
+                You dealt <strong>{Math.round(killerDamage)} dmg</strong> in{" "}
+                <strong>
+                  {killerHits} {killerHits === 1 ? "hit" : "hits"}
+                </strong>
+              </div>
+            )}
             <div className="dm-respawn-timer">
               Respawning in {Math.max(0, snapshot.respawnTimer).toFixed(1)}s…
             </div>
@@ -619,6 +788,26 @@ export function DmApp({ visible = true }: DmAppProps) {
             </div>
 
             <div className="dm-settings">
+              <div className="dm-setting-row">
+                <span>Difficulty</span>
+                <div className="dm-diff-group" role="group" aria-label="Bot difficulty">
+                  {DIFFICULTY_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className={`dm-diff-pill ${effectiveDifficulty === opt.id ? "is-active" : ""}`.trim()}
+                      onClick={() => handleSetDifficulty(opt.id)}
+                      aria-pressed={effectiveDifficulty === opt.id}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <CrosshairColorPicker
+                value={crosshairColor}
+                onChange={handleSetCrosshairColor}
+              />
               <label className="dm-slider-row">
                 <span>Sensitivity</span>
                 <input
@@ -626,10 +815,10 @@ export function DmApp({ visible = true }: DmAppProps) {
                   min="0.2"
                   max="2.5"
                   step="0.05"
-                  value={snapshot.sensitivity}
+                  value={savedSensitivity}
                   onChange={(e) => handleSetSensitivity(parseFloat(e.target.value))}
                 />
-                <span className="dm-slider-val">{snapshot.sensitivity.toFixed(2)}</span>
+                <span className="dm-slider-val">{savedSensitivity.toFixed(2)}</span>
               </label>
               <label className="dm-slider-row">
                 <span>SFX Volume</span>
@@ -638,10 +827,10 @@ export function DmApp({ visible = true }: DmAppProps) {
                   min="0"
                   max="1"
                   step="0.05"
-                  value={snapshot.sfxVolume}
+                  value={savedSfxVolume}
                   onChange={(e) => handleSetSfxVolume(parseFloat(e.target.value))}
                 />
-                <span className="dm-slider-val">{Math.round(snapshot.sfxVolume * 100)}%</span>
+                <span className="dm-slider-val">{Math.round(savedSfxVolume * 100)}%</span>
               </label>
             </div>
 
@@ -677,6 +866,10 @@ export function DmApp({ visible = true }: DmAppProps) {
             <h2 className="dm-title is-compact">Dust II Deathmatch</h2>
 
             <div className="dm-settings" style={{ marginTop: 14, borderTop: "none", paddingTop: 0 }}>
+              <CrosshairColorPicker
+                value={crosshairColor}
+                onChange={handleSetCrosshairColor}
+              />
               <label className="dm-slider-row">
                 <span>Sensitivity</span>
                 <input
@@ -684,10 +877,10 @@ export function DmApp({ visible = true }: DmAppProps) {
                   min="0.2"
                   max="2.5"
                   step="0.05"
-                  value={snapshot.sensitivity}
+                  value={savedSensitivity}
                   onChange={(e) => handleSetSensitivity(parseFloat(e.target.value))}
                 />
-                <span className="dm-slider-val">{snapshot.sensitivity.toFixed(2)}</span>
+                <span className="dm-slider-val">{savedSensitivity.toFixed(2)}</span>
               </label>
               <label className="dm-slider-row">
                 <span>SFX Volume</span>
@@ -696,10 +889,10 @@ export function DmApp({ visible = true }: DmAppProps) {
                   min="0"
                   max="1"
                   step="0.05"
-                  value={snapshot.sfxVolume}
+                  value={savedSfxVolume}
                   onChange={(e) => handleSetSfxVolume(parseFloat(e.target.value))}
                 />
-                <span className="dm-slider-val">{Math.round(snapshot.sfxVolume * 100)}%</span>
+                <span className="dm-slider-val">{Math.round(savedSfxVolume * 100)}%</span>
               </label>
             </div>
 

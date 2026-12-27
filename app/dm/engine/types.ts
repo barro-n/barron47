@@ -2,6 +2,8 @@ import type { WeaponId } from "@/app/cs2/engine/types";
 
 export type DmPhase = "menu" | "playing" | "paused" | "respawning" | "ended";
 
+export type DmDifficulty = "easy" | "normal" | "hard" | "pro";
+
 export type DmBotModelKind = "terrorist" | "idf" | "brute";
 
 export interface DmScoreboardRow {
@@ -76,6 +78,13 @@ export interface DmHudSnapshot {
   botCount: number;
   mapLoaded: boolean;
   winnerName: string | null;
+  streak?: number;
+  streakBanner?: string | null;
+  leaderName?: string | null;
+  leaderKills?: number;
+  lastKillerDamageDealt?: number;
+  lastKillerHits?: number;
+  difficulty?: DmDifficulty;
 }
 
 export const DM_WEAPON_ORDER: WeaponId[] = [
