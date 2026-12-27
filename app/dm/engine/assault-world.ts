@@ -278,7 +278,8 @@ export async function loadAssaultWithBmw(
     // Non-fatal: continue with cs_assault if BMW fails to load
   }
 
-  const worldBox = new THREE.Box3().setFromObject(group);
+  // Reuse already-measured cs_assault bounds (avoids expensive vertex scan over the 18 MiB BMW M3!)
+  const worldBox = rawBox.clone().translate(root.position);
   const centerVec = new THREE.Vector3();
   worldBox.getCenter(centerVec);
 
