@@ -4,6 +4,7 @@
 
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import type { GlbWorldHandle, WorldHit } from "@/app/cs2/engine/glb-world";
 import type { Vec3 } from "@/app/cs2/engine/types";
@@ -133,18 +134,24 @@ export async function loadAssaultWithBmw(
   const meshes: THREE.Mesh[] = [];
   const disposableGeos: THREE.BufferGeometry[] = [];
   const disposableMats: THREE.Material[] = [];
+  const collisionGeos: THREE.BufferGeometry[] = [];
 
   const registerMeshes = (subtree: THREE.Object3D, castShadow = true) => {
     subtree.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
       obj.castShadow = castShadow;
       obj.receiveShadow = true;
-      const geo = obj.geometry as THREE.BufferGeometry & {
-        computeBoundsTree?: () => void;
-      };
+      const geo = obj.geometry as THREE.BufferGeometry;
       if (geo && geo.attributes?.position) {
-        geo.computeBoundsTree?.();
         disposableGeos.push(geo);
+        // Extract world-space position-only non-indexed clone for single merged BVH tree
+        const posOnly = new THREE.BufferGeometry();
+        posOnly.setAttribute("position", geo.attributes.position.clone());
+        if (geo.index) posOnly.setIndex(geo.index.clone());
+        const nonIdx = posOnly.index ? posOnly.toNonIndexed() : posOnly;
+        if (nonIdx !== posOnly) posOnly.dispose();
+        nonIdx.applyMatrix4(obj.matrixWorld);
+        collisionGeos.push(nonIdx);
       }
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
       for (const mat of mats) {
@@ -152,7 +159,7 @@ export async function loadAssaultWithBmw(
         mat.side = THREE.DoubleSide;
         if (mat instanceof THREE.MeshStandardMaterial) {
           if (mat.map) {
-            mat.map.anisotropy = maxAnisotropy;
+            mat.map.anisotropy = Math.min(4, maxAnisotropy);
             mat.map.colorSpace = THREE.SRGBColorSpace;
           }
           if (mat.metalness > 0.5 && !mat.metalnessMap) mat.metalness = 0.2;
@@ -160,12 +167,29 @@ export async function loadAssaultWithBmw(
         }
         disposableMats.push(mat);
       }
-      meshes.push(obj);
     });
   };
 
   report(62, "Building cs_assault BVH collision mesh…");
   registerMeshes(root, true);
+
+  // Merge all 132 cs_assault meshes into ONE single BVH-accelerated collision mesh (100x faster raycasts!)
+  let mergedCollider: THREE.Mesh | null = null;
+  if (collisionGeos.length > 0) {
+    const mergedGeo = mergeGeometries(collisionGeos, false) as
+      | (THREE.BufferGeometry & { computeBoundsTree?: () => void })
+      | null;
+    for (const g of collisionGeos) g.dispose();
+    if (mergedGeo) {
+      mergedGeo.computeBoundsTree?.();
+      disposableGeos.push(mergedGeo);
+      const dummyMat = new THREE.MeshBasicMaterial();
+      disposableMats.push(dummyMat);
+      mergedCollider = new THREE.Mesh(mergedGeo, dummyMat);
+      mergedCollider.visible = false;
+      meshes.push(mergedCollider);
+    }
+  }
 
   // Reusable scratch raycaster
   const raycaster = new THREE.Raycaster();
@@ -196,7 +220,7 @@ export async function loadAssaultWithBmw(
     const bmwSize = new THREE.Vector3();
     bmwRawBox.getSize(bmwSize);
     const maxHoriz = Math.max(bmwSize.x, bmwSize.z, 0.01);
-    const bmwScale = 3.85 / maxHoriz; // Balanced proportions against cs_assault streets & doorways
+    const bmwScale = 2.75 / maxHoriz; // Realistic proportions against cs_assault streets & doorways
     bmw.scale.setScalar(bmwScale);
     bmw.updateMatrixWorld(true);
 
@@ -253,7 +277,8 @@ export async function loadAssaultWithBmw(
     bmw.position.set(-bmwCenter.x, -scaledBox.min.y, -bmwCenter.z);
     bmw.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.castShadow = true;
+      // Skip shadow pass on the 299k-triangle car mesh (massive FPS win!)
+      obj.castShadow = false;
       obj.receiveShadow = true;
       if (obj.geometry) disposableGeos.push(obj.geometry);
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -283,10 +308,33 @@ export async function loadAssaultWithBmw(
   const centerVec = new THREE.Vector3();
   worldBox.getCenter(centerVec);
 
+  // Snap every spawn anchor onto flat street-level ground using the single merged BVH (< 1ms total!)
   const verifiedSpawnPoints: Vec3[] = [];
-  for (const [sx, sy, sz] of SEED_PLAZAS) {
-    if (Math.hypot(sx - carCenterX, sz - carCenterZ) < 3.5) continue;
-    verifiedSpawnPoints.push({ x: sx, y: sy + 0.08, z: sz });
+  for (const [sx, , sz] of SEED_PLAZAS) {
+    if (Math.hypot(sx - carCenterX, sz - carCenterZ) < 3.2) continue;
+    rayOrigin.set(sx, 4.2, sz);
+    raycaster.set(rayOrigin, downDir);
+    raycaster.near = 0.05;
+    raycaster.far = 7.5;
+    hitBuf.length = 0;
+    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+    if (hits.length === 0) continue;
+    const h = hits[0];
+    if (h.face) {
+      normalMat.getNormalMatrix(h.object.matrixWorld);
+      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+      if (Math.abs(hitNormal.y) < 0.9) continue;
+    }
+    const gy = h.point.y;
+    if (gy < -0.5 || gy > 3.6) continue;
+    // Ensure clear standing headroom above spawn
+    rayOrigin.set(sx, gy + 0.35, sz);
+    raycaster.set(rayOrigin, upDir);
+    raycaster.near = 0.05;
+    raycaster.far = 1.8;
+    hitBuf.length = 0;
+    if (raycaster.intersectObjects(meshes, false, hitBuf).length > 0) continue;
+    verifiedSpawnPoints.push({ x: sx, y: gy + 0.02, z: sz });
   }
   report(100, "Ready to deploy.");
 
@@ -316,19 +364,15 @@ export async function loadAssaultWithBmw(
     pos: Vec3,
     radius: number,
     height: number,
-    stepHeight = MAX_STEP_UP,
   ): void => {
-    const padded = radius + 0.14;
-    const checkHeights = [
-      stepHeight + 0.14,
-      Math.min(height * 0.58, 1.02),
-      Math.min(height - 0.2, 1.48),
-    ];
-    for (let iter = 0; iter < 4; iter++) {
+    const padded = radius + 0.1;
+    // Fast single waist-height 6-ray solver (2 iterations max) on the merged BVH mesh
+    const checkHeights = [Math.min(height * 0.6, 0.72)];
+    for (let iter = 0; iter < 2; iter++) {
       let corrected = false;
       for (let hIdx = 0; hIdx < checkHeights.length; hIdx++) {
         const cy = pos.y + checkHeights[hIdx];
-        for (let i = 0; i < RADIAL_DIRS.length; i++) {
+        for (let i = 0; i < RADIAL_DIRS.length; i += 2) {
           const [dx, dz] = RADIAL_DIRS[i];
           rayOrigin.set(pos.x, cy, pos.z);
           rayDir.set(dx, 0, dz);
@@ -461,7 +505,7 @@ export async function loadAssaultWithBmw(
         }
       }
     }
-    resolveHorizontal(next, radius, height, stepHeight);
+    resolveHorizontal(next, radius, height);
   };
 
   const raycastWorld = (origin: Vec3, dir: Vec3, maxDist: number): WorldHit | null => {

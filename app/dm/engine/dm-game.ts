@@ -3,7 +3,6 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { Cs2Audio } from "@/app/cs2/engine/audio";
 import {
-  PLAYER_CROUCH_EYE,
   PLAYER_CROUCH_HEIGHT,
   PLAYER_EYE_HEIGHT,
   PLAYER_HEIGHT,
@@ -48,7 +47,7 @@ const STREAK_BANNER_TTL = 2.2;
 const STREAK_BANNERS = ["DOUBLE KILL", "TRIPLE KILL", "MEGA KILL", "GODLIKE"];
 const KILL_HEAL = 25;
 const SPAWN_MIN_DISTANCE = 10;
-const BOT_HEIGHT = 1.78;
+const BOT_HEIGHT = 1.08;
 const BOT_RADIUS = 0.42;
 const BOT_HEAD_Y = 1.56;
 const BOT_HEAD_RADIUS = 0.25;
@@ -592,6 +591,9 @@ export class Dust2DmEngine {
       this.loadingProgress = 100;
       this.loadingStatus = "Ready to deploy.";
       this.sceneHandle.setProceduralVisible(false);
+      // Bake the heavy static cs_assault shadow map once for huge FPS gains
+      this.renderer.shadowMap.autoUpdate = false;
+      this.renderer.shadowMap.needsUpdate = true;
 
       // Re-seat player and bots cleanly on real cs_assault floor
       const start = world.findPlayerStart();
@@ -651,8 +653,8 @@ export class Dust2DmEngine {
     if (!tpl || bot.glbWrapper) return;
 
     const cloned = SkeletonUtils.clone(tpl.scene);
-    // Natural street scale relative to cs_assault doorways, curbs, and hydrants
-    const scale = (BOT_HEIGHT * 0.78) / tpl.height;
+    // Match cs_assault doorway/curb/hydrant proportions (~1.05m tall in map units)
+    const scale = 1.05 / tpl.height;
     cloned.scale.setScalar(scale);
     cloned.position.set(0, -tpl.minY * scale, 0);
 
@@ -912,7 +914,8 @@ export class Dust2DmEngine {
 
   private respawnPlayer(playSound = true): void {
     const sp = this.pickRespawnPoint(this.bots.filter((bot) => bot.alive).map((bot) => bot.pos));
-    this.playerPos = { x: sp.x, y: sp.y, z: sp.z };
+    const groundY = this.glbWorld?.getGroundHeightAt(sp.x, sp.y, sp.z, 1.2) ?? sp.y;
+    this.playerPos = { x: sp.x, y: groundY + 0.02, z: sp.z };
     this.playerVel = { x: 0, y: 0, z: 0 };
     this.playerYaw = Math.random() * Math.PI * 2;
     this.playerPitch = 0;
@@ -1341,7 +1344,7 @@ export class Dust2DmEngine {
       this.respawnPlayer();
     }
 
-    const targetEye = this.playerCrouching ? PLAYER_CROUCH_EYE : PLAYER_EYE_HEIGHT;
+    const targetEye = this.playerCrouching ? 0.62 : 0.98;
     this.eyeHeightCurrent += (targetEye - this.eyeHeightCurrent) * Math.min(1, dt * 14);
 
     // Footstep cadence
