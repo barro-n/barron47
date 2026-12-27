@@ -9,6 +9,140 @@ export interface ViewModelState {
   recoilPitch?: number;
   recoilYaw?: number;
   papTier?: number;
+  swayX?: number;
+  swayY?: number;
+}
+
+const TEXTURE_KEYS = [
+  "map",
+  "normalMap",
+  "roughnessMap",
+  "metalnessMap",
+  "emissiveMap",
+  "aoMap",
+  "bumpMap",
+  "alphaMap",
+  "envMap",
+  "specularMap",
+  "lightMap",
+] as const;
+
+interface ResourceBag {
+  geometries: Set<THREE.BufferGeometry>;
+  materials: Set<THREE.Material>;
+  textures: Set<THREE.Texture>;
+}
+
+function collectResources(root: THREE.Object3D, bag: ResourceBag): void {
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    bag.geometries.add(obj.geometry);
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const mat of mats) {
+      if (!mat) continue;
+      bag.materials.add(mat);
+      const record = mat as unknown as Record<string, unknown>;
+      for (const key of TEXTURE_KEYS) {
+        const val = record[key];
+        if (val instanceof THREE.Texture) {
+          bag.textures.add(val);
+        }
+      }
+    }
+  });
+}
+
+function disposeResourceBag(bag: ResourceBag, keep?: ResourceBag): void {
+  bag.geometries.forEach((g) => {
+    if (!keep?.geometries.has(g)) g.dispose();
+  });
+  bag.materials.forEach((m) => {
+    if (!keep?.materials.has(m)) m.dispose();
+  });
+  bag.textures.forEach((t) => {
+    if (!keep?.textures.has(t)) t.dispose();
+  });
+}
+
+function disposeObjectSubtree(root: THREE.Object3D): void {
+  const bag: ResourceBag = {
+    geometries: new Set(),
+    materials: new Set(),
+    textures: new Set(),
+  };
+  collectResources(root, bag);
+  disposeResourceBag(bag);
+}
+
+function computeBarrelTipLocal(
+  container: THREE.Object3D,
+  axis: "x" | "z",
+  positiveEnd: boolean,
+): THREE.Vector3 {
+  container.updateMatrixWorld(true);
+  const invContainer = new THREE.Matrix4().copy(container.matrixWorld).invert();
+  const toContainer = new THREE.Matrix4();
+  const v = new THREE.Vector3();
+
+  let minA = Infinity;
+  let maxA = -Infinity;
+
+  container.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const posAttr = obj.geometry.getAttribute("position");
+    if (!posAttr) return;
+    toContainer.multiplyMatrices(invContainer, obj.matrixWorld);
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(toContainer);
+      const a = axis === "x" ? v.x : v.z;
+      if (a < minA) minA = a;
+      if (a > maxA) maxA = a;
+    }
+  });
+
+  if (!Number.isFinite(minA) || !Number.isFinite(maxA)) {
+    return new THREE.Vector3(0, 0, -0.5);
+  }
+
+  const len = Math.max(maxA - minA, 0.001);
+  const threshold = len * 0.035;
+  let sumX = 0;
+  let sumY = 0;
+  let sumZ = 0;
+  let count = 0;
+
+  container.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const posAttr = obj.geometry.getAttribute("position");
+    if (!posAttr) return;
+    toContainer.multiplyMatrices(invContainer, obj.matrixWorld);
+    for (let i = 0; i < posAttr.count; i++) {
+      v.fromBufferAttribute(posAttr, i).applyMatrix4(toContainer);
+      const a = axis === "x" ? v.x : v.z;
+      const inTip = positiveEnd ? a >= maxA - threshold : a <= minA + threshold;
+      if (inTip) {
+        sumX += v.x;
+        sumY += v.y;
+        sumZ += v.z;
+        count++;
+      }
+    }
+  });
+
+  if (count === 0) {
+    return new THREE.Vector3(
+      axis === "x" ? (positiveEnd ? maxA : minA) : 0,
+      0,
+      axis === "z" ? (positiveEnd ? maxA : minA) : 0,
+    );
+  }
+
+  const pad = 0.015;
+  return new THREE.Vector3(
+    sumX / count + (axis === "x" ? (positiveEnd ? pad : -pad) : 0),
+    sumY / count,
+    sumZ / count + (axis === "z" ? (positiveEnd ? pad : -pad) : 0),
+  );
 }
 
 interface WeaponRig {
@@ -284,17 +418,25 @@ function buildWeaponRig(id: WeaponId): WeaponRig {
 }
 
 export class WeaponViewModelSystem {
+  public readonly viewScene: THREE.Scene;
+  private readonly viewCamera: THREE.PerspectiveCamera;
   private readonly camera: THREE.Camera;
   private readonly pivot: THREE.Group;
+  private readonly rimLight: THREE.PointLight;
+  private readonly viewLights: THREE.Light[] = [];
   private readonly rigs: Map<WeaponId, WeaponRig> = new Map();
   private activeId: WeaponId = "usp";
   private papTier = 0;
   private scoped = false;
+  private depthClearMode = false;
+  private disposed = false;
 
   private bobPhase = 0;
   private idleTime = 0;
   private fireKick = 0;
   private firePitch = 0;
+  private swayPosX = 0;
+  private swayPosY = 0;
   private knifeSlashTimer = 0;
   private reloadTimer = 0;
   private reloadDuration = 1.5;
@@ -306,6 +448,27 @@ export class WeaponViewModelSystem {
     this.camera = camera;
     this.pivot = new THREE.Group();
     this.pivot.renderOrder = 20;
+
+    // Tight cool-silver rim light scoped strictly to the viewmodel so dark
+    // gunmetal (M4A1-S / AK-47 / AWP) reads crisply even in shaded tunnels
+    // without illuminating surrounding walls.
+    this.rimLight = new THREE.PointLight(0xdce8ff, 1.35, 1.45, 2);
+    this.rimLight.position.set(-0.22, 0.24, -0.32);
+    this.pivot.add(this.rimLight);
+
+    // Dedicated overlay scene + studio lighting for optional depth-cleared
+    // second pass (zero wall clipping, full internal self-occlusion).
+    this.viewScene = new THREE.Scene();
+    this.viewCamera = new THREE.PerspectiveCamera(70, 16 / 9, 0.01, 10);
+    const hemi = new THREE.HemisphereLight(0xf1f5ff, 0x625444, 1.2);
+    const key = new THREE.DirectionalLight(0xfff5e4, 1.85);
+    key.position.set(1.8, 2.8, 2.0);
+    const rim = new THREE.DirectionalLight(0x9fc4ff, 1.15);
+    rim.position.set(-2.2, 1.4, -2.5);
+    this.viewScene.add(hemi, key, rim);
+    this.viewLights.push(hemi, key, rim);
+
+    // Default mounting stays on camera so existing callers render identically.
     this.camera.add(this.pivot);
 
     const ids: WeaponId[] = [
@@ -331,28 +494,184 @@ export class WeaponViewModelSystem {
     void this.loadWeaponsPackGlb();
   }
 
+  public getPivot(): THREE.Group {
+    return this.pivot;
+  }
+
+  public setDepthClearMode(enabled: boolean): void {
+    if (this.disposed || this.depthClearMode === enabled) return;
+    this.depthClearMode = enabled;
+    if (enabled) {
+      this.camera.remove(this.pivot);
+      this.viewScene.add(this.pivot);
+    } else {
+      this.viewScene.remove(this.pivot);
+      this.camera.add(this.pivot);
+    }
+  }
+
+  public renderOverlay(renderer: THREE.WebGLRenderer, camera: THREE.Camera): void {
+    if (this.disposed) return;
+    if (!this.depthClearMode) {
+      this.setDepthClearMode(true);
+    }
+    if (camera instanceof THREE.PerspectiveCamera) {
+      let dirty = false;
+      if (this.viewCamera.aspect !== camera.aspect) {
+        this.viewCamera.aspect = camera.aspect;
+        dirty = true;
+      }
+      if (this.viewCamera.fov !== camera.fov) {
+        this.viewCamera.fov = camera.fov;
+        dirty = true;
+      }
+      if (dirty) {
+        this.viewCamera.updateProjectionMatrix();
+      }
+    }
+    const prevAutoClear = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.clearDepth();
+    renderer.render(this.viewScene, this.viewCamera);
+    renderer.autoClear = prevAutoClear;
+  }
+
+  private replaceRigWithGlbHolder(
+    rig: WeaponRig,
+    holder: THREE.Group,
+    muzzleLocal: THREE.Vector3,
+    basePos: [number, number, number],
+    baseRot: [number, number, number],
+  ): void {
+    const keepNodes = new Set<THREE.Object3D>([rig.muzzle, ...rig.papTrimMeshes]);
+    const keepBag: ResourceBag = {
+      geometries: new Set(),
+      materials: new Set(),
+      textures: new Set(),
+    };
+    for (const node of keepNodes) {
+      collectResources(node, keepBag);
+    }
+
+    const removedBag: ResourceBag = {
+      geometries: new Set(),
+      materials: new Set(),
+      textures: new Set(),
+    };
+    const toRemove = rig.root.children.filter((c) => !keepNodes.has(c));
+    for (const child of toRemove) {
+      collectResources(child, removedBag);
+      rig.root.remove(child);
+    }
+    disposeResourceBag(removedBag, keepBag);
+
+    // Reset rig root cleanly so GLB framing never double-offsets or double-scales.
+    rig.root.scale.setScalar(1);
+    rig.basePos.set(basePos[0], basePos[1], basePos[2]);
+    rig.baseRot.set(baseRot[0], baseRot[1], baseRot[2]);
+    rig.root.position.copy(rig.basePos);
+    rig.root.rotation.copy(rig.baseRot);
+
+    // Attach muzzle inside the oriented GLB holder so flashes/tracers inherit
+    // exact barrel alignment across recoil, sway, reload, and inspect animations.
+    rig.muzzle.position.copy(muzzleLocal);
+    holder.add(rig.muzzle);
+    rig.root.add(holder);
+  }
+
   private async loadWeaponsPackGlb(): Promise<void> {
+    // Verified against weapons_pack.glb vertex silhouettes: every ThirdPerson*
+    // node runs horizontally along X with its barrel/tip at -X (rotY = -PI/2 maps -X -> -Z).
     const mapping: Array<{
       weaponId: WeaponId;
       nodeName: string;
       targetLength: number;
       pos: [number, number, number];
+      rot: [number, number, number];
+      metalness: number;
+      roughnessCap: number;
       rotYOffset?: number;
       rotZOffset?: number;
     }> = [
-      { weaponId: "ak47", nodeName: "ThirdPersonAK47", targetLength: 1.02, pos: [0.2, -0.17, -0.44] },
-      { weaponId: "awp", nodeName: "ThirdPersonAWP", targetLength: 1.18, pos: [0.19, -0.16, -0.46] },
-      { weaponId: "deagle", nodeName: "ThirdPersonDesertEagle", targetLength: 0.48, pos: [0.2, -0.18, -0.38] },
-      { weaponId: "nova", nodeName: "ThirdPersonM1014", targetLength: 1.04, pos: [0.2, -0.17, -0.44] },
-      { weaponId: "p90", nodeName: "ThirdPersonMiniUzi", targetLength: 0.58, pos: [0.2, -0.17, -0.38] },
-      { weaponId: "usp", nodeName: "ThirdPersonM9", targetLength: 0.44, pos: [0.2, -0.18, -0.38] },
-      { weaponId: "knife", nodeName: "ThirdPersonKnife_01", targetLength: 0.46, pos: [0.21, -0.17, -0.32], rotZOffset: -0.35 },
+      {
+        weaponId: "ak47",
+        nodeName: "ThirdPersonAK47",
+        targetLength: 0.92,
+        pos: [0.22, -0.19, -0.45],
+        rot: [0.02, 0.04, 0],
+        metalness: 0.36,
+        roughnessCap: 0.52,
+      },
+      {
+        weaponId: "awp",
+        nodeName: "ThirdPersonAWP",
+        targetLength: 1.08,
+        pos: [0.22, -0.19, -0.48],
+        rot: [0.015, 0.035, 0],
+        metalness: 0.36,
+        roughnessCap: 0.5,
+      },
+      {
+        weaponId: "deagle",
+        nodeName: "ThirdPersonDesertEagle",
+        targetLength: 0.36,
+        pos: [0.2, -0.19, -0.4],
+        rot: [0.02, 0.05, 0],
+        metalness: 0.62,
+        roughnessCap: 0.42,
+      },
+      {
+        weaponId: "nova",
+        nodeName: "ThirdPersonM1014",
+        targetLength: 0.94,
+        pos: [0.22, -0.19, -0.45],
+        rot: [0.02, 0.04, 0],
+        metalness: 0.36,
+        roughnessCap: 0.52,
+      },
+      {
+        weaponId: "p90",
+        nodeName: "ThirdPersonMiniUzi",
+        targetLength: 0.44,
+        pos: [0.21, -0.2, -0.4],
+        rot: [0.02, 0.05, 0],
+        metalness: 0.56,
+        roughnessCap: 0.46,
+      },
+      {
+        weaponId: "usp",
+        nodeName: "ThirdPersonM9",
+        targetLength: 0.32,
+        pos: [0.2, -0.19, -0.39],
+        rot: [0.02, 0.05, 0],
+        metalness: 0.58,
+        roughnessCap: 0.44,
+      },
+      {
+        weaponId: "knife",
+        nodeName: "ThirdPersonKnife_01",
+        targetLength: 0.34,
+        pos: [0.21, -0.19, -0.36],
+        rot: [0.08, 0.32, -0.32],
+        metalness: 0.62,
+        roughnessCap: 0.38,
+      },
     ];
 
     try {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync("/models/weapons_pack.glb");
+      if (this.disposed) {
+        disposeObjectSubtree(gltf.scene);
+        return;
+      }
       gltf.scene.updateMatrixWorld(true);
+
+      const usedBag: ResourceBag = {
+        geometries: new Set(),
+        materials: new Set(),
+        textures: new Set(),
+      };
 
       for (const spec of mapping) {
         const rig = this.rigs.get(spec.weaponId);
@@ -361,7 +680,7 @@ export class WeaponViewModelSystem {
         if (!srcNode) continue;
 
         const cloned = srcNode.clone(true);
-        // Reset local transform so each weapon centers cleanly regardless of pack layout position
+        // Reset local transform so each weapon centers cleanly regardless of pack layout position.
         cloned.position.set(0, 0, 0);
         cloned.rotation.set(0, 0, 0);
         cloned.scale.set(1, 1, 1);
@@ -370,8 +689,9 @@ export class WeaponViewModelSystem {
         const rawBox = new THREE.Box3().setFromObject(cloned);
         const rawSize = new THREE.Vector3();
         rawBox.getSize(rawSize);
-        const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z, 0.001);
-        const scale = spec.targetLength / maxDim;
+        // Scale by barrel axis (X) so tall mags like MiniUzi don't shrink the gun.
+        const barrelLen = rawSize.x > 0.001 ? rawSize.x : Math.max(rawSize.z, 0.001);
+        const scale = spec.targetLength / barrelLen;
         cloned.scale.setScalar(scale);
         cloned.updateMatrixWorld(true);
 
@@ -384,15 +704,17 @@ export class WeaponViewModelSystem {
 
         const holder = new THREE.Group();
         holder.add(cloned);
-        // Orient longest horizontal axis down -Z (barrel forward — pack meshes face opposite of default)
-        const baseRotY =
-          scaledSize.x > scaledSize.z ? -Math.PI / 2 : Math.PI;
+        // Compute muzzle socket in unrotated holder space before orienting barrel to -Z.
+        const isXAxis = scaledSize.x >= scaledSize.z;
+        const muzzleLocal = computeBarrelTipLocal(holder, isXAxis ? "x" : "z", false);
+
+        const baseRotY = isXAxis ? -Math.PI / 2 : Math.PI;
         holder.rotation.set(
-          0.02,
+          0,
           baseRotY + (spec.rotYOffset ?? 0),
           spec.rotZOffset ?? 0,
         );
-        holder.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+        holder.position.set(0, 0, 0);
         holder.renderOrder = 20;
 
         cloned.traverse((obj) => {
@@ -403,24 +725,31 @@ export class WeaponViewModelSystem {
           for (const mat of mats) {
             if (mat instanceof THREE.MeshStandardMaterial) {
               if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
+              mat.metalness = Math.max(mat.metalness, spec.metalness);
+              mat.roughness = Math.min(mat.roughness, spec.roughnessCap);
+              mat.envMapIntensity = 1.35;
+              if (mat.emissiveIntensity === 0) {
+                mat.emissive.setHex(0x141921);
+                mat.emissiveIntensity = 0.12;
+              }
               mat.side = THREE.DoubleSide;
               mat.needsUpdate = true;
             }
           }
         });
 
-        const keep = new Set<THREE.Object3D>([rig.muzzle, ...rig.papTrimMeshes]);
-        const toRemove = rig.root.children.filter((c) => !keep.has(c));
-        for (const child of toRemove) {
-          rig.root.remove(child);
-        }
-        rig.root.add(holder);
-        rig.muzzle.position.set(
-          spec.pos[0] - 0.02,
-          spec.pos[1] + 0.05,
-          spec.pos[2] - spec.targetLength * 0.48,
-        );
+        collectResources(holder, usedBag);
+        this.replaceRigWithGlbHolder(rig, holder, muzzleLocal, spec.pos, spec.rot);
       }
+
+      // Free the ~23 unused weapons/textures inside weapons_pack.glb immediately.
+      const packBag: ResourceBag = {
+        geometries: new Set(),
+        materials: new Set(),
+        textures: new Set(),
+      };
+      collectResources(gltf.scene, packBag);
+      disposeResourceBag(packBag, usedBag);
     } catch {
       // Keep procedural fallbacks if GLB fails to load
     }
@@ -430,26 +759,39 @@ export class WeaponViewModelSystem {
     try {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync("/models/m4a1s.glb");
+      if (this.disposed) {
+        disposeObjectSubtree(gltf.scene);
+        return;
+      }
       const rig = this.rigs.get("m4a4");
-      if (!rig) return;
+      if (!rig) {
+        disposeObjectSubtree(gltf.scene);
+        return;
+      }
 
       const model = gltf.scene;
-      // Scale raw FBX/Sketchfab centimeters into crisp CS2 FPS viewmodel framing
-      model.scale.setScalar(0.88);
+      model.scale.setScalar(1);
+      model.updateMatrixWorld(true);
+
+      const rawBox = new THREE.Box3().setFromObject(model);
+      const rawSize = new THREE.Vector3();
+      rawBox.getSize(rawSize);
+      const targetLength = 0.96;
+      const barrelLen = rawSize.z > 0.001 ? rawSize.z : Math.max(rawSize.x, 0.001);
+      model.scale.setScalar(targetLength / barrelLen);
       model.updateMatrixWorld(true);
 
       const box = new THREE.Box3().setFromObject(model);
       const center = new THREE.Vector3();
-      const size = new THREE.Vector3();
       box.getCenter(center);
-      box.getSize(size);
 
-      // Center pivot and orient barrel forward (-Z) for CS2 first-person view
+      // Center pivot in holder; M4A1S_CS2 silencer tip is at local +Z, so rotY = PI aims down -Z.
       model.position.set(-center.x, -center.y, -center.z);
       const holder = new THREE.Group();
       holder.add(model);
-      holder.rotation.set(0.03, Math.PI - 0.04, 0);
-      holder.position.set(0.21, -0.17, -0.45);
+      const muzzleLocal = computeBarrelTipLocal(holder, "z", true);
+      holder.rotation.set(0, Math.PI, 0);
+      holder.position.set(0, 0, 0);
       holder.renderOrder = 20;
 
       model.traverse((obj) => {
@@ -460,20 +802,25 @@ export class WeaponViewModelSystem {
         for (const mat of mats) {
           if (mat instanceof THREE.MeshStandardMaterial) {
             if (mat.map) mat.map.colorSpace = THREE.SRGBColorSpace;
-            mat.envMapIntensity = 1.2;
+            // Authoring exports metallicFactor: 0 — restore gunmetal specular response.
+            mat.metalness = Math.max(mat.metalness, 0.62);
+            mat.envMapIntensity = 1.55;
+            if (mat.emissiveIntensity === 0) {
+              mat.emissive.setHex(0x131820);
+              mat.emissiveIntensity = 0.16;
+            }
             mat.needsUpdate = true;
           }
         }
       });
 
-      // Clear procedural boxes inside m4a4 rig (keep muzzle marker & PaP trim)
-      const keep = new Set<THREE.Object3D>([rig.muzzle, ...rig.papTrimMeshes]);
-      const toRemove = rig.root.children.filter((c) => !keep.has(c));
-      for (const child of toRemove) {
-        rig.root.remove(child);
-      }
-      rig.root.add(holder);
-      rig.muzzle.position.set(0.19, -0.1, -0.45 - size.z * 0.5);
+      this.replaceRigWithGlbHolder(
+        rig,
+        holder,
+        muzzleLocal,
+        [0.22, -0.19, -0.44],
+        [0.025, 0.04, 0],
+      );
     } catch {
       // Keep procedural fallback rig if GLB fails to load
     }
@@ -581,12 +928,22 @@ export class WeaponViewModelSystem {
     const bobX = Math.cos(this.bobPhase) * 0.011 * moveFactor;
     const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.012 * moveFactor;
 
-    let offsetX = idleX + bobX;
-    let offsetY = idleY - bobY;
+    const rawSwayX =
+      state.swayX !== undefined && Number.isFinite(state.swayX) ? state.swayX : 0;
+    const rawSwayY =
+      state.swayY !== undefined && Number.isFinite(state.swayY) ? state.swayY : 0;
+    const targetSwayX = THREE.MathUtils.clamp(rawSwayX, -0.06, 0.06);
+    const targetSwayY = THREE.MathUtils.clamp(rawSwayY, -0.05, 0.05);
+    const swayLerp = 1 - Math.exp(-12 * safeDt);
+    this.swayPosX = THREE.MathUtils.lerp(this.swayPosX, targetSwayX, swayLerp);
+    this.swayPosY = THREE.MathUtils.lerp(this.swayPosY, targetSwayY, swayLerp);
+
+    let offsetX = idleX + bobX - this.swayPosX * 0.75;
+    let offsetY = idleY - bobY + this.swayPosY * 0.65;
     let offsetZ = 0;
-    let rotX = 0;
-    let rotY = 0;
-    let rotZ = 0;
+    let rotX = this.swayPosY * 0.95;
+    let rotY = -this.swayPosX * 1.15;
+    let rotZ = -this.swayPosX * 0.65;
 
     // Sprint tilt.
     if (state.sprinting && state.moveSpeed > 2.2) {
@@ -681,26 +1038,27 @@ export class WeaponViewModelSystem {
       out.addScaledVector(this.tmpWorld, 0.7);
       return out;
     }
+    if (this.depthClearMode) {
+      this.viewScene.updateMatrixWorld(true);
+      activeRig.muzzle.getWorldPosition(out);
+      this.camera.updateMatrixWorld(true);
+      return out.applyMatrix4(this.camera.matrixWorld);
+    }
     activeRig.root.updateMatrixWorld(true);
     return activeRig.muzzle.getWorldPosition(out);
   }
 
   public dispose(): void {
+    this.disposed = true;
     this.camera.remove(this.pivot);
-    const geometries = new Set<THREE.BufferGeometry>();
-    const materials = new Set<THREE.Material>();
-    this.pivot.traverse((obj) => {
-      if (obj instanceof THREE.Mesh) {
-        geometries.add(obj.geometry);
-        if (Array.isArray(obj.material)) {
-          obj.material.forEach((m) => materials.add(m));
-        } else {
-          materials.add(obj.material);
-        }
-      }
-    });
-    geometries.forEach((g) => g.dispose());
-    materials.forEach((m) => m.dispose());
+    this.viewScene.remove(this.pivot);
+    disposeObjectSubtree(this.pivot);
+    this.rimLight.dispose();
+    for (const light of this.viewLights) {
+      this.viewScene.remove(light);
+      light.dispose();
+    }
+    this.viewLights.length = 0;
     this.rigs.clear();
   }
 }

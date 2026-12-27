@@ -183,6 +183,10 @@ export class Dust2DmEngine {
   private readonly audio: Cs2Audio;
   private glbWorld: GlbWorldHandle | null = null;
   private mapLoaded = false;
+  private swayX = 0;
+  private swayY = 0;
+  private spawnProtectTimer = 0;
+  private readonly prevMoveScratch: Vec3 = { x: 0, y: 0, z: 0 };
 
   // Shared fallback/weapon meshes for bots
   private readonly botSharedGeos: THREE.BufferGeometry[] = [];
@@ -322,6 +326,7 @@ export class Dust2DmEngine {
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.sceneHandle = buildDust2Scene(this.scene, DUST2_MAP, maxAniso);
     this.viewModels = new WeaponViewModelSystem(this.camera);
+    this.viewModels.setDepthClearMode(true);
     this.effects = new EffectsPool(this.scene);
     this.audio = new Cs2Audio();
 
@@ -884,6 +889,7 @@ export class Dust2DmEngine {
     this.lastKillerDamageDealt = 0;
     this.lastKillerHits = 0;
     this.respawnTimer = 0;
+    this.spawnProtectTimer = 1.5;
     this.reloading = false;
     this.reloadTimer = 0;
     this.setScoped(false);
@@ -946,8 +952,31 @@ export class Dust2DmEngine {
   }
 
   private pickRespawnPoint(occupied: readonly Vec3[]): Vec3 {
-    const nodes = DUST2_MAP.navNodes;
     const world = this.glbWorld;
+    // Prefer ray-verified open-street Dust II anchors (zero rooftops, zero inside-wall spawns!)
+    if (world && world.verifiedSpawnPoints.length > 0) {
+      const anchors = world.verifiedSpawnPoints;
+      const startIndex = Math.floor(Math.random() * anchors.length);
+      let best: Vec3 | null = null;
+      let bestDistance = -1;
+      for (let i = 0; i < anchors.length; i++) {
+        const candidate = anchors[(startIndex + i) % anchors.length];
+        let nearest = Infinity;
+        for (const pos of occupied) {
+          nearest = Math.min(nearest, Math.hypot(candidate.x - pos.x, candidate.z - pos.z));
+        }
+        if (nearest >= SPAWN_MIN_DISTANCE) {
+          return { x: candidate.x, y: candidate.y, z: candidate.z };
+        }
+        if (nearest > bestDistance) {
+          best = candidate;
+          bestDistance = nearest;
+        }
+      }
+      if (best) return { x: best.x, y: best.y, z: best.z };
+    }
+
+    const nodes = DUST2_MAP.navNodes;
     const attempts = world ? 17 : nodes.length;
     const startIndex = Math.floor(Math.random() * nodes.length);
     let best: Vec3 | null = null;
@@ -1020,9 +1049,18 @@ export class Dust2DmEngine {
     return procGroundHeight(DUST2_MAP, x, y, z, 0.28);
   }
 
-  private worldResolveHorizontal(pos: Vec3, radius: number, height: number): void {
+  private worldResolveHorizontal(
+    pos: Vec3,
+    radius: number,
+    height: number,
+    prev?: Vec3,
+  ): void {
     if (this.glbWorld) {
-      this.glbWorld.resolveHorizontal(pos, radius, height, 0.72);
+      if (prev) {
+        this.glbWorld.sweepHorizontal(prev, pos, radius, height, 0.72);
+      } else {
+        this.glbWorld.resolveHorizontal(pos, radius, height, 0.72);
+      }
       return;
     }
     const next = procResolveHorizontal(DUST2_MAP, pos, radius, height);
@@ -1105,6 +1143,9 @@ export class Dust2DmEngine {
 
     this.syncCameraAndViewModel(frameDt);
     this.renderer.render(this.scene, this.camera);
+    if (this.phase === "playing" && !this.scoped) {
+      this.viewModels.renderOverlay(this.renderer, this.camera);
+    }
 
     this.hudEmitAccum += frameDt;
     if (this.hudEmitAccum >= 0.05) {
@@ -1115,7 +1156,10 @@ export class Dust2DmEngine {
 
   private stepSimulation(dt: number): void {
     if (this.phase !== "playing" && this.phase !== "respawning") return;
-    // Match timer
+    // Match timer & spawn protection
+    if (this.spawnProtectTimer > 0) {
+      this.spawnProtectTimer = Math.max(0, this.spawnProtectTimer - dt);
+    }
     this.matchTimeRemaining = Math.max(0, this.matchTimeRemaining - dt);
     if (this.matchTimeRemaining <= 0) {
       this.endMatch();
@@ -1230,9 +1274,12 @@ export class Dust2DmEngine {
     this.playerVel.y -= GRAVITY * dt;
     const height = this.playerCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
 
+    this.prevMoveScratch.x = this.playerPos.x;
+    this.prevMoveScratch.y = this.playerPos.y;
+    this.prevMoveScratch.z = this.playerPos.z;
     this.playerPos.x += this.playerVel.x * dt;
     this.playerPos.z += this.playerVel.z * dt;
-    this.worldResolveHorizontal(this.playerPos, PLAYER_RADIUS, height);
+    this.worldResolveHorizontal(this.playerPos, PLAYER_RADIUS, height, this.prevMoveScratch);
 
     const gy = this.worldGroundY(this.playerPos.x, this.playerPos.y, this.playerPos.z);
     this.playerPos.y += this.playerVel.y * dt;
@@ -1338,6 +1385,7 @@ export class Dust2DmEngine {
     }
 
     this.fireCooldown = 60 / def.fireRateRpm;
+    this.spawnProtectTimer = 0; // Firing cancels spawn protection immediately
     this.viewModels.triggerFire();
     this.audio.playShot(def.id, 0);
 
@@ -1488,6 +1536,7 @@ export class Dust2DmEngine {
       if (killerIsPlayer) {
         this.playerKills++;
         this.streak++;
+        this.audio.playKillConfirm(this.streak);
         if (this.streak >= 2) {
           this.streakBannerTimer = STREAK_BANNER_TTL;
           this.audio.playKillStreak(this.streak);
@@ -1751,9 +1800,12 @@ export class Dust2DmEngine {
       bot.vel.x += (wishX - bot.vel.x) * Math.min(1, dt * 10);
       bot.vel.z += (wishZ - bot.vel.z) * Math.min(1, dt * 10);
 
+      this.prevMoveScratch.x = bot.pos.x;
+      this.prevMoveScratch.y = bot.pos.y;
+      this.prevMoveScratch.z = bot.pos.z;
       bot.pos.x += bot.vel.x * dt;
       bot.pos.z += bot.vel.z * dt;
-      this.worldResolveHorizontal(bot.pos, BOT_RADIUS, BOT_HEIGHT);
+      this.worldResolveHorizontal(bot.pos, BOT_RADIUS, BOT_HEIGHT, this.prevMoveScratch);
 
       // Gentle bot-bot separation
       for (const other of this.bots) {
@@ -1975,7 +2027,7 @@ export class Dust2DmEngine {
     let hitHeadshot = false;
     let hitPoint: Vec3 | null = null;
 
-    if (this.phase === "playing") {
+    if (this.phase === "playing" && this.spawnProtectTimer <= 0) {
       const pHeight = this.playerCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
       const pHit = raycastZombieHit(
         origin,
@@ -2112,8 +2164,12 @@ export class Dust2DmEngine {
       grounded: this.playerGrounded,
       recoilPitch: this.recoilPitch,
       recoilYaw: this.recoilYaw,
+      swayX: this.swayX,
+      swayY: this.swayY,
       papTier: 0,
     });
+    this.swayX *= Math.max(0, 1 - dt * 12);
+    this.swayY *= Math.max(0, 1 - dt * 12);
   }
 
   // ---------------------------------------------------------------------------
@@ -2279,6 +2335,8 @@ export class Dust2DmEngine {
       -1.45,
       1.45,
     );
+    this.swayX = clamp(this.swayX - e.movementX * 0.0022, -1, 1);
+    this.swayY = clamp(this.swayY + e.movementY * 0.0022, -1, 1);
   };
 
   private readonly onMouseDown = (e: MouseEvent): void => {

@@ -33,8 +33,10 @@ export interface GlbWorldHandle {
   meshes: THREE.Mesh[];
   worldBox: THREE.Box3;
   center: Vec3;
+  verifiedSpawnPoints: Vec3[];
   getGroundHeightAt(x: number, y: number, z: number, stepHeight?: number): number | null;
   resolveHorizontal(pos: Vec3, radius: number, height: number, stepHeight?: number): void;
+  sweepHorizontal(prev: Vec3, next: Vec3, radius: number, height: number, stepHeight?: number): void;
   raycastWorld(origin: Vec3, dir: Vec3, maxDist: number): WorldHit | null;
   hasLineOfSight(from: Vec3, to: Vec3): boolean;
   findSafeSpawnPoint(nearX: number, nearZ: number, minRadius: number, maxRadius: number, refY?: number): Vec3 | null;
@@ -287,7 +289,191 @@ export async function loadDust2Glb(
   };
 
   const maxPlayableFloorY = worldBox.min.y + (worldBox.max.y - worldBox.min.y) * 0.44;
-  let referenceStreetY = worldBox.min.y + (worldBox.max.y - worldBox.min.y) * 0.22;
+  let referenceStreetY = 0.0;
+
+  // Measured open-plaza floor centroids from public/models/de_dust2.glb (verified by raycast below)
+  const SEED_PLAZAS: ReadonlyArray<[number, number, number]> = [
+    [3.8, 2.7, 28.1],
+    [19.5, -0.39, -19.7],
+    [12.4, -0.94, -19.8],
+    [-4.2, -1.41, -3.5],
+    [27.6, 0.86, 12.5],
+    [27.5, 1.73, 19.3],
+    [4.9, 1.32, 21.0],
+    [12.0, 0.66, 28.5],
+    [-19.7, 0.16, -27.8],
+    [12.4, 1.99, 44.5],
+    [12.0, 0.45, 20.7],
+    [26.7, 1.58, -26.9],
+    [4.1, 0.82, 36.0],
+    [11.3, 0.96, 35.5],
+    [36.4, -1.21, 20.1],
+    [35.7, 1.9, -3.2],
+    [-20.5, 1.21, 2.4],
+    [20.4, 0.1, 20.0],
+    [-20.2, 0.94, 27.7],
+    [4.9, -1.89, -19.3],
+    [-29.1, 1.72, -4.0],
+    [3.9, -1.04, 3.8],
+    [20.1, 0.68, 35.8],
+    [-27.7, -0.25, -20.3],
+    [35.9, 1.46, -27.3],
+    [-27.8, -0.34, 20.2],
+    [-28.8, 1.64, -36.8],
+    [-27.9, 0.13, -28.4],
+  ];
+
+  const isSpawnClear = (x: number, gy: number, z: number, minWallDist = 1.65): boolean => {
+    if (!hasHeadroom(x, gy, z)) return false;
+    rayOrigin.set(x, gy + 1.05, z);
+    for (let i = 0; i < RADIAL_DIRS.length; i++) {
+      const [dx, dz] = RADIAL_DIRS[i];
+      rayDir.set(dx, 0, dz);
+      raycaster.set(rayOrigin, rayDir);
+      raycaster.near = 0.05;
+      raycaster.far = minWallDist;
+      hitBuf.length = 0;
+      if (raycaster.intersectObjects(meshes, false, hitBuf).length > 0) {
+        return false;
+      }
+    }
+    return true;
+  };
+
+  // Build verified open-street spawn anchors on load (eliminates rooftop & inside-wall spawns!)
+  const verifiedSpawnPoints: Vec3[] = [];
+  for (const [sx, sy, sz] of SEED_PLAZAS) {
+    rayOrigin.set(sx, sy + 2.2, sz);
+    raycaster.set(rayOrigin, downDir);
+    raycaster.near = 0.05;
+    raycaster.far = 8.0;
+    hitBuf.length = 0;
+    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+    if (hits.length === 0) continue;
+    const h = hits[0];
+    if (h.face) {
+      normalMat.getNormalMatrix(h.object.matrixWorld);
+      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+      if (Math.abs(hitNormal.y) < 0.85) continue;
+    }
+    const gy = h.point.y;
+    if (gy < -4.5 || gy > 4.5) continue;
+    if (!isSpawnClear(sx, gy, sz, 1.55)) {
+      // Try 4 slight offsets around the plaza centroid
+      let found = false;
+      for (const [ox, oz] of [[2.2, 0], [-2.2, 0], [0, 2.2], [0, -2.2]]) {
+        const tx = sx + ox;
+        const tz = sz + oz;
+        rayOrigin.set(tx, gy + 2.0, tz);
+        raycaster.set(rayOrigin, downDir);
+        raycaster.near = 0.05;
+        raycaster.far = 5.0;
+        hitBuf.length = 0;
+        const oh = raycaster.intersectObjects(meshes, false, hitBuf);
+        if (oh.length === 0) continue;
+        const ogy = oh[0].point.y;
+        if (Math.abs(ogy - gy) > 1.2) continue;
+        if (isSpawnClear(tx, ogy, tz, 1.55)) {
+          verifiedSpawnPoints.push({ x: tx, y: ogy + 0.06, z: tz });
+          found = true;
+          break;
+        }
+      }
+      if (found) continue;
+      continue;
+    }
+    verifiedSpawnPoints.push({ x: sx, y: gy + 0.06, z: sz });
+  }
+  if (verifiedSpawnPoints.length > 0) {
+    referenceStreetY = verifiedSpawnPoints[0].y;
+  }
+
+  // Swept horizontal movement: blocks crossing through thin double-sided GLB walls!
+  const sweepHorizontal = (
+    prev: Vec3,
+    next: Vec3,
+    radius: number,
+    height: number,
+    stepHeight = MAX_STEP_UP,
+  ): void => {
+    const moveX = next.x - prev.x;
+    const moveZ = next.z - prev.z;
+    const moveDist = Math.hypot(moveX, moveZ);
+    if (moveDist > 0.002) {
+      const dirX = moveX / moveDist;
+      const dirZ = moveZ / moveDist;
+      const probeDist = moveDist + radius + 0.14;
+      const heights = [stepHeight + 0.22, Math.min(height - 0.22, 1.38)];
+      let clampedDist = moveDist;
+      let hitNx = 0;
+      let hitNz = 0;
+      let blocked = false;
+      for (const hOff of heights) {
+        rayOrigin.set(prev.x, prev.y + hOff, prev.z);
+        rayDir.set(dirX, 0, dirZ);
+        raycaster.set(rayOrigin, rayDir);
+        raycaster.near = 0.01;
+        raycaster.far = probeDist;
+        hitBuf.length = 0;
+        const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          let isWall = true;
+          let nx = -dirX;
+          let nz = -dirZ;
+          if (hit.face) {
+            normalMat.getNormalMatrix(hit.object.matrixWorld);
+            hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+            if (Math.abs(hitNormal.y) > 0.6) {
+              isWall = false;
+            } else {
+              if (hitNormal.x * dirX + hitNormal.z * dirZ > 0) hitNormal.negate();
+              const nLen = Math.hypot(hitNormal.x, hitNormal.z);
+              if (nLen > 0.1) {
+                nx = hitNormal.x / nLen;
+                nz = hitNormal.z / nLen;
+              }
+            }
+          }
+          if (isWall) {
+            const safe = Math.max(0, hit.distance - (radius + 0.14));
+            if (safe < clampedDist) {
+              clampedDist = safe;
+              hitNx = nx;
+              hitNz = nz;
+              blocked = true;
+            }
+          }
+        }
+      }
+      if (blocked) {
+        const rem = moveDist - clampedDist;
+        const dot = moveX * hitNx + moveZ * hitNz;
+        const slideX = moveX - hitNx * dot;
+        const slideZ = moveZ - hitNz * dot;
+        const sLen = Math.hypot(slideX, slideZ);
+        next.x = prev.x + dirX * clampedDist;
+        next.z = prev.z + dirZ * clampedDist;
+        if (sLen > 0.001 && rem > 0.001) {
+          const sx = slideX / sLen;
+          const sz = slideZ / sLen;
+          const sAmt = Math.min(rem, sLen) * 0.85;
+          rayOrigin.set(next.x, prev.y + 1.0, next.z);
+          rayDir.set(sx, 0, sz);
+          raycaster.set(rayOrigin, rayDir);
+          raycaster.near = 0.01;
+          raycaster.far = sAmt + radius + 0.14;
+          hitBuf.length = 0;
+          const sh = raycaster.intersectObjects(meshes, false, hitBuf);
+          const safeSlide =
+            sh.length > 0 ? Math.max(0, sh[0].distance - (radius + 0.14)) : sAmt;
+          next.x += sx * safeSlide;
+          next.z += sz * safeSlide;
+        }
+      }
+    }
+    resolveHorizontal(next, radius, height, stepHeight);
+  };
 
   const findSafeSpawnPoint = (
     nearX: number,
@@ -296,10 +482,34 @@ export async function loadDust2Glb(
     maxRadius: number,
     refY?: number,
   ): Vec3 | null => {
+    // Prefer verified real Dust II street/plaza anchors (never rooftops or hollow walls!)
+    if (verifiedSpawnPoints.length > 0) {
+      const inBand: Vec3[] = [];
+      for (const p of verifiedSpawnPoints) {
+        const d = Math.hypot(p.x - nearX, p.z - nearZ);
+        if (d >= minRadius && d <= maxRadius) {
+          inBand.push(p);
+        }
+      }
+      if (inBand.length > 0) {
+        const pick = inBand[Math.floor(Math.random() * inBand.length)];
+        return { x: pick.x, y: pick.y, z: pick.z };
+      }
+      // Otherwise pick any verified anchor at least minRadius away
+      const far: Vec3[] = [];
+      for (const p of verifiedSpawnPoints) {
+        const d = Math.hypot(p.x - nearX, p.z - nearZ);
+        if (d >= minRadius) far.push(p);
+      }
+      if (far.length > 0) {
+        const pick = far[Math.floor(Math.random() * far.length)];
+        return { x: pick.x, y: pick.y, z: pick.z };
+      }
+    }
+
     const targetRefY = refY ?? referenceStreetY;
-    // Start slightly above street level so downward ray hits the street, NOT high rooftops above you!
-    const startY = Math.min(maxPlayableFloorY + 1.5, targetRefY + 2.8);
-    for (let attempt = 0; attempt < 36; attempt++) {
+    const startY = Math.min(maxPlayableFloorY + 1.2, targetRefY + 2.4);
+    for (let attempt = 0; attempt < 28; attempt++) {
       const angle = Math.random() * Math.PI * 2;
       const dist = minRadius + Math.random() * Math.max(0.5, maxRadius - minRadius);
       const x = nearX + Math.cos(angle) * dist;
@@ -315,42 +525,30 @@ export async function loadDust2Glb(
       rayOrigin.set(x, startY, z);
       raycaster.set(rayOrigin, downDir);
       raycaster.near = 0.05;
-      raycaster.far = 16;
-      const hits = raycaster.intersectObjects(meshes, false);
+      raycaster.far = 14;
+      hitBuf.length = 0;
+      const hits = raycaster.intersectObjects(meshes, false, hitBuf);
       if (hits.length === 0) continue;
       const hit = hits[0];
-      // Must be walkable flat/sloped ground (not a wall or roof edge)
       if (hit.face) {
         normalMat.getNormalMatrix(hit.object.matrixWorld);
         hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
-        if (Math.abs(hitNormal.y) < 0.78) continue;
+        if (Math.abs(hitNormal.y) < 0.85) continue;
       }
       const gy = hit.point.y;
-      // Reject rooftops and deep pits outside playable Dust II floor band
       if (gy > maxPlayableFloorY) continue;
-      if (Math.abs(gy - targetRefY) > 3.6) continue;
-      if (!hasHeadroom(x, gy, z)) continue;
-      // Ensure wide open clearance on all 4 cardinal directions (never inside walls/crates/narrow roofs)
-      let clear = true;
-      rayOrigin.set(x, gy + 1.0, z);
-      for (let dIdx = 0; dIdx < 4; dIdx++) {
-        const [cdx, cdz] = RADIAL_DIRS[dIdx * 3];
-        rayDir.set(cdx, 0, cdz);
-        raycaster.set(rayOrigin, rayDir);
-        raycaster.near = 0.05;
-        raycaster.far = 1.45;
-        if (raycaster.intersectObjects(meshes, false).length > 0) {
-          clear = false;
-          break;
-        }
-      }
-      if (!clear) continue;
+      if (Math.abs(gy - targetRefY) > 3.2) continue;
+      if (!isSpawnClear(x, gy, z, 1.55)) continue;
       return { x, y: gy + 0.06, z };
     }
     return null;
   };
 
   const findPlayerStart = (): Vec3 => {
+    if (verifiedSpawnPoints.length > 0) {
+      const p = verifiedSpawnPoints[0];
+      return { x: p.x, y: p.y, z: p.z };
+    }
     // Probe central open Dust II lanes first (Mid / T Spawn / Site plazas)
     const probes: Array<[number, number]> = [
       [0, 0],
@@ -410,8 +608,10 @@ export async function loadDust2Glb(
     meshes,
     worldBox,
     center: { x: centerVec.x, y: centerVec.y, z: centerVec.z },
+    verifiedSpawnPoints,
     getGroundHeightAt,
     resolveHorizontal,
+    sweepHorizontal,
     raycastWorld,
     hasLineOfSight,
     findSafeSpawnPoint,

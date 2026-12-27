@@ -1,5 +1,11 @@
 import type { WeaponId, ZombieArchetype } from "./types";
 
+interface NoiseOptions {
+  attack?: number;
+  pan?: number;
+  onEnded?: () => void;
+}
+
 function clamp(v: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, v));
 }
@@ -19,10 +25,12 @@ export class Cs2Audio {
   private sfxBus: GainNode | null = null;
   private musicGain: GainNode | null = null;
   private compressor: DynamicsCompressorNode | null = null;
-  private slapbackInput: GainNode | null = null;
-  private slapbackDelay: DelayNode | null = null;
-  private slapbackFilter: BiquadFilterNode | null = null;
-  private slapbackFeedback: GainNode | null = null;
+  private gunBus: WaveShaperNode | null = null;
+  private outputCeiling: WaveShaperNode | null = null;
+  private canyonInput: BiquadFilterNode | null = null;
+  private canyonConvolver: ConvolverNode | null = null;
+  private canyonReturn: GainNode | null = null;
+  private readonly activeSources = new Map<AudioScheduledSourceNode, () => void>();
 
   private whiteBuffer: AudioBuffer | null = null;
   private pinkBuffer: AudioBuffer | null = null;
@@ -77,7 +85,18 @@ export class Cs2Audio {
   private setupGraph(ctx: AudioContext): void {
     const master = ctx.createGain();
     master.gain.value = this.muted ? 0 : 1;
-    master.connect(ctx.destination);
+    const outputCeiling = ctx.createWaveShaper();
+    const ceilingCurve = new Float32Array(4097);
+    for (let i = 0; i < ceilingCurve.length; i++) {
+      const sample = (2 * i) / (ceilingCurve.length - 1) - 1;
+      const magnitude = Math.abs(sample);
+      ceilingCurve[i] = magnitude <= 0.78
+        ? sample
+        : Math.sign(sample) * (0.78 + 0.19 * Math.tanh((magnitude - 0.78) / 0.19));
+    }
+    outputCeiling.curve = ceilingCurve;
+    master.connect(outputCeiling);
+    outputCeiling.connect(ctx.destination);
 
     const sfxGain = ctx.createGain();
     sfxGain.gain.value = this.sfxVolume;
@@ -95,26 +114,31 @@ export class Cs2Audio {
     sfxBus.gain.value = 1.0;
     sfxBus.connect(compressor);
 
-    // Subtle desert slapback echo (Dust II outdoor canyon reflection)
-    const slapIn = ctx.createGain();
-    slapIn.gain.value = 1.0;
-    const slapDelay = ctx.createDelay(0.5);
-    slapDelay.delayTime.value = 0.128;
-    const slapFilter = ctx.createBiquadFilter();
-    slapFilter.type = "bandpass";
-    slapFilter.frequency.value = 980;
-    slapFilter.Q.value = 0.65;
-    const slapFb = ctx.createGain();
-    slapFb.gain.value = 0.28;
-    const slapOut = ctx.createGain();
-    slapOut.gain.value = 0.34;
+    const gunBus = ctx.createWaveShaper();
+    const driveCurve = new Float32Array(4097);
+    for (let i = 0; i < driveCurve.length; i++) {
+      const sample = (2 * i) / (driveCurve.length - 1) - 1;
+      driveCurve[i] = 0.86 * Math.tanh(1.6 * sample);
+    }
+    gunBus.curve = driveCurve;
+    gunBus.oversample = "2x";
+    gunBus.connect(sfxBus);
 
-    slapIn.connect(slapDelay);
-    slapDelay.connect(slapFilter);
-    slapFilter.connect(slapFb);
-    slapFb.connect(slapDelay);
-    slapFilter.connect(slapOut);
-    slapOut.connect(sfxBus);
+    const canyonInput = ctx.createBiquadFilter();
+    canyonInput.type = "highpass";
+    canyonInput.frequency.value = 155;
+    canyonInput.Q.value = 0.7;
+
+    const canyonConvolver = ctx.createConvolver();
+    // The impulse is explicitly scaled, so send levels stay predictable.
+    canyonConvolver.normalize = false;
+    canyonConvolver.buffer = this.buildCanyonImpulse(ctx);
+
+    const canyonReturn = ctx.createGain();
+    canyonReturn.gain.value = 0.82;
+    canyonInput.connect(canyonConvolver);
+    canyonConvolver.connect(canyonReturn);
+    canyonReturn.connect(sfxBus);
 
     const musicGain = ctx.createGain();
     musicGain.gain.value = this.musicVolume;
@@ -125,10 +149,57 @@ export class Cs2Audio {
     this.compressor = compressor;
     this.sfxBus = sfxBus;
     this.musicGain = musicGain;
-    this.slapbackInput = slapIn;
-    this.slapbackDelay = slapDelay;
-    this.slapbackFilter = slapFilter;
-    this.slapbackFeedback = slapFb;
+    this.gunBus = gunBus;
+    this.outputCeiling = outputCeiling;
+    this.canyonInput = canyonInput;
+    this.canyonConvolver = canyonConvolver;
+    this.canyonReturn = canyonReturn;
+  }
+
+  private buildCanyonImpulse(ctx: AudioContext): AudioBuffer {
+    const sr = ctx.sampleRate;
+    const duration = 1.35;
+    const impulse = ctx.createBuffer(2, Math.round(sr * duration), sr);
+
+    // Uneven wall distances produce isolated early returns and broader late echoes.
+    const reflections = [
+      { left: 0.036, right: 0.049, level: 0.36, width: 0.006 },
+      { left: 0.082, right: 0.067, level: 0.29, width: 0.011 },
+      { left: 0.136, right: 0.159, level: 0.24, width: 0.018 },
+      { left: 0.223, right: 0.197, level: 0.18, width: 0.027 },
+      { left: 0.318, right: 0.354, level: 0.13, width: 0.046 },
+      { left: 0.481, right: 0.439, level: 0.075, width: 0.065 },
+      { left: 0.654, right: 0.705, level: 0.038, width: 0.085 },
+    ];
+    // Scale the diffuse field to hold roughly the same energy at different sample rates.
+    const noiseScale = Math.sqrt(48000 / sr);
+    for (let channel = 0; channel < 2; channel++) {
+      const data = impulse.getChannelData(channel);
+      for (const { left, right, level, width } of reflections) {
+        const start = Math.round((channel === 0 ? left : right) * sr);
+        const length = Math.round(width * sr);
+        const smoothing = 1 - Math.exp(-2 * Math.PI * (5200 - 4200 * left) / sr);
+        let reflection = 0;
+        data[start] += level * 0.3;
+        for (let i = 1; i < length; i++) {
+          reflection += smoothing * (randRange(-1, 1) - reflection);
+          const envelope = Math.min(1, i / (0.001 * sr)) * Math.pow(1 - i / length, 2);
+          data[start + i] += reflection * envelope * level * 0.1 * noiseScale;
+        }
+      }
+
+      let filtered = 0;
+      for (let i = Math.round(0.095 * sr); i < data.length; i++) {
+        const t = i / sr;
+        const cutoff = 3600 * Math.exp(-1.8 * t);
+        const smoothing = 1 - Math.exp(-2 * Math.PI * cutoff / sr);
+        filtered += smoothing * (randRange(-1, 1) - filtered);
+        const fadeIn = Math.min(1, (t - 0.095) / 0.14);
+        const fadeOut = Math.min(1, (duration - t) / 0.12);
+        data[i] += filtered * fadeIn * fadeOut * Math.exp(-5.3 * t) * 0.019 * noiseScale;
+      }
+    }
+    return impulse;
   }
 
   private buildBuffers(ctx: AudioContext): void {
@@ -172,7 +243,8 @@ export class Cs2Audio {
     const crack = ctx.createBuffer(1, crackLen, sr);
     const cData = crack.getChannelData(0);
     for (let i = 0; i < crackLen; i++) {
-      const env = Math.exp((-i / crackLen) * 11);
+      const t = i / sr;
+      const env = 0.72 * Math.exp(-t / 0.013) + 0.28 * Math.exp(-t / 0.058);
       cData[i] = (Math.random() * 2 - 1) * env;
     }
     this.crackBuffer = crack;
@@ -217,13 +289,29 @@ export class Cs2Audio {
     return { ctx: this.ctx, bus: this.sfxBus };
   }
 
-  private connectSlapback(node: AudioNode, amount: number): GainNode | null {
-    if (!this.ctx || !this.slapbackInput || amount <= 0) return null;
+  private connectCanyonSend(node: AudioNode, amount: number): GainNode | null {
+    if (!this.ctx || !this.canyonInput || amount <= 0) return null;
     const send = this.ctx.createGain();
     send.gain.value = amount;
     node.connect(send);
-    send.connect(this.slapbackInput);
+    send.connect(this.canyonInput);
     return send;
+  }
+
+  private trackSource(
+    source: AudioScheduledSourceNode,
+    nodes: (AudioNode | null)[],
+    onEnded?: () => void,
+  ): void {
+    const release = () => {
+      if (!this.activeSources.delete(source)) return;
+      source.onended = null;
+      source.disconnect();
+      for (const node of nodes) node?.disconnect();
+      onEnded?.();
+    };
+    this.activeSources.set(source, release);
+    source.onended = release;
   }
 
   private playNoiseBurst(
@@ -237,12 +325,16 @@ export class Cs2Audio {
     freqEnd: number,
     q: number,
     gainPeak: number,
-    slapAmount = 0,
+    reverbSend = 0,
+    options: NoiseOptions = {},
   ): void {
     if (!buffer) return;
     const src = ctx.createBufferSource();
     src.buffer = buffer;
-    const offset = Math.random() * Math.max(0, buffer.duration - duration - 0.02);
+    // The crack buffer has its own attack. Randomize only sustained noise.
+    const offset = buffer === this.crackBuffer
+      ? 0
+      : Math.random() * Math.max(0, buffer.duration - duration - 0.02);
 
     const filter = ctx.createBiquadFilter();
     filter.type = filterType;
@@ -257,19 +349,22 @@ export class Cs2Audio {
 
     const gain = ctx.createGain();
     gain.gain.setValueAtTime(0.0001, startTime);
-    gain.gain.linearRampToValueAtTime(gainPeak, startTime + Math.min(0.004, duration * 0.2));
+    const attack = Math.min(options.attack ?? 0.004, duration * 0.2);
+    gain.gain.linearRampToValueAtTime(gainPeak, startTime + attack);
     gain.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(dest);
-    const slapSend = slapAmount > 0 ? this.connectSlapback(gain, slapAmount) : null;
-    src.onended = () => {
-      src.disconnect();
-      filter.disconnect();
-      gain.disconnect();
-      slapSend?.disconnect();
-    };
+    const panner = options.pan === undefined ? null : ctx.createStereoPanner();
+    if (panner && options.pan !== undefined) {
+      panner.pan.value = options.pan;
+      gain.connect(panner);
+      panner.connect(dest);
+    } else {
+      gain.connect(dest);
+    }
+    const send = this.connectCanyonSend(panner ?? gain, reverbSend);
+    this.trackSource(src, [filter, gain, panner, send], options.onEnded);
 
     src.start(startTime, offset, duration + 0.02);
     src.stop(startTime + duration + 0.03);
@@ -285,7 +380,8 @@ export class Cs2Audio {
     freqEnd: number,
     gainPeak: number,
     attack = 0.003,
-    slapAmount = 0,
+    reverbSend = 0,
+    onEnded?: () => void,
   ): void {
     const osc = ctx.createOscillator();
     osc.type = type;
@@ -304,15 +400,41 @@ export class Cs2Audio {
 
     osc.connect(gain);
     gain.connect(dest);
-    const slapSend = slapAmount > 0 ? this.connectSlapback(gain, slapAmount) : null;
-    osc.onended = () => {
-      osc.disconnect();
-      gain.disconnect();
-      slapSend?.disconnect();
-    };
+    const send = this.connectCanyonSend(gain, reverbSend);
+    this.trackSource(osc, [gain, send], onEnded);
 
     osc.start(startTime);
     osc.stop(startTime + duration + 0.02);
+  }
+
+  private playAction(
+    ctx: AudioContext,
+    bus: AudioNode,
+    time: number,
+    pitch: number,
+    length: number,
+    weight: number,
+  ): void {
+    this.playNoiseBurst(ctx, bus, this.whiteBuffer, time, length, "bandpass",
+      pitch, pitch * 0.47, 2.6, weight, 0, { attack: 0.0007 });
+    this.playTone(ctx, bus, "triangle", time + 0.002, length * 0.72,
+      pitch * 0.24, pitch * 0.11, weight * 0.62, 0.0008);
+  }
+
+  private playBrassClink(
+    ctx: AudioContext,
+    bus: AudioNode,
+    time: number,
+    pitch: number,
+    weight: number,
+  ): void {
+    this.playNoiseBurst(ctx, bus, this.whiteBuffer, time, 0.015, "bandpass",
+      pitch * 1.5, pitch, 3.8, weight * 0.85, 0, { attack: 0.0005 });
+    this.playTone(ctx, bus, "sine", time, 0.049, pitch, pitch * 0.98, weight, 0.0007);
+    this.playTone(ctx, bus, "sine", time + 0.001, 0.031,
+      pitch * 1.67, pitch * 1.64, weight * 0.46, 0.0007);
+    this.playTone(ctx, bus, "sine", time + 0.039, 0.028,
+      pitch * 0.91, pitch * 0.88, weight * 0.39, 0.0007);
   }
 
   /**
@@ -323,94 +445,113 @@ export class Cs2Audio {
     const r = this.ready();
     if (!r) return;
     const { ctx, bus } = r;
+    const gun = this.gunBus ?? bus;
     const t = ctx.currentTime;
     const jitter = randRange(0.95, 1.05);
+    const snap = { attack: 0.00065 };
 
     switch (weaponId) {
       case "usp": {
-        // Crisp muted pff-thip suppressed pistol
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t, 0.065, "bandpass", 1900 * jitter, 750, 1.8, 0.28, 0.06);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.045, "lowpass", 1100, 320, 0.8, 0.22, 0);
-        this.playTone(ctx, bus, "triangle", t, 0.065, 220 * jitter, 68, 0.34, 0.002, 0);
-        this.playTone(ctx, bus, "square", t + 0.012, 0.022, 1600 * jitter, 900, 0.04, 0.001, 0);
+        this.playAction(ctx, bus, t + 0.006, 3100 * jitter, 0.022, 0.12);
+        this.playTone(ctx, gun, "triangle", t, 0.047, 275 * jitter, 97, 0.26, 0.0012);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t, 0.028, "bandpass",
+          2950 * jitter, 1350, 1.5, 0.53, 0.075, snap);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.004, 0.046, "bandpass",
+          1680, 760, 0.95, 0.37, 0.05);
+        this.playBrassClink(ctx, bus, t + randRange(0.18, 0.23), 3270 * jitter, 0.042);
         break;
       }
 
       case "deagle": {
-        // Massive booming hand-cannon crack + low punch
-        this.playTone(ctx, bus, "sine", t, 0.26, 175 * jitter, 34, 0.72, 0.002, 0.25);
-        this.playTone(ctx, bus, "sawtooth", t, 0.12, 140 * jitter, 42, 0.28, 0.002, 0.2);
-        this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.11, "bandpass", 1800 * jitter, 520, 0.85, 0.75, 0.55);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.34, "lowpass", 2400, 260, 0.7, 0.52, 0.45);
-        this.playTone(ctx, bus, "triangle", t + 0.01, 0.07, 2900 * jitter, 1400, 0.08, 0.001, 0.15);
+        this.playAction(ctx, bus, t + 0.011, 2480 * jitter, 0.028, 0.19);
+        this.playTone(ctx, gun, "sine", t + 0.001, 0.18, 228 * jitter, 49, 0.74, 0.0016, 0.24);
+        this.playTone(ctx, gun, "triangle", t + 0.004, 0.08, 337 * jitter, 102, 0.27, 0.0015, 0.19);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t, 0.086, "highpass",
+          1510 * jitter, 600, 0.75, 1.03, 0.78, snap);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.006, 0.17, "bandpass",
+          1050 * jitter, 230, 0.66, 0.51, 0.4);
+        this.playBrassClink(ctx, bus, t + randRange(0.24, 0.30), 2590 * jitter, 0.082);
         break;
       }
 
       case "p90": {
-        // Snappy high-rate plastic-metallic rattle
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t, 0.055, "bandpass", 2400 * jitter, 980, 1.4, 0.34, 0.14);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.07, "lowpass", 1800, 420, 1.0, 0.26, 0.08);
-        this.playTone(ctx, bus, "triangle", t, 0.055, 290 * jitter, 95, 0.30, 0.0015, 0);
-        this.playTone(ctx, bus, "square", t + 0.008, 0.018, 2200 * jitter, 1100, 0.05, 0.001, 0);
+        this.playAction(ctx, bus, t + 0.004, 3650 * jitter, 0.014, 0.12);
+        this.playTone(ctx, gun, "triangle", t, 0.044, 355 * jitter, 114, 0.34, 0.001);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t, 0.038, "highpass",
+          3100 * jitter, 1380, 0.8, 0.71, 0.25, snap);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.009, 0.043, "bandpass",
+          2240 * jitter, 1020, 1.45, 0.32, 0.13);
+        this.playBrassClink(ctx, bus, t + randRange(0.19, 0.24), 3630 * jitter, 0.035);
         break;
       }
 
       case "nova": {
-        // Thunderous wide shotgun boom + pump rack tail
-        this.playTone(ctx, bus, "sine", t, 0.32, 145 * jitter, 28, 0.78, 0.002, 0.3);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.38, "lowpass", 1900 * jitter, 180, 0.65, 0.72, 0.52);
-        this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.14, "bandpass", 1250 * jitter, 380, 0.7, 0.68, 0.42);
-        // Pump rack tail (*chck-clack*)
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t + 0.27, 0.055, "bandpass", 1700, 900, 2.5, 0.16, 0);
-        this.playTone(ctx, bus, "square", t + 0.28, 0.025, 520, 280, 0.07, 0.001, 0);
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t + 0.38, 0.05, "bandpass", 1200, 680, 2.2, 0.19, 0);
-        this.playTone(ctx, bus, "triangle", t + 0.385, 0.03, 390, 190, 0.11, 0.001, 0);
+        this.playAction(ctx, bus, t + 0.005, 1760 * jitter, 0.025, 0.15);
+        this.playTone(ctx, gun, "sine", t + 0.002, 0.24, 185 * jitter, 38, 0.78, 0.002, 0.31);
+        this.playTone(ctx, gun, "triangle", t + 0.004, 0.115, 228 * jitter, 62, 0.29, 0.002, 0.22);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t, 0.12, "bandpass",
+          1750 * jitter, 430, 0.65, 1.10, 0.67, snap);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.002, 0.082, "highpass",
+          2260, 720, 0.75, 0.43, 0.37, { ...snap, pan: -0.54 });
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.007, 0.102, "bandpass",
+          2510, 590, 0.68, 0.49, 0.39, { ...snap, pan: 0.54 });
+        this.playAction(ctx, bus, t + 0.32, 2050, 0.050, 0.19);
+        this.playAction(ctx, bus, t + 0.397, 1370, 0.032, 0.25);
+        this.playBrassClink(ctx, bus, t + randRange(0.33, 0.34), 1840 * jitter, 0.075);
         break;
       }
 
       case "m4a4": {
-        // Tight tactical rifle bark
-        this.playTone(ctx, bus, "triangle", t, 0.11, 210 * jitter, 58, 0.46, 0.0015, 0.15);
-        this.playTone(ctx, bus, "sine", t, 0.14, 155 * jitter, 42, 0.38, 0.002, 0);
-        this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.085, "bandpass", 2100 * jitter, 760, 1.0, 0.56, 0.35);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.16, "lowpass", 2600, 380, 0.8, 0.34, 0.26);
+        // The legacy weapon ID uses the suppressed rifle sound.
+        this.playAction(ctx, bus, t + 0.012, 2680 * jitter, 0.021, 0.18);
+        this.playTone(ctx, gun, "triangle", t, 0.068, 209 * jitter, 63, 0.40, 0.0014);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t, 0.067, "bandpass",
+          1350 * jitter, 455, 0.82, 0.66, 0.10, snap);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t + 0.004, 0.033, "bandpass",
+          3480 * jitter, 1470, 1.7, 0.69, 0.14, snap);
+        this.playBrassClink(ctx, bus, t + randRange(0.21, 0.28), 2850 * jitter, 0.054);
         break;
       }
 
       case "ak47": {
-        // Iconic heavy woody thud-crack
-        this.playTone(ctx, bus, "sawtooth", t, 0.16, 155 * jitter, 40, 0.36, 0.002, 0.18);
-        this.playTone(ctx, bus, "sine", t, 0.20, 130 * jitter, 34, 0.56, 0.002, 0.14);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.22, "bandpass", 720 * jitter, 220, 0.9, 0.58, 0.35);
-        this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.10, "bandpass", 1600 * jitter, 540, 0.95, 0.62, 0.42);
-        this.playTone(ctx, bus, "triangle", t + 0.02, 0.035, 340 * jitter, 140, 0.14, 0.001, 0);
+        this.playAction(ctx, bus, t + 0.009, 2190 * jitter, 0.029, 0.18);
+        this.playTone(ctx, gun, "triangle", t + 0.002, 0.102, 363 * jitter, 104, 0.46, 0.0015, 0.25);
+        this.playTone(ctx, gun, "sine", t + 0.004, 0.14, 166 * jitter, 48, 0.65, 0.002, 0.18);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t, 0.074, "highpass",
+          1900 * jitter, 720, 0.83, 0.95, 0.59, snap);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.005, 0.113, "bandpass",
+          815 * jitter, 290, 1.12, 0.68, 0.37);
+        this.playBrassClink(ctx, bus, t + randRange(0.21, 0.28), 2710 * jitter, 0.064);
         break;
       }
 
       case "awp": {
-        // Colossal echoing sniper cannon + bolt cycle tail
-        this.playTone(ctx, bus, "sine", t, 0.52, 165 * jitter, 22, 0.88, 0.002, 0.48);
-        this.playTone(ctx, bus, "sawtooth", t, 0.28, 120 * jitter, 28, 0.34, 0.002, 0.35);
-        this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.18, "highpass", 1400 * jitter, 420, 0.6, 0.82, 0.72);
-        this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.62, "lowpass", 2800, 160, 0.55, 0.70, 0.68);
-        // Delayed metallic bolt cycle (*kchk-shnk-clack*)
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t + 0.42, 0.055, "bandpass", 2400, 1400, 3.0, 0.14, 0);
-        this.playTone(ctx, bus, "square", t + 0.44, 0.03, 980, 620, 0.05, 0.001, 0);
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t + 0.58, 0.07, "bandpass", 1900, 900, 2.2, 0.16, 0);
-        this.playTone(ctx, bus, "triangle", t + 0.66, 0.045, 420, 210, 0.10, 0.001, 0);
+        this.playAction(ctx, bus, t + 0.008, 1830 * jitter, 0.034, 0.16);
+        this.playTone(ctx, gun, "sine", t + 0.002, 0.32, 181 * jitter, 31, 0.86, 0.002, 0.48);
+        this.playTone(ctx, gun, "triangle", t + 0.005, 0.188, 245 * jitter, 68, 0.48, 0.003, 0.57);
+        this.playNoiseBurst(ctx, gun, this.crackBuffer, t, 0.134, "highpass",
+          1270 * jitter, 390, 0.72, 1.14, 0.93, snap);
+        this.playNoiseBurst(ctx, gun, this.whiteBuffer, t + 0.009, 0.27, "bandpass",
+          927 * jitter, 180, 0.69, 0.62, 0.68);
+        this.playBrassClink(ctx, bus, t + randRange(0.32, 0.34), 2050 * jitter, 0.074);
+        this.playAction(ctx, bus, t + 0.42, 2850, 0.063, 0.21);
+        this.playAction(ctx, bus, t + 0.528, 2280, 0.05, 0.18);
+        this.playAction(ctx, bus, t + 0.581, 1510, 0.025, 0.22);
         break;
       }
 
       case "knife": {
-        // Sharp metallic shing slash
-        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t, 0.14, "bandpass", 3600 * jitter, 1100, 2.4, 0.26, 0.08);
-        this.playTone(ctx, bus, "sine", t, 0.18, 2400 * jitter, 4100 * jitter, 0.05, 0.008, 0.08);
-        this.playTone(ctx, bus, "triangle", t + 0.01, 0.14, 3250 * jitter, 2800 * jitter, 0.04, 0.005, 0.05);
+        this.playAction(ctx, bus, t, 2300 * jitter, 0.018, 0.073);
+        this.playTone(ctx, bus, "triangle", t + 0.01, 0.057, 238 * jitter, 90, 0.12, 0.004);
+        this.playNoiseBurst(ctx, bus, this.whiteBuffer, t + 0.004, 0.14, "bandpass",
+          4100 * jitter, 890, 2.1, 0.46, 0.11, { attack: 0.009 });
+        this.playTone(ctx, bus, "sine", t + 0.011, 0.092, 3480 * jitter, 2370, 0.058, 0.004, 0.07);
+        // A quieter metallic tick as the blade settles in the grip.
+        this.playBrassClink(ctx, bus, t + 0.185, 3050 * jitter, 0.026);
         break;
       }
     }
 
-    // Subtle Pack-a-Punch futuristic metallic zing
     if (papTier > 0 && weaponId !== "knife") {
       const baseFreq = papTier >= 2 ? 1280 : 940;
       this.playTone(ctx, bus, "sine", t, 0.11, baseFreq * jitter, baseFreq * 0.35, 0.11, 0.001, 0.18);
@@ -460,16 +601,52 @@ export class Cs2Audio {
     const t = ctx.currentTime;
 
     if (headshot) {
-      // Iconic crunchy metallic helmet dink
-      this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.04, "bandpass", 3200, 1400, 1.6, 0.34);
-      this.playTone(ctx, bus, "sine", t, 0.14, 1880, 1620, 0.24, 0.001);
-      this.playTone(ctx, bus, "triangle", t, 0.16, 2740, 2410, 0.17, 0.001);
-      this.playTone(ctx, bus, "square", t, 0.045, 920, 460, 0.11, 0.001);
+      this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.026, "highpass",
+        2850, 940, 0.8, 0.49, 0, { attack: 0.00055 });
+      this.playNoiseBurst(ctx, bus, this.whiteBuffer, t, 0.072, "bandpass",
+        2460, 2460, 16, 0.24, 0, { attack: 0.0007 });
+      this.playTone(ctx, bus, "sine", t + 0.001, 0.108, 2460, 2448, 0.19, 0.001);
+      this.playTone(ctx, bus, "sine", t + 0.002, 0.073, 3685, 3650, 0.091, 0.001);
+      this.playTone(ctx, bus, "sine", t, 0.040, 5230, 5190, 0.061, 0.0007);
     } else {
-      // Crisp tactical hitmarker tick
-      this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.024, "bandpass", 2600, 1600, 2.0, 0.18);
-      this.playTone(ctx, bus, "triangle", t, 0.032, 1100, 560, 0.14, 0.001);
+      this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.017, "bandpass",
+        3100, 1750, 1.15, 0.38, 0, { attack: 0.00055 });
+      this.playTone(ctx, bus, "triangle", t, 0.018, 1770, 1150, 0.15, 0.0007);
     }
+  }
+
+  playUiHover(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+    this.playTone(ctx, bus, "sine", t, 0.026, 1460, 1270, 0.055, 0.001);
+    this.playTone(ctx, bus, "triangle", t, 0.014, 2160, 1770, 0.02, 0.0008);
+  }
+
+  playUiClick(): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+    this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.019, "bandpass",
+      2890, 1560, 1.6, 0.16, 0, { attack: 0.00065 });
+    this.playTone(ctx, bus, "triangle", t, 0.038, 940, 460, 0.13, 0.001);
+  }
+
+  playKillConfirm(streak: number): void {
+    const r = this.ready();
+    if (!r) return;
+    const { ctx, bus } = r;
+    const t = ctx.currentTime;
+    const lift = Number.isFinite(streak) ? clamp(Math.floor(streak) - 1, 0, 7) : 0;
+    const root = 392 * Math.pow(2, lift / 12);
+    this.playTone(ctx, bus, "sine", t, 0.18, 162, 47, 0.45, 0.002);
+    this.playTone(ctx, bus, "triangle", t, 0.060, 252, 89, 0.16, 0.0015);
+    this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.027, "bandpass",
+      1410, 700, 1.15, 0.19, 0, { attack: 0.0008 });
+    this.playTone(ctx, bus, "sine", t + 0.024, 0.095, root, root, 0.085, 0.003);
+    this.playTone(ctx, bus, "triangle", t + 0.072, 0.14, root * 1.5, root * 1.5, 0.068, 0.004);
   }
 
   playFootstep(surface: "sand" | "stone" | "metal", sprinting: boolean): void {
@@ -560,11 +737,11 @@ export class Cs2Audio {
     filter.connect(gain);
     gain.connect(bus);
 
+    this.trackSource(osc, [filter, gain], () => {
+      this.activeGroans = Math.max(0, this.activeGroans - 1);
+    });
     osc.start(t);
     osc.stop(t + dur + 0.03);
-    osc.onended = () => {
-      this.activeGroans = Math.max(0, this.activeGroans - 1);
-    };
   }
 
   playZombieDeath(): void {
@@ -588,9 +765,13 @@ export class Cs2Audio {
     const { ctx, bus } = r;
     const t = ctx.currentTime;
 
-    this.playTone(ctx, bus, "sine", t, 0.72, 118, 22, 0.85, 0.004, 0.35);
-    this.playNoiseBurst(ctx, bus, this.pinkBuffer, t, 0.85, "lowpass", 1450, 110, 0.7, 0.78, 0.55);
-    this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.22, "bandpass", 920, 260, 0.8, 0.62, 0.4);
+    this.playTone(ctx, bus, "sine", t + 0.003, 0.52, 148, 27, 0.82, 0.003, 0.38);
+    this.playNoiseBurst(ctx, bus, this.pinkBuffer, t + 0.009, 0.68, "lowpass",
+      1570, 115, 0.72, 0.78, 0.58);
+    this.playNoiseBurst(ctx, bus, this.crackBuffer, t, 0.14, "bandpass",
+      1860, 360, 0.73, 0.94, 0.75, { attack: 0.0009 });
+    this.playNoiseBurst(ctx, bus, this.whiteBuffer, t + 0.018, 0.30, "bandpass",
+      810, 165, 0.86, 0.40, 0.42);
   }
 
   playShockwave(): void {
@@ -690,7 +871,8 @@ export class Cs2Audio {
       osc.connect(filter);
       filter.connect(gain);
       gain.connect(bus);
-      this.connectSlapback(gain, 0.32);
+      const send = this.connectCanyonSend(gain, 0.32);
+      this.trackSource(osc, [filter, gain, send]);
 
       osc.start(t);
       osc.stop(t + 1.45);
@@ -943,36 +1125,33 @@ export class Cs2Audio {
     if (atten <= 0.01) return;
 
     const cutoff = 460 + Math.pow(inv, 1.8) * 6200;
-    const slapAmount = 0.12 + norm * 0.55;
+    const reverbSend = 0.16 + norm * 0.75;
 
-    // Dedicated distance filter & gain chain, disconnected once every layer ends
     const distFilter = ctx.createBiquadFilter();
     distFilter.type = "lowpass";
-    distFilter.frequency.setValueAtTime(cutoff, t);
+    distFilter.frequency.value = cutoff;
     distFilter.Q.value = 0.7;
 
     const distGain = ctx.createGain();
-    distGain.gain.setValueAtTime(atten, t);
-
+    distGain.gain.value = atten;
     distFilter.connect(distGain);
     distGain.connect(bus);
-    const slapSend = this.connectSlapback(distGain, slapAmount);
+    const send = this.connectCanyonSend(distGain, reverbSend);
 
+    const disconnectBus = () => {
+      distFilter.disconnect();
+      distGain.disconnect();
+      send?.disconnect();
+    };
     let activeNodes = 0;
     const releaseBus = () => {
-      activeNodes--;
-      if (activeNodes <= 0) {
-        distFilter.disconnect();
-        distGain.disconnect();
-        slapSend?.disconnect();
-      }
+      if (--activeNodes === 0) disconnectBus();
     };
 
     const spawnNoise = (
       buffer: AudioBuffer | null,
-      offsetDelay: number,
       dur: number,
-      fType: BiquadFilterType,
+      filterType: BiquadFilterType,
       fStart: number,
       fEnd: number,
       q: number,
@@ -980,119 +1159,82 @@ export class Cs2Audio {
     ) => {
       if (!buffer) return;
       activeNodes++;
-      const start = t + offsetDelay;
-      const src = ctx.createBufferSource();
-      src.buffer = buffer;
-      const offset = Math.random() * Math.max(0, buffer.duration - dur - 0.02);
-
-      const f = ctx.createBiquadFilter();
-      f.type = fType;
-      f.Q.value = q;
-      f.frequency.setValueAtTime(Math.max(40, fStart), start);
-      if (fEnd !== fStart) {
-        f.frequency.exponentialRampToValueAtTime(Math.max(40, fEnd), start + dur);
-      }
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, start);
-      g.gain.linearRampToValueAtTime(peak, start + Math.min(0.005, dur * 0.2));
-      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-
-      src.connect(f);
-      f.connect(g);
-      g.connect(distFilter);
-      src.onended = () => {
-        src.disconnect();
-        f.disconnect();
-        g.disconnect();
-        releaseBus();
-      };
-      src.start(start, offset, dur + 0.02);
-      src.stop(start + dur + 0.03);
+      this.playNoiseBurst(ctx, distFilter, buffer, t, dur, filterType, fStart, fEnd,
+        q, peak, 0, { attack: 0.0012, onEnded: releaseBus });
     };
 
     const spawnTone = (
       type: OscillatorType,
-      offsetDelay: number,
       dur: number,
       fStart: number,
       fEnd: number,
       peak: number,
     ) => {
       activeNodes++;
-      const start = t + offsetDelay;
-      const osc = ctx.createOscillator();
-      osc.type = type;
-      osc.frequency.setValueAtTime(Math.max(20, fStart), start);
-      if (fEnd !== fStart) {
-        osc.frequency.exponentialRampToValueAtTime(Math.max(20, fEnd), start + dur);
-      }
-
-      const g = ctx.createGain();
-      g.gain.setValueAtTime(0.0001, start);
-      g.gain.linearRampToValueAtTime(peak, start + 0.003);
-      g.gain.exponentialRampToValueAtTime(0.0001, start + dur);
-
-      osc.connect(g);
-      g.connect(distFilter);
-      osc.onended = () => {
-        osc.disconnect();
-        g.disconnect();
-        releaseBus();
-      };
-      osc.start(start);
-      osc.stop(start + dur + 0.02);
+      this.playTone(ctx, distFilter, type, t, dur, fStart, fEnd, peak, 0.003, 0, releaseBus);
     };
 
     switch (weaponId) {
       case "usp":
-        spawnNoise(this.whiteBuffer, 0, 0.06, "bandpass", 1800 * j, 700, 1.5, 0.28);
-        spawnTone("triangle", 0, 0.055, 210 * j, 65, 0.28);
+        spawnNoise(this.whiteBuffer, 0.06, "bandpass", 1800 * j, 700, 1.5, 0.28);
+        spawnTone("triangle", 0.055, 210 * j, 65, 0.28);
         break;
       case "deagle":
-        spawnTone("sine", 0, 0.24, 170 * j, 34, 0.7);
-        spawnNoise(this.crackBuffer, 0, 0.1, "bandpass", 1700 * j, 480, 0.85, 0.68);
-        spawnNoise(this.pinkBuffer, 0, 0.36 + norm * 0.18, "lowpass", 2200, 220, 0.7, 0.5);
+        spawnTone("sine", 0.24, 170 * j, 34, 0.7);
+        spawnNoise(this.crackBuffer, 0.1, "bandpass", 1700 * j, 480, 0.85, 0.68);
+        spawnNoise(this.pinkBuffer, 0.36 + norm * 0.18, "lowpass", 2200, 220, 0.7, 0.5);
         break;
       case "p90":
-        spawnNoise(this.whiteBuffer, 0, 0.05, "bandpass", 2300 * j, 920, 1.3, 0.32);
-        spawnTone("triangle", 0, 0.05, 280 * j, 92, 0.24);
+        spawnNoise(this.whiteBuffer, 0.05, "bandpass", 2300 * j, 920, 1.3, 0.32);
+        spawnTone("triangle", 0.05, 280 * j, 92, 0.24);
         break;
       case "nova":
-        spawnTone("sine", 0, 0.3, 140 * j, 28, 0.74);
-        spawnNoise(this.pinkBuffer, 0, 0.4 + norm * 0.16, "lowpass", 1800 * j, 160, 0.65, 0.66);
-        spawnNoise(this.crackBuffer, 0, 0.12, "bandpass", 1200 * j, 340, 0.7, 0.56);
+        spawnTone("sine", 0.3, 140 * j, 28, 0.74);
+        spawnNoise(this.pinkBuffer, 0.4 + norm * 0.16, "lowpass", 1800 * j, 160, 0.65, 0.66);
+        spawnNoise(this.crackBuffer, 0.12, "bandpass", 1200 * j, 340, 0.7, 0.56);
         break;
       case "m4a4":
-        spawnTone("triangle", 0, 0.11, 205 * j, 56, 0.42);
-        spawnNoise(this.crackBuffer, 0, 0.08, "bandpass", 2050 * j, 720, 1.0, 0.54);
-        spawnNoise(this.pinkBuffer, 0, 0.18 + norm * 0.14, "lowpass", 2400, 320, 0.8, 0.36);
+        spawnTone("triangle", 0.07, 205 * j, 60, 0.36);
+        spawnNoise(this.whiteBuffer, 0.07, "bandpass", 1350 * j, 470, 0.82, 0.51);
+        spawnNoise(this.crackBuffer, 0.035, "bandpass", 3150 * j, 1320, 1.5, 0.41);
         break;
       case "ak47":
-        spawnTone("sine", 0, 0.19, 132 * j, 34, 0.54);
-        spawnNoise(this.pinkBuffer, 0, 0.24 + norm * 0.16, "bandpass", 700 * j, 200, 0.9, 0.56);
-        spawnNoise(this.crackBuffer, 0, 0.1, "bandpass", 1550 * j, 500, 0.95, 0.58);
+        spawnTone("sine", 0.19, 132 * j, 34, 0.54);
+        spawnNoise(this.pinkBuffer, 0.24 + norm * 0.16, "bandpass", 700 * j, 200, 0.9, 0.56);
+        spawnNoise(this.crackBuffer, 0.1, "bandpass", 1550 * j, 500, 0.95, 0.58);
         break;
       case "awp":
-        spawnTone("sine", 0, 0.54, 160 * j, 22, 0.86);
-        spawnNoise(this.crackBuffer, 0, 0.16, "highpass", 1300 * j, 380, 0.6, 0.78);
-        spawnNoise(this.pinkBuffer, 0, 0.65 + norm * 0.3, "lowpass", 2500, 140, 0.55, 0.7);
+        spawnTone("sine", 0.54, 160 * j, 22, 0.86);
+        spawnNoise(this.crackBuffer, 0.16, "highpass", 1300 * j, 380, 0.6, 0.78);
+        spawnNoise(this.pinkBuffer, 0.65 + norm * 0.3, "lowpass", 2500, 140, 0.55, 0.7);
         break;
       case "knife":
-        spawnNoise(this.whiteBuffer, 0, 0.11, "bandpass", 3400 * j, 1000, 2.2, 0.22);
+        spawnNoise(this.whiteBuffer, 0.11, "bandpass", 3400 * j, 1000, 2.2, 0.22);
         break;
     }
 
-    if (activeNodes === 0) {
-      distFilter.disconnect();
-      distGain.disconnect();
-      slapSend?.disconnect();
-    }
+    if (activeNodes === 0) disconnectBus();
   }
 
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    for (const [source, release] of this.activeSources) {
+      source.stop();
+      release();
+    }
+
+    if (this.canyonConvolver) this.canyonConvolver.buffer = null;
+    if (this.gunBus) this.gunBus.curve = null;
+    if (this.outputCeiling) this.outputCeiling.curve = null;
+    for (const node of [
+      this.canyonInput, this.canyonConvolver, this.canyonReturn, this.gunBus,
+      this.sfxBus, this.compressor, this.sfxGain, this.musicGain,
+      this.masterGain, this.outputCeiling,
+    ]) {
+      node?.disconnect();
+    }
+
     const ctx = this.ctx;
     this.ctx = null;
     this.masterGain = null;
@@ -1100,14 +1242,15 @@ export class Cs2Audio {
     this.sfxBus = null;
     this.musicGain = null;
     this.compressor = null;
-    this.slapbackInput = null;
-    this.slapbackDelay = null;
-    this.slapbackFilter = null;
-    this.slapbackFeedback = null;
+    this.gunBus = null;
+    this.outputCeiling = null;
+    this.canyonInput = null;
+    this.canyonConvolver = null;
+    this.canyonReturn = null;
     this.whiteBuffer = null;
     this.pinkBuffer = null;
     this.crackBuffer = null;
-    if (ctx) {
+    if (ctx && ctx.state !== "closed") {
       void ctx.close().catch(() => {
         // Ignore close errors.
       });
