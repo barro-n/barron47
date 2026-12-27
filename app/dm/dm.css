@@ -802,6 +802,28 @@
   transform: rotate(45deg);
 }
 
+.dm-hitmarker.is-kill span {
+  height: 3px;
+  background: #ffd166;
+}
+
+.dm-hitmarker i {
+  position: absolute;
+  inset: -4px;
+  border: 1px solid #ffd166;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px #000;
+}
+
+.dm-spawn-protection {
+  margin-top: 8px;
+  color: #b9f4da;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-shadow: 0 1px 3px #000, 0 1px 5px #000;
+}
+
 /* AWP Mil-Dot Scope */
 .dm-scope {
   position: absolute;
@@ -856,6 +878,12 @@
   transform: translate(-50%, -50%);
   background: var(--cs-red);
 }
+
+.dm-scope.is-unstable .dm-scope-dot {
+  background: #ffb25c;
+  box-shadow: 0 0 0 3px rgba(255, 178, 92, 0.38);
+}
+
 
 .dm-scope-ticks-h {
   position: absolute;

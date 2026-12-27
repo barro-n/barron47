@@ -158,6 +158,8 @@ const INITIAL_HUD: DmHudSnapshot = {
   crosshairSpread: 0,
   hitMarker: 0,
   hitMarkerHeadshot: false,
+  hitMarkerKill: false,
+  spawnProtected: false,
   damageFlash: 0,
   damageDirAngle: 0,
   respawnTimer: 0,
@@ -569,7 +571,6 @@ export function DmApp({ visible = true }: DmAppProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
   const engineRef = useRef<Dust2DmEngine | null>(null);
-  const lastHudUpdateRef = useRef<number>(0);
 
   const [snapshot, setSnapshot] = useState<DmHudSnapshot>(INITIAL_HUD);
   const [menuTab, setMenuTab] = useState<MenuTab>("play");
@@ -585,31 +586,12 @@ export function DmApp({ visible = true }: DmAppProps) {
   );
   const [difficulty, setDifficulty] = useState<DmDifficulty>(readStoredDifficulty);
 
-  const phaseRef = useRef(snapshot.phase);
-  const mapLoadedRef = useRef(snapshot.mapLoaded);
-  useEffect(() => {
-    phaseRef.current = snapshot.phase;
-    mapLoadedRef.current = snapshot.mapLoaded;
-  }, [snapshot.phase, snapshot.mapLoaded]);
-
-  // Mount / unmount the Three.js Deathmatch engine
+  // Mount the engine once. It publishes HUD telemetry at 20 Hz plus combat and UI events.
   useEffect(() => {
     const host = canvasHostRef.current;
     if (!host) return;
 
-    const engine = new Dust2DmEngine(host, (next) => {
-      const now = performance.now();
-      const important =
-        next.phase !== phaseRef.current ||
-        next.mapLoaded !== mapLoadedRef.current ||
-        (next.loadingProgress ?? 0) >= 100;
-      if (important || now - lastHudUpdateRef.current >= 32) {
-        lastHudUpdateRef.current = now;
-        phaseRef.current = next.phase;
-        mapLoadedRef.current = next.mapLoaded;
-        setSnapshot(next);
-      }
-    });
+    const engine = new Dust2DmEngine(host, setSnapshot);
     engineRef.current = engine;
     engine.setSensitivity(readStoredNumber(STORAGE_KEYS.sensitivity, 1.0, 0.2, 2.5));
     engine.setSfxVolume(readStoredNumber(STORAGE_KEYS.sfxVolume, 0.7, 0, 1));
@@ -650,9 +632,7 @@ export function DmApp({ visible = true }: DmAppProps) {
   const launchWithLoadout = useCallback(
     (engine: Dust2DmEngine, starter: WeaponId) => {
       engine.startMatch();
-      if (starter !== "m4a4") {
-        engine.selectWeapon(starter);
-      }
+      engine.selectWeapon(starter);
     },
     [],
   );
@@ -676,9 +656,7 @@ export function DmApp({ visible = true }: DmAppProps) {
     const engine = engineRef.current;
     if (!engine) return;
     engine.restartMatch();
-    if (startingWeapon !== "m4a4") {
-      engine.selectWeapon(startingWeapon);
-    }
+    engine.selectWeapon(startingWeapon);
   }, [startingWeapon]);
 
   const handleReturnToMenu = useCallback(() => {
@@ -746,7 +724,7 @@ export function DmApp({ visible = true }: DmAppProps) {
   const armorVal = Math.max(0, Math.ceil(snapshot.armor));
   const hpPct = snapshot.maxHp > 0 ? Math.max(0, Math.min(100, (snapshot.hp / snapshot.maxHp) * 100)) : 0;
   const armorPct = snapshot.maxArmor > 0 ? Math.max(0, Math.min(100, (snapshot.armor / snapshot.maxArmor) * 100)) : 0;
-  const xhairGap = Math.round(4 + Math.min(28, snapshot.crosshairSpread * 18));
+  const xhairGap = Math.round(4 + Math.min(36, snapshot.crosshairSpread * 260));
   const dmgDeg = (snapshot.damageDirAngle * 180) / Math.PI;
   const isLowHp = snapshot.hp <= 30;
   const isLowAmmo =
@@ -786,7 +764,7 @@ export function DmApp({ visible = true }: DmAppProps) {
 
           {/* AWP Mil-Dot Scope */}
           {snapshot.scoped && (
-            <div className="dm-scope">
+            <div className={`dm-scope${snapshot.crosshairSpread > 0.006 ? " is-unstable" : ""}`}>
               <div className="dm-scope-ring" />
               <div className="dm-scope-h" />
               <div className="dm-scope-v" />
@@ -827,13 +805,14 @@ export function DmApp({ visible = true }: DmAppProps) {
           {/* Hitmarker X */}
           {snapshot.hitMarker > 0.02 && (
             <div
-              className={`dm-hitmarker ${snapshot.hitMarkerHeadshot ? "is-hs" : ""}`.trim()}
+              className={`dm-hitmarker${snapshot.hitMarkerHeadshot ? " is-hs" : ""}${snapshot.hitMarkerKill ? " is-kill" : ""}`}
               style={{ opacity: Math.min(1, snapshot.hitMarker) }}
             >
               <span />
               <span />
               <span />
               <span />
+              {snapshot.hitMarkerKill && <i />}
             </div>
           )}
 
@@ -878,6 +857,9 @@ export function DmApp({ visible = true }: DmAppProps) {
                 <strong>{snapshot.leaderName}</strong>
                 <span className="dm-leader-pts">{leaderKills}</span>
               </div>
+            )}
+            {snapshot.pointerLocked && snapshot.spawnProtected && (
+              <div className="dm-spawn-protection">SPAWN PROTECTED · FIRING ENDS IT</div>
             )}
             {!snapshot.pointerLocked && !snapshot.weaponMenuOpen && !snapshot.scoreboardOpen && (
               <div className="dm-unlock-strip">
@@ -1021,7 +1003,7 @@ export function DmApp({ visible = true }: DmAppProps) {
             </div>
             <div className="dm-kc-divider" />
             <div className="dm-kc-timer">
-              <div className="dm-kc-stat-label">Respawning</div>
+              <div className="dm-kc-stat-label">{snapshot.pointerLocked ? "Respawning" : "Click to resume"}</div>
               <div className="dm-kc-countdown">{Math.max(0, snapshot.respawnTimer).toFixed(1)}s</div>
             </div>
           </div>

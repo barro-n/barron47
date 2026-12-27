@@ -254,6 +254,10 @@ export class Cs2Audio {
     return this.disposed ? null : this.ctx;
   }
 
+  getSfxDestination(): AudioNode | null {
+    return this.disposed || this.muted || this.sfxVolume <= 0 ? null : this.sfxBus;
+  }
+
   getMusicDestination(): AudioNode | null {
     return this.disposed ? null : this.musicGain;
   }
@@ -1087,7 +1091,7 @@ export class Cs2Audio {
   /**
    * Distance-attenuated & lowpass-filtered gunshot for enemy bots fighting across Dust II.
    */
-  playDistanceShot(weaponId: WeaponId, distance: number): void {
+  playDistanceShot(weaponId: WeaponId, distance: number, pan = 0, occluded = false): void {
     const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (nowMs - this.lastDistShotMs < 38) return;
 
@@ -1121,7 +1125,7 @@ export class Cs2Audio {
           : weaponId === "knife"
             ? 0.22
             : 0.52;
-    const atten = inv * inv * baseGain;
+    const atten = inv * inv * baseGain * (occluded ? 0.45 : 1);
     if (atten <= 0.01) return;
 
     const cutoff = 460 + Math.pow(inv, 1.8) * 6200;
@@ -1129,18 +1133,25 @@ export class Cs2Audio {
 
     const distFilter = ctx.createBiquadFilter();
     distFilter.type = "lowpass";
-    distFilter.frequency.value = cutoff;
+    distFilter.frequency.value = occluded ? Math.min(960, cutoff) : cutoff;
     distFilter.Q.value = 0.7;
 
     const distGain = ctx.createGain();
     distGain.gain.value = atten;
     distFilter.connect(distGain);
-    distGain.connect(bus);
-    const send = this.connectCanyonSend(distGain, reverbSend);
+    const stereo = pan ? ctx.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = clamp(pan, -1, 1);
+      distGain.connect(stereo);
+    }
+    const output = stereo ?? distGain;
+    output.connect(bus);
+    const send = this.connectCanyonSend(output, reverbSend);
 
     const disconnectBus = () => {
       distFilter.disconnect();
       distGain.disconnect();
+      stereo?.disconnect();
       send?.disconnect();
     };
     let activeNodes = 0;

@@ -2,6 +2,7 @@
 // Fetches curated samples from /audio/weapons/*.wav and /audio/player/*.wav
 // with progress callbacks so the loading bar can show real status.
 
+import type { Cs2Audio } from "@/app/cs2/engine/audio";
 import type { WeaponId } from "@/app/cs2/engine/types";
 
 const SAMPLE_URLS: Record<string, string> = {
@@ -37,16 +38,19 @@ const SAMPLE_URLS: Record<string, string> = {
 
 export class CsSoundBank {
   private readonly buffers = new Map<string, AudioBuffer>();
+  private readonly abort = new AbortController();
+  private readonly voices = new Map<AudioBufferSourceNode, () => void>();
   private readonly rawBytes = new Map<string, ArrayBuffer>();
-  private loaded = false;
-  private decoded = false;
   private loadingPromise: Promise<void> | null = null;
   private disposed = false;
+  private ctx: AudioContext | null = null;
+
+  constructor(private readonly audio: Cs2Audio) {}
 
   public async preload(
     onProgress?: (fraction: number, label: string) => void,
   ): Promise<void> {
-    if (this.loaded) return;
+    if (this.disposed) return;
     if (this.loadingPromise) return this.loadingPromise;
 
     const entries = Object.entries(SAMPLE_URLS);
@@ -56,117 +60,127 @@ export class CsSoundBank {
       await Promise.all(
         entries.map(async ([key, url]) => {
           try {
-            const res = await fetch(url);
+            const res = await fetch(url, { signal: this.abort.signal });
             if (res.ok && !this.disposed) {
               const ab = await res.arrayBuffer();
-              this.rawBytes.set(key, ab);
+              if (this.ctx) void this.decode(key, ab, this.ctx);
+              else if (!this.disposed) this.rawBytes.set(key, ab);
             }
           } catch {
             // Silently skip missing optional samples
           } finally {
             done++;
-            onProgress?.(done / entries.length, `Loading CS sound effects (${done}/${entries.length})…`);
+            if (!this.disposed) onProgress?.(done / entries.length, `Loading CS sound effects (${done}/${entries.length})…`);
           }
         }),
       );
-      this.loaded = true;
     })();
 
     return this.loadingPromise;
   }
 
-  public async decodeAll(ctx: AudioContext): Promise<void> {
-    if (this.decoded || this.disposed) return;
-    this.decoded = true;
-    const entries = [...this.rawBytes.entries()];
+  public useContext(ctx: AudioContext | null): void {
+    if (!ctx || this.disposed || this.ctx === ctx) return;
+    this.ctx = ctx;
+    for (const [key, bytes] of this.rawBytes) void this.decode(key, bytes, ctx);
     this.rawBytes.clear();
-    await Promise.all(
-      entries.map(async ([key, ab]) => {
-        if (this.disposed) return;
-        try {
-          const decoded = await ctx.decodeAudioData(ab.slice(0));
-          if (!this.disposed) this.buffers.set(key, decoded);
-        } catch {
-          // Fallback to procedural SFX
-        }
-      }),
-    );
   }
 
-  public play(
-    ctx: AudioContext | null,
-    key: string,
-    volume = 0.7,
-    rateJitter = 0.03,
-    delaySec = 0,
-  ): boolean {
-    if (!ctx || ctx.state !== "running" || this.disposed) return false;
-    const buf = this.buffers.get(key);
-    if (!buf) return false;
+  private async decode(key: string, bytes: ArrayBuffer, ctx: AudioContext): Promise<void> {
+    if (this.disposed) return;
+    try {
+      const decoded = await ctx.decodeAudioData(bytes);
+      if (!this.disposed) this.buffers.set(key, decoded);
+    } catch {
+      // Use the procedural sound if a sample cannot decode.
+    }
+  }
 
-    const src = ctx.createBufferSource();
-    src.buffer = buf;
-    src.playbackRate.value = 1 + (Math.random() - 0.5) * 2 * rateJitter;
+  private play(key: string, volume: number, rateJitter: number, delaySec = 0, pan = 0, occluded = false): boolean {
+    const ctx = this.ctx;
+    const bus = this.audio.getSfxDestination();
+    const buffer = this.buffers.get(key);
+    if (!ctx || ctx.state !== "running" || !bus || this.disposed || !buffer) return false;
+    if (this.voices.size >= 32) return true;
 
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = 1 + (Math.random() - 0.5) * 2 * rateJitter;
     const gain = ctx.createGain();
-    gain.gain.value = Math.max(0.001, Math.min(1.5, volume));
+    gain.gain.value = volume;
+    source.connect(gain);
 
-    src.connect(gain);
-    gain.connect(ctx.destination);
-    src.onended = () => {
-      src.disconnect();
+    const stereo = pan ? ctx.createStereoPanner() : null;
+    if (stereo) {
+      stereo.pan.value = pan;
+      gain.connect(stereo);
+    }
+    const output = stereo ?? gain;
+    const filter = occluded ? ctx.createBiquadFilter() : null;
+    if (filter) {
+      filter.type = "lowpass";
+      filter.frequency.value = 960;
+      output.connect(filter);
+      filter.connect(bus);
+    } else {
+      output.connect(bus);
+    }
+
+    const release = () => {
+      source.onended = null;
+      source.disconnect();
       gain.disconnect();
+      stereo?.disconnect();
+      filter?.disconnect();
+      this.voices.delete(source);
     };
-    src.start(ctx.currentTime + delaySec);
+    this.voices.set(source, release);
+    source.onended = release;
+    source.start(ctx.currentTime + delaySec);
     return true;
   }
 
-  public playWeaponShot(
-    ctx: AudioContext | null,
-    id: WeaponId,
-    volume = 0.75,
-  ): boolean {
-    if (id === "knife") return this.play(ctx, "knife_slash", volume * 0.75, 0.06);
-    const ok = this.play(ctx, id, volume, 0.025);
-    if (!ok) return false;
-    if (id === "awp") this.play(ctx, "awp_boltback", volume * 0.65, 0.02, 0.34);
-    if (id === "nova") this.play(ctx, "nova_pump", volume * 0.6, 0.02, 0.28);
+  public playWeaponShot(id: WeaponId, volume = 0.75): boolean {
+    if (id === "knife") return this.play("knife_slash", volume * 0.75, 0.06);
+    if (!this.play(id, volume, 0.025)) return false;
+    if (id === "awp") this.play("awp_boltback", volume * 0.65, 0.02, 0.34);
+    if (id === "nova") this.play("nova_pump", volume * 0.6, 0.02, 0.28);
     return true;
   }
 
-  public playDistantWeapon(
-    ctx: AudioContext | null,
-    id: WeaponId,
-    distance: number,
-    sfxVolume = 0.75,
-  ): boolean {
-    if (!ctx || ctx.state !== "running" || this.disposed) return false;
+  public playDistantWeapon(id: WeaponId, distance: number, pan: number, occluded: boolean): boolean {
+    if (distance > 84) return true;
     const distKey = `${id}_dist`;
     const key = this.buffers.has(distKey) ? distKey : id;
-    const atten = Math.max(0, 1 - distance / 88);
-    if (atten <= 0.04) return false;
-    return this.play(ctx, key, sfxVolume * 0.52 * atten * atten, 0.04);
+    const attenuation = 1 - distance / 88;
+    return this.play(key, 0.52 * attenuation ** 2 * (occluded ? 0.45 : 1), 0.04, 0, pan, occluded);
   }
 
-  public playReload(ctx: AudioContext | null, id: WeaponId, volume = 0.6): void {
-    const outKey = this.buffers.has(`${id}_out`) ? `${id}_out` : "m4a4_out";
-    const inKey = this.buffers.has(`${id}_in`) ? `${id}_in` : "m4a4_in";
-    this.play(ctx, outKey, volume, 0.02, 0.05);
-    this.play(ctx, inKey, volume, 0.02, 0.78);
+  public playReload(id: WeaponId, stage: "out" | "in"): boolean {
+    const key = `${id}_${stage}`;
+    return this.play(this.buffers.has(key) ? key : `m4a4_${stage}`, 0.65, 0.02);
   }
 
-  public playDamage(ctx: AudioContext | null, volume = 0.65): boolean {
-    const key = Math.random() < 0.5 ? "damage1" : "damage2";
-    return this.play(ctx, key, volume, 0.04);
+  public playDamage(): boolean {
+    return this.play(Math.random() < 0.5 ? "damage1" : "damage2", 0.56, 0.04);
   }
 
-  public playDeath(ctx: AudioContext | null, volume = 0.72): boolean {
-    const key = Math.random() < 0.5 ? "death1" : "death2";
-    return this.play(ctx, key, volume, 0.04);
+  public playDeath(): boolean {
+    return this.play(Math.random() < 0.5 ? "death1" : "death2", 0.75, 0.04);
+  }
+
+  public stop(): void {
+    for (const [source, release] of this.voices) {
+      source.stop();
+      release();
+    }
   }
 
   public dispose(): void {
     this.disposed = true;
+    this.abort.abort();
+    this.stop();
+    this.ctx = null;
     this.buffers.clear();
     this.rawBytes.clear();
   }

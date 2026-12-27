@@ -53,6 +53,8 @@ export interface DmHudSnapshot {
   crosshairSpread: number;
   hitMarker: number;
   hitMarkerHeadshot: boolean;
+  hitMarkerKill: boolean;
+  spawnProtected: boolean;
   damageFlash: number;
   damageDirAngle: number;
   respawnTimer: number;

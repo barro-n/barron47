@@ -8,19 +8,7 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import type { GlbWorldHandle, WorldHit } from "@/app/cs2/engine/glb-world";
 import type { Vec3 } from "@/app/cs2/engine/types";
-
-let bvhPatched = false;
-function ensureBvhPatched(): void {
-  if (bvhPatched) return;
-  bvhPatched = true;
-  const proto = THREE.BufferGeometry.prototype as unknown as {
-    computeBoundsTree?: typeof computeBoundsTree;
-    disposeBoundsTree?: typeof disposeBoundsTree;
-  };
-  proto.computeBoundsTree = computeBoundsTree;
-  proto.disposeBoundsTree = disposeBoundsTree;
-  THREE.Mesh.prototype.raycast = acceleratedRaycast;
-}
+import { disposeMeshResources } from "./scene-resources";
 
 const ASSAULT_URL = "/models/cs_assault.glb";
 const BMW_URL = "/models/bmw_m3.glb";
@@ -102,7 +90,6 @@ export async function loadAssaultWithBmw(
   maxAnisotropy: number,
   onProgress?: (pct: number, status: string) => void,
 ): Promise<GlbWorldHandle> {
-  ensureBvhPatched();
   const report = (pct: number, status: string) => {
     onProgress?.(Math.max(0, Math.min(100, Math.round(pct))), status);
   };
@@ -176,17 +163,16 @@ export async function loadAssaultWithBmw(
   // Merge all 132 cs_assault meshes into ONE single BVH-accelerated collision mesh (100x faster raycasts!)
   let mergedCollider: THREE.Mesh | null = null;
   if (collisionGeos.length > 0) {
-    const mergedGeo = mergeGeometries(collisionGeos, false) as
-      | (THREE.BufferGeometry & { computeBoundsTree?: () => void })
-      | null;
+    const mergedGeo = mergeGeometries(collisionGeos, false);
     for (const g of collisionGeos) g.dispose();
     if (mergedGeo) {
-      mergedGeo.computeBoundsTree?.();
+      computeBoundsTree.call(mergedGeo);
       disposableGeos.push(mergedGeo);
-      const dummyMat = new THREE.MeshBasicMaterial();
+      const dummyMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
       disposableMats.push(dummyMat);
       mergedCollider = new THREE.Mesh(mergedGeo, dummyMat);
       mergedCollider.visible = false;
+      mergedCollider.raycast = acceleratedRaycast;
       meshes.push(mergedCollider);
     }
   }
@@ -367,46 +353,43 @@ export async function loadAssaultWithBmw(
   ): void => {
     const padded = radius + 0.1;
     // Fast single waist-height 6-ray solver (2 iterations max) on the merged BVH mesh
-    const checkHeights = [Math.min(height * 0.6, 0.72)];
+    const cy = pos.y + Math.min(height * 0.6, 0.72);
     for (let iter = 0; iter < 2; iter++) {
       let corrected = false;
-      for (let hIdx = 0; hIdx < checkHeights.length; hIdx++) {
-        const cy = pos.y + checkHeights[hIdx];
-        for (let i = 0; i < RADIAL_DIRS.length; i += 2) {
-          const [dx, dz] = RADIAL_DIRS[i];
-          rayOrigin.set(pos.x, cy, pos.z);
-          rayDir.set(dx, 0, dz);
-          raycaster.set(rayOrigin, rayDir);
-          raycaster.near = 0.01;
-          raycaster.far = padded;
-          hitBuf.length = 0;
-          const hits = raycaster.intersectObjects(meshes, false, hitBuf);
-          if (hits.length > 0) {
-            const hit = hits[0];
-            let isWall = true;
-            let nx = -dx;
-            let nz = -dz;
-            if (hit.face) {
-              normalMat.getNormalMatrix(hit.object.matrixWorld);
-              hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
-              if (Math.abs(hitNormal.y) > 0.6) {
-                isWall = false;
-              } else {
-                if (hitNormal.x * dx + hitNormal.z * dz > 0) hitNormal.negate();
-                const nLen = Math.hypot(hitNormal.x, hitNormal.z);
-                if (nLen > 0.1) {
-                  nx = hitNormal.x / nLen;
-                  nz = hitNormal.z / nLen;
-                }
+      for (let i = 0; i < RADIAL_DIRS.length; i += 2) {
+        const [dx, dz] = RADIAL_DIRS[i];
+        rayOrigin.set(pos.x, cy, pos.z);
+        rayDir.set(dx, 0, dz);
+        raycaster.set(rayOrigin, rayDir);
+        raycaster.near = 0.01;
+        raycaster.far = padded;
+        hitBuf.length = 0;
+        const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          let isWall = true;
+          let nx = -dx;
+          let nz = -dz;
+          if (hit.face) {
+            normalMat.getNormalMatrix(hit.object.matrixWorld);
+            hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+            if (Math.abs(hitNormal.y) > 0.6) {
+              isWall = false;
+            } else {
+              if (hitNormal.x * dx + hitNormal.z * dz > 0) hitNormal.negate();
+              const nLen = Math.hypot(hitNormal.x, hitNormal.z);
+              if (nLen > 0.1) {
+                nx = hitNormal.x / nLen;
+                nz = hitNormal.z / nLen;
               }
             }
-            if (isWall) {
-              const push = padded - hit.distance + 0.015;
-              if (push > 0) {
-                pos.x += nx * push;
-                pos.z += nz * push;
-                corrected = true;
-              }
+          }
+          if (isWall) {
+            const push = padded - hit.distance + 0.015;
+            if (push > 0) {
+              pos.x += nx * push;
+              pos.z += nz * push;
+              corrected = true;
             }
           }
         }
@@ -442,7 +425,8 @@ export async function loadAssaultWithBmw(
       let hitNx = 0;
       let hitNz = 0;
       let blocked = false;
-      for (const hOff of [stepHeight + 0.22, Math.min(height - 0.22, 1.38)]) {
+      for (let i = 0; i < 2; i++) {
+        const hOff = i === 0 ? Math.min(stepHeight + 0.22, height * 0.82) : height * 0.5;
         rayOrigin.set(prev.x, prev.y + hOff, prev.z);
         rayDir.set(dirX, 0, dirZ);
         raycaster.set(rayOrigin, rayDir);
@@ -492,7 +476,7 @@ export async function loadAssaultWithBmw(
           const sx = slideX / sLen;
           const sz = slideZ / sLen;
           const sAmt = Math.min(rem, sLen) * 0.85;
-          rayOrigin.set(next.x, prev.y + 1.0, next.z);
+          rayOrigin.set(next.x, prev.y + height * 0.82, next.z);
           rayDir.set(sx, 0, sz);
           raycaster.set(rayOrigin, rayDir);
           raycaster.near = 0.01;
@@ -596,19 +580,8 @@ export async function loadAssaultWithBmw(
     findPlayerStart,
     dispose: () => {
       scene.remove(group);
-      for (const g of disposableGeos) {
-        (g as { disposeBoundsTree?: () => void }).disposeBoundsTree?.();
-        g.dispose();
-      }
-      for (const m of disposableMats) {
-        if (m instanceof THREE.MeshStandardMaterial) {
-          m.map?.dispose();
-          m.normalMap?.dispose();
-          m.roughnessMap?.dispose();
-          m.metalnessMap?.dispose();
-        }
-        m.dispose();
-      }
+      if (mergedCollider) disposeBoundsTree.call(mergedCollider.geometry);
+      disposeMeshResources(disposableGeos, disposableMats);
     },
   };
 }

@@ -704,12 +704,36 @@ export default function HighcardApp() {
     const next = applyTarotCard(run, item.id, selectedIds);
     if (next === run) {
       if (soundOn) highcardAudio.error();
+      const { effect } = item;
+      if (effect.kind !== "double_money" && effect.kind !== "joker_value") {
+        if (run.phase !== "playing") {
+          setStatusBanner(`Enter a blind and select cards to use ${item.name}.`);
+          return;
+        }
+        const maxCards = effect.kind === "copy" ? 2 : effect.maxCards;
+        if (effect.kind === "copy" && selectedIds.length !== 2) {
+          setStatusBanner(`${item.name}: select exactly 2 cards (left becomes right).`);
+          return;
+        }
+        if (selectedIds.length === 0) {
+          setStatusBanner(`${item.name}: select 1–${maxCards} card${maxCards > 1 ? "s" : ""} first.`);
+          return;
+        }
+        if (selectedIds.length > maxCards) {
+          setStatusBanner(`${item.name}: select at most ${maxCards} card${maxCards > 1 ? "s" : ""}.`);
+          return;
+        }
+      }
       setStatusBanner(getTarotHint(item));
       return;
     }
     setRun(next);
     setSelectedIds([]);
-    setStatusBanner(`Used ${item.name}!`);
+    setStatusBanner(
+      item.effect.kind === "enhance"
+        ? `${item.name}: ${selectedIds.length} card${selectedIds.length > 1 ? "s" : ""} → ${item.effect.enhancement}!`
+        : `Used ${item.name}!`,
+    );
     if (soundOn) highcardAudio.tarot();
   };
 

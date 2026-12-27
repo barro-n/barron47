@@ -3,9 +3,6 @@ import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { Cs2Audio } from "@/app/cs2/engine/audio";
 import {
-  PLAYER_CROUCH_HEIGHT,
-  PLAYER_EYE_HEIGHT,
-  PLAYER_HEIGHT,
   PLAYER_RADIUS,
   getGroundHeightAt as procGroundHeight,
   raycastWorld as procRaycastWorld,
@@ -16,6 +13,8 @@ import { EffectsPool } from "@/app/cs2/engine/effects";
 import { type GlbWorldHandle } from "@/app/cs2/engine/glb-world";
 import { loadAssaultWithBmw } from "./assault-world";
 import { CsSoundBank } from "./sound-bank";
+import { FIRE_BUFFER_SEC, SPRAY_RESET_SEC, shotSpread, sprayYaw, updatePlanarVelocity } from "./gunplay";
+import { disposeModel, disposeSkeletons } from "./scene-resources";
 import { DUST2_MAP } from "@/app/cs2/engine/map-dust2";
 import { buildDust2Scene, type Dust2SceneHandle } from "@/app/cs2/engine/scene-builder";
 import type { OwnedWeaponState, Vec3, WeaponId } from "@/app/cs2/engine/types";
@@ -47,11 +46,18 @@ const STREAK_BANNER_TTL = 2.2;
 const STREAK_BANNERS = ["DOUBLE KILL", "TRIPLE KILL", "MEGA KILL", "GODLIKE"];
 const KILL_HEAL = 25;
 const SPAWN_MIN_DISTANCE = 10;
-const BOT_HEIGHT = 1.08;
-const BOT_RADIUS = 0.42;
-const BOT_HEAD_Y = 1.56;
-const BOT_HEAD_RADIUS = 0.25;
-const BOT_EYE_Y = 1.52;
+const SPAWN_PROTECTION_SEC = 1.2;
+const STANDING_HEIGHT = 1.08;
+const CROUCH_HEIGHT = 0.73;
+const STANDING_EYE = 0.98;
+const CROUCH_EYE = 0.62;
+const BOT_RADIUS = 0.27;
+const BOT_HEAD_Y = 0.96;
+const BOT_HEAD_RADIUS = 0.12;
+const BOT_BODY_HEIGHT = BOT_HEAD_Y - BOT_HEAD_RADIUS + 0.025;
+const BOT_EYE_Y = STANDING_EYE;
+const AIM_RADIANS_PER_PIXEL = 0.0022;
+const MAX_RENDER_PIXELS = 2560 * 1440;
 const BOT_DETECT_RANGE = 38;
 const BOT_MOVE_SPEED = 4.65;
 const BOT_STRAFE_SPEED = 3.2;
@@ -115,12 +121,14 @@ interface BotEntity {
   respawnTimer: number;
   deathTiltDir: number;
   animPhase: number;
+  poseSpeed: number;
   // AI state
   waypoint: Vec3 | null;
   waypointTimer: number;
   targetId: string | null; // "player" or another bot id
   losTimer: number;
   reactionTimer: number;
+  spawnGrace: number;
   fireCooldown: number;
   burstRemaining: number;
   burstPauseTimer: number;
@@ -142,7 +150,6 @@ interface BotEntity {
   muzzleFlash: THREE.Mesh;
   muzzleMat: THREE.MeshBasicMaterial;
   clonedMats: THREE.MeshStandardMaterial[];
-  baseColors: THREE.Color[];
   lastAlpha: number;
   lastFlashOn: boolean;
 }
@@ -228,7 +235,7 @@ export class Dust2DmEngine {
   private playerCrouching = false;
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
-  private eyeHeightCurrent = PLAYER_EYE_HEIGHT;
+  private eyeHeightCurrent = STANDING_EYE;
   private hp = 100;
   private maxHp = 100;
   private armor = 100;
@@ -248,6 +255,8 @@ export class Dust2DmEngine {
   private damageDirAngle = 0;
   private hitMarker = 0;
   private hitMarkerHeadshot = false;
+  private hitMarkerKill = false;
+  private hudDirty = false;
   private stepAccum = 0;
 
   // Weapons
@@ -262,10 +271,12 @@ export class Dust2DmEngine {
   private recoilYaw = 0;
   private dynamicSpread = 0;
   private fireHeld = false;
-  private semiFireConsumed = false;
+  private fireBuffer = 0;
+  private shotIndex = 0;
+  private timeSinceShot = Infinity;
 
   // Settings
-  private sensitivity = 0.0022;
+  private sensitivity = 1;
   private sfxVolume = 0.85;
   private muted = false;
   private difficulty: DmDifficulty = "normal";
@@ -299,6 +310,9 @@ export class Dust2DmEngine {
   private readonly tmpFlashColor = new THREE.Color(0xff4a3a);
   private readonly tmpWhite = new THREE.Color(0xffffff);
   private readonly tmpBlack = new THREE.Color(0x000000);
+  private readonly frustum = new THREE.Frustum();
+  private readonly viewProjection = new THREE.Matrix4();
+  private readonly botPoseBounds = new THREE.Sphere(new THREE.Vector3(), 1.2);
 
   constructor(container: HTMLElement, onHudUpdate: (snapshot: DmHudSnapshot) => void) {
     this.container = container;
@@ -311,8 +325,6 @@ export class Dust2DmEngine {
       antialias: true,
       powerPreference: "high-performance",
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
-    this.renderer.setSize(width, height, false);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -326,6 +338,7 @@ export class Dust2DmEngine {
     this.scene = new THREE.Scene();
     this.camera = new THREE.PerspectiveCamera(BASE_FOV, width / height, 0.08, 420);
     this.scene.add(this.camera);
+    this.handleResize();
 
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.sceneHandle = buildDust2Scene(this.scene, DUST2_MAP, maxAniso);
@@ -335,7 +348,7 @@ export class Dust2DmEngine {
     this.viewModels.setDepthClearMode(true);
     this.effects = new EffectsPool(this.scene);
     this.audio = new Cs2Audio();
-    this.soundBank = new CsSoundBank();
+    this.soundBank = new CsSoundBank(this.audio);
 
     // Shared geometries/materials for bots
     this.botGunBodyGeo = new THREE.BoxGeometry(0.06, 0.09, 0.42);
@@ -346,9 +359,9 @@ export class Dust2DmEngine {
       metalness: 0.72,
     });
     this.botMuzzleGeo = new THREE.PlaneGeometry(0.28, 0.28);
-    this.fallbackBodyGeo = new THREE.BoxGeometry(0.46, 0.62, 0.26);
-    this.fallbackHeadGeo = new THREE.BoxGeometry(0.26, 0.28, 0.26);
-    this.fallbackLegGeo = new THREE.BoxGeometry(0.18, 0.74, 0.18);
+    this.fallbackBodyGeo = new THREE.BoxGeometry(0.42, 0.39, 0.24);
+    this.fallbackHeadGeo = new THREE.BoxGeometry(0.19, 0.22, 0.19);
+    this.fallbackLegGeo = new THREE.BoxGeometry(0.16, 0.48, 0.16);
     this.fallbackSkinMat = new THREE.MeshStandardMaterial({ color: 0xc89d7c, roughness: 0.85 });
     this.fallbackPantMat = new THREE.MeshStandardMaterial({ color: 0x2f343c, roughness: 0.9 });
 
@@ -389,8 +402,8 @@ export class Dust2DmEngine {
   // ---------------------------------------------------------------------------
 
   startMatch(): void {
-    if (this.disposed) return;
-    this.audio.unlock();
+    if (this.disposed || !this.mapLoaded) return;
+    this.unlockAudio();
     this.resetMatchState(true);
     this.phase = "playing";
     this.weaponMenuOpen = false;
@@ -402,7 +415,7 @@ export class Dust2DmEngine {
   resumeMatch(): void {
     if (this.disposed) return;
     if (this.phase !== "paused") return;
-    this.audio.unlock();
+    this.unlockAudio();
     this.phase = this.respawnTimer > 0 ? "respawning" : "playing";
     this.weaponMenuOpen = false;
     this.requestPointerLock();
@@ -413,7 +426,7 @@ export class Dust2DmEngine {
     if (this.disposed) return;
     if (this.phase !== "playing" && this.phase !== "respawning") return;
     this.phase = "paused";
-    this.fireHeld = false;
+    this.clearInput();
     this.weaponMenuOpen = false;
     this.scoreboardOpen = false;
     this.exitPointerLock();
@@ -421,8 +434,8 @@ export class Dust2DmEngine {
   }
 
   restartMatch(): void {
-    if (this.disposed) return;
-    this.audio.unlock();
+    if (this.disposed || !this.mapLoaded) return;
+    this.unlockAudio();
     this.resetMatchState(true);
     this.phase = "playing";
     this.weaponMenuOpen = false;
@@ -434,7 +447,7 @@ export class Dust2DmEngine {
   returnToMenu(): void {
     if (this.disposed) return;
     this.phase = "menu";
-    this.fireHeld = false;
+    this.clearInput();
     this.weaponMenuOpen = false;
     this.scoreboardOpen = false;
     this.setScoped(false);
@@ -453,13 +466,15 @@ export class Dust2DmEngine {
     this.reloading = false;
     this.reloadTimer = 0;
     this.fireCooldown = 0.14;
-    this.dynamicSpread = 0;
+    this.resetGunAccuracy();
+    this.fireBuffer = 0;
+    this.viewModels.cancelReload();
     this.setScoped(false);
     this.viewModels.setWeapon(id, 0);
     this.audio.playWeaponSwitch();
     if (this.weaponMenuOpen) {
       this.weaponMenuOpen = false;
-      if (this.phase === "playing") {
+      if (this.phase === "playing" || this.phase === "respawning") {
         this.requestPointerLock();
       }
     }
@@ -471,9 +486,9 @@ export class Dust2DmEngine {
     if (this.phase !== "playing" && this.phase !== "respawning") return;
     this.weaponMenuOpen = !this.weaponMenuOpen;
     if (this.weaponMenuOpen) {
-      this.fireHeld = false;
+      this.clearInput();
       this.exitPointerLock();
-    } else if (this.phase === "playing") {
+    } else if (this.phase === "playing" || this.phase === "respawning") {
       this.requestPointerLock();
     }
     this.emitHud();
@@ -482,7 +497,7 @@ export class Dust2DmEngine {
   closeWeaponMenu(): void {
     if (this.disposed || !this.weaponMenuOpen) return;
     this.weaponMenuOpen = false;
-    if (this.phase === "playing") {
+    if (this.phase === "playing" || this.phase === "respawning") {
       this.requestPointerLock();
     }
     this.emitHud();
@@ -501,7 +516,7 @@ export class Dust2DmEngine {
   }
 
   setSensitivity(v: number): void {
-    this.sensitivity = clamp(v, 0.0005, 0.008);
+    this.sensitivity = clamp(v, 0.2, 2.5);
     this.emitHud();
   }
 
@@ -512,10 +527,7 @@ export class Dust2DmEngine {
 
   setVisible(visible: boolean): void {
     this.visible = visible;
-    if (!visible) {
-      this.fireHeld = false;
-      this.keys.clear();
-    }
+    if (!visible) this.onInputLost();
   }
 
   dispose(): void {
@@ -531,11 +543,13 @@ export class Dust2DmEngine {
 
     for (const bot of this.bots) {
       this.scene.remove(bot.root);
+      if (bot.glbWrapper) disposeSkeletons(bot.glbWrapper);
       bot.muzzleMat.dispose();
       for (const m of bot.clonedMats) m.dispose();
     }
     this.bots.length = 0;
     this.botById.clear();
+    for (const template of Object.values(this.charTemplates)) disposeModel(template.scene);
 
     for (const g of this.botSharedGeos) g.dispose();
     for (const m of this.botSharedMats) m.dispose();
@@ -625,9 +639,11 @@ export class Dust2DmEngine {
     try {
       const loader = new GLTFLoader();
       const gltf = await loader.loadAsync(url);
-      if (this.disposed) return;
-
       const root = gltf.scene;
+      if (this.disposed) {
+        disposeModel(root);
+        return;
+      }
       root.updateMatrixWorld(true);
       const box = new THREE.Box3().setFromObject(root);
       const size = new THREE.Vector3();
@@ -653,8 +669,7 @@ export class Dust2DmEngine {
     if (!tpl || bot.glbWrapper) return;
 
     const cloned = SkeletonUtils.clone(tpl.scene);
-    // Match cs_assault doorway/curb/hydrant proportions (~1.05m tall in map units)
-    const scale = 1.05 / tpl.height;
+    const scale = STANDING_HEIGHT / tpl.height;
     cloned.scale.setScalar(scale);
     cloned.position.set(0, -tpl.minY * scale, 0);
 
@@ -667,7 +682,6 @@ export class Dust2DmEngine {
 
     cloned.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.castShadow = true;
       obj.receiveShadow = true;
       obj.frustumCulled = false;
       const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -678,7 +692,6 @@ export class Dust2DmEngine {
           m.color.multiply(new THREE.Color(tint));
           m.needsUpdate = true;
           bot.clonedMats.push(m);
-          bot.baseColors.push(m.color.clone());
           return m;
         }
         return mat;
@@ -763,32 +776,27 @@ export class Dust2DmEngine {
       this.botSharedMats.push(torsoMat);
 
       const torso = new THREE.Mesh(this.fallbackBodyGeo, torsoMat);
-      torso.position.y = 1.1;
-      torso.castShadow = true;
+      torso.position.y = 0.64;
       fallbackGroup.add(torso);
 
       const head = new THREE.Mesh(this.fallbackHeadGeo, this.fallbackSkinMat);
-      head.position.y = 1.56;
-      head.castShadow = true;
+      head.position.y = BOT_HEAD_Y;
       fallbackGroup.add(head);
 
       const lLeg = new THREE.Mesh(this.fallbackLegGeo, this.fallbackPantMat);
-      lLeg.position.set(-0.13, 0.37, 0);
-      lLeg.castShadow = true;
+      lLeg.position.set(-0.11, 0.24, 0);
       fallbackGroup.add(lLeg);
 
       const rLeg = new THREE.Mesh(this.fallbackLegGeo, this.fallbackPantMat);
-      rLeg.position.set(0.13, 0.37, 0);
-      rLeg.castShadow = true;
+      rLeg.position.set(0.11, 0.24, 0);
       fallbackGroup.add(rLeg);
 
       root.add(fallbackGroup);
 
       // Held rifle prop + muzzle flash mounted forward along +Z
       const gunGroup = new THREE.Group();
-      gunGroup.position.set(0.2, 1.24, 0.3);
+      gunGroup.position.set(0.18, 0.78, 0.19);
       const gunBody = new THREE.Mesh(this.botGunBodyGeo, this.botGunMat);
-      gunBody.castShadow = true;
       gunGroup.add(gunBody);
       const barrel = new THREE.Mesh(this.botGunBarrelGeo, this.botGunMat);
       barrel.position.set(0, 0.025, 0.32);
@@ -833,11 +841,13 @@ export class Dust2DmEngine {
         respawnTimer: 0,
         deathTiltDir: 1,
         animPhase: Math.random() * Math.PI * 2,
+        poseSpeed: 0,
         waypoint: null,
         waypointTimer: 0,
         targetId: null,
         losTimer: Math.random() * 0.18,
         reactionTimer: 0.35,
+        spawnGrace: 0,
         fireCooldown: 0.4 + Math.random() * 0.4,
         burstRemaining: 0,
         burstPauseTimer: 0,
@@ -858,7 +868,6 @@ export class Dust2DmEngine {
         muzzleFlash,
         muzzleMat,
         clonedMats: [],
-        baseColors: [],
         lastAlpha: 1,
         lastFlashOn: false,
       };
@@ -875,22 +884,22 @@ export class Dust2DmEngine {
   }
 
   private resetMatchState(resetScores: boolean): void {
+    this.accumulator = 0;
+    this.soundBank.stop();
     this.matchTimeRemaining = MATCH_DURATION_SEC;
     this.winnerName = null;
     this.killFeed = [];
     this.damageFlash = 0;
     this.hitMarker = 0;
     this.hitMarkerHeadshot = false;
+    this.hitMarkerKill = false;
     this.killedBy = null;
     this.respawnTimer = 0;
-    this.fireHeld = false;
-    this.semiFireConsumed = false;
+    this.clearInput();
     this.reloading = false;
     this.reloadTimer = 0;
     this.fireCooldown = 0;
-    this.recoilPitch = 0;
-    this.recoilYaw = 0;
-    this.dynamicSpread = 0;
+    this.resetGunAccuracy();
     this.setScoped(false);
 
     if (resetScores) {
@@ -921,7 +930,7 @@ export class Dust2DmEngine {
     this.playerPitch = 0;
     this.playerGrounded = true;
     this.playerCrouching = false;
-    this.eyeHeightCurrent = PLAYER_EYE_HEIGHT;
+    this.eyeHeightCurrent = STANDING_EYE;
     this.hp = this.maxHp;
     this.armor = this.maxArmor;
     this.stamina = 1;
@@ -932,7 +941,14 @@ export class Dust2DmEngine {
     this.lastKillerDamageDealt = 0;
     this.lastKillerHits = 0;
     this.respawnTimer = 0;
-    this.spawnProtectTimer = 1.5;
+    this.spawnProtectTimer = SPAWN_PROTECTION_SEC;
+    this.coyoteTimer = 0;
+    this.jumpBufferTimer = 0;
+    this.fireBuffer = 0;
+    this.stepAccum = 0;
+    this.fireCooldown = 0;
+    this.resetGunAccuracy();
+    this.viewModels.cancelReload();
     this.reloading = false;
     this.reloadTimer = 0;
     this.setScoped(false);
@@ -957,6 +973,8 @@ export class Dust2DmEngine {
     bot.yaw = Math.random() * Math.PI * 2;
     bot.targetYaw = bot.yaw;
     bot.respawnTimer = 0;
+    bot.spawnGrace = 0.75;
+    bot.poseSpeed = 0;
     bot.targetId = null;
     bot.losTimer = Math.random() * 0.18;
     bot.waypoint = null;
@@ -996,57 +1014,37 @@ export class Dust2DmEngine {
 
   private pickRespawnPoint(occupied: readonly Vec3[]): Vec3 {
     const world = this.glbWorld;
-    // Prefer ray-verified open-street Dust II anchors (zero rooftops, zero inside-wall spawns!)
-    if (world && world.verifiedSpawnPoints.length > 0) {
-      const anchors = world.verifiedSpawnPoints;
-      const startIndex = Math.floor(Math.random() * anchors.length);
-      let best: Vec3 | null = null;
-      let bestDistance = -1;
-      for (let i = 0; i < anchors.length; i++) {
-        const candidate = anchors[(startIndex + i) % anchors.length];
-        let nearest = Infinity;
-        for (const pos of occupied) {
-          nearest = Math.min(nearest, Math.hypot(candidate.x - pos.x, candidate.z - pos.z));
-        }
-        if (nearest >= SPAWN_MIN_DISTANCE) {
-          return { x: candidate.x, y: candidate.y, z: candidate.z };
-        }
-        if (nearest > bestDistance) {
-          best = candidate;
-          bestDistance = nearest;
-        }
-      }
-      if (best) return { x: best.x, y: best.y, z: best.z };
-    }
-
-    const nodes = DUST2_MAP.navNodes;
-    const attempts = world ? 17 : nodes.length;
-    const startIndex = Math.floor(Math.random() * nodes.length);
-    let best: Vec3 | null = null;
-    let bestDistance = -1;
-
-    for (let i = 0; i < attempts; i++) {
-      let candidate: Vec3 | null;
-      if (world) {
-        candidate = i === attempts - 1 ? world.findPlayerStart() : world.findSafeSpawnPoint(0, 0, 0, 44);
-      } else {
-        const { pos } = nodes[(startIndex + i) % nodes.length];
-        candidate = { x: pos.x, y: pos.y + 0.05, z: pos.z };
-      }
-      if (!candidate) continue;
-
+    const anchors = world?.verifiedSpawnPoints.length
+      ? world.verifiedSpawnPoints
+      : world
+        ? [world.findPlayerStart()]
+        : DUST2_MAP.navNodes.map(({ pos }) => ({ ...pos, y: pos.y + 0.05 }));
+    const start = Math.floor(Math.random() * anchors.length);
+    let best = world?.findPlayerStart() ?? DUST2_MAP.playerSpawn;
+    let bestScore = -Infinity;
+    for (let i = 0; i < anchors.length; i++) {
+      const candidate = anchors[(start + i) % anchors.length];
       let nearest = Infinity;
+      let exposure = 0;
+      const eye = { x: candidate.x, y: candidate.y + STANDING_EYE, z: candidate.z };
       for (const pos of occupied) {
-        nearest = Math.min(nearest, Math.hypot(candidate.x - pos.x, candidate.z - pos.z));
+        const dist = Math.hypot(candidate.x - pos.x, candidate.y - pos.y, candidate.z - pos.z);
+        nearest = Math.min(nearest, dist);
+        if (dist < BOT_DETECT_RANGE && this.worldHasLos(
+          { x: pos.x, y: pos.y + STANDING_EYE, z: pos.z }, eye,
+        )) {
+          exposure += 1 - dist / (BOT_DETECT_RANGE * 1.5);
+        }
       }
-      if (nearest >= SPAWN_MIN_DISTANCE) return candidate;
-      if (nearest > bestDistance) {
+      const score = nearest < 2
+        ? nearest - 100 // Keep actors from stacking even if the point has cover.
+        : Math.min(nearest, 24) - Math.max(0, SPAWN_MIN_DISTANCE - nearest) - exposure * 12;
+      if (score > bestScore) {
+        bestScore = score;
         best = candidate;
-        bestDistance = nearest;
       }
     }
-
-    return best ?? DUST2_MAP.playerSpawn;
+    return { ...best };
   }
 
   private pickSpawnPoint(avoidPos: Vec3 | null, minDist: number, maxDist: number): Vec3 {
@@ -1146,18 +1144,18 @@ export class Dust2DmEngine {
     if (this.disposed) return;
     this.rafId = requestAnimationFrame(this.loop);
 
-    const frameDt = Math.min(0.05, Math.max(0, (nowMs - this.lastFrameMs) * 0.001));
+    const elapsed = Math.max(0, (nowMs - this.lastFrameMs) * 0.001);
+    const frameDt = Math.min(0.05, elapsed);
     this.lastFrameMs = nowMs;
+    if (!this.visible || document.hidden) return;
 
-    this.fpsAccum += frameDt;
+    this.fpsAccum += elapsed;
     this.fpsFrames++;
     if (this.fpsAccum >= 0.4) {
       this.fps = Math.round(this.fpsFrames / this.fpsAccum);
       this.fpsAccum = 0;
       this.fpsFrames = 0;
     }
-
-    if (!this.visible) return;
 
     if (this.phase === "menu") {
       this.menuOrbitAngle += frameDt * 0.11;
@@ -1171,27 +1169,35 @@ export class Dust2DmEngine {
         cz + Math.sin(this.menuOrbitAngle) * radius,
       );
       this.camera.lookAt(cx, cy - 8, cz);
-      this.renderer.render(this.scene, this.camera);
+      if (this.mapLoaded) {
+        this.updateVisibleBots();
+        this.renderer.render(this.scene, this.camera);
+      }
       return;
     }
 
-    if (this.phase === "playing" || this.phase === "respawning") {
+    const simulating = this.pointerLocked && !this.weaponMenuOpen &&
+      (this.phase === "playing" || this.phase === "respawning");
+    if (simulating) {
       this.accumulator += frameDt;
       while (this.accumulator >= FIXED_DT) {
         this.stepSimulation(FIXED_DT);
         this.accumulator -= FIXED_DT;
       }
       this.effects.update(frameDt);
+    } else {
+      this.accumulator = 0;
     }
 
-    this.syncCameraAndViewModel(frameDt);
+    this.syncCameraAndViewModel(simulating ? frameDt : 0);
+    this.updateVisibleBots();
     this.renderer.render(this.scene, this.camera);
     if (this.phase === "playing" && !this.scoped) {
       this.viewModels.renderOverlay(this.renderer, this.camera);
     }
 
     this.hudEmitAccum += frameDt;
-    if (this.hudEmitAccum >= 0.05) {
+    if (this.hudDirty || (simulating && this.hudEmitAccum >= 0.05)) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }
@@ -1213,9 +1219,12 @@ export class Dust2DmEngine {
     this.hitMarker = Math.max(0, this.hitMarker - dt * 4.5);
     this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
     this.streakBannerTimer = Math.max(0, this.streakBannerTimer - dt);
-    this.recoilPitch = Math.max(0, this.recoilPitch - dt * 0.16);
-    this.recoilYaw *= Math.max(0, 1 - dt * 10);
-    this.dynamicSpread = Math.max(0, this.dynamicSpread - dt * 0.085);
+    this.timeSinceShot += dt;
+    if (this.timeSinceShot >= SPRAY_RESET_SEC) this.shotIndex = 0;
+    const recovery = Math.exp(-(this.timeSinceShot < 0.12 ? 5 : 15) * dt);
+    this.recoilPitch *= recovery;
+    this.recoilYaw *= recovery;
+    this.dynamicSpread *= recovery;
 
     // Age kill feed
     for (let i = this.killFeed.length - 1; i >= 0; i--) {
@@ -1242,12 +1251,6 @@ export class Dust2DmEngine {
   }
 
   private stepPlayer(dt: number): void {
-    if (this.weaponMenuOpen) {
-      this.playerVel.x *= 0.85;
-      this.playerVel.z *= 0.85;
-      return;
-    }
-
     const fwdX = -Math.sin(this.playerYaw);
     const fwdZ = -Math.cos(this.playerYaw);
     const rightX = Math.cos(this.playerYaw);
@@ -1262,7 +1265,12 @@ export class Dust2DmEngine {
 
     const crouchWanted =
       this.keys.has("ControlLeft") || this.keys.has("ControlRight") || this.keys.has("KeyC");
-    this.playerCrouching = crouchWanted;
+    const ceiling = this.playerCrouching && !crouchWanted && this.worldRaycast(
+      { x: this.playerPos.x, y: this.playerPos.y + CROUCH_HEIGHT - 0.08, z: this.playerPos.z },
+      { x: 0, y: 1, z: 0 },
+      STANDING_HEIGHT - CROUCH_HEIGHT + 0.08,
+    );
+    this.playerCrouching = crouchWanted || !!ceiling;
 
     const moving = inFwd !== 0 || inRight !== 0;
     const sprintWanted =
@@ -1296,9 +1304,7 @@ export class Dust2DmEngine {
       wishZ /= wishLen;
     }
 
-    const accel = this.playerGrounded ? 15.0 : 5.2;
-    this.playerVel.x += (wishX * maxSpeed - this.playerVel.x) * Math.min(1, accel * dt);
-    this.playerVel.z += (wishZ * maxSpeed - this.playerVel.z) * Math.min(1, accel * dt);
+    updatePlanarVelocity(this.playerVel, wishX, wishZ, maxSpeed, this.playerGrounded, dt);
 
     // Coyote time & jump buffer
     if (this.playerGrounded) {
@@ -1315,7 +1321,7 @@ export class Dust2DmEngine {
     }
 
     this.playerVel.y -= GRAVITY * dt;
-    const height = this.playerCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+    const height = this.playerCrouching ? CROUCH_HEIGHT : STANDING_HEIGHT;
 
     this.prevMoveScratch.x = this.playerPos.x;
     this.prevMoveScratch.y = this.playerPos.y;
@@ -1323,6 +1329,11 @@ export class Dust2DmEngine {
     this.playerPos.x += this.playerVel.x * dt;
     this.playerPos.z += this.playerVel.z * dt;
     this.worldResolveHorizontal(this.playerPos, PLAYER_RADIUS, height, this.prevMoveScratch);
+    // Remove velocity lost to the wall without treating collision correction as player input.
+    const movedX = (this.playerPos.x - this.prevMoveScratch.x) / dt;
+    const movedZ = (this.playerPos.z - this.prevMoveScratch.z) / dt;
+    this.playerVel.x = clamp(movedX, Math.min(0, this.playerVel.x), Math.max(0, this.playerVel.x));
+    this.playerVel.z = clamp(movedZ, Math.min(0, this.playerVel.z), Math.max(0, this.playerVel.z));
 
     const gy = this.worldGroundY(this.playerPos.x, this.playerPos.y, this.playerPos.z);
     this.playerPos.y += this.playerVel.y * dt;
@@ -1344,7 +1355,7 @@ export class Dust2DmEngine {
       this.respawnPlayer();
     }
 
-    const targetEye = this.playerCrouching ? 0.62 : 0.98;
+    const targetEye = this.playerCrouching ? CROUCH_EYE : STANDING_EYE;
     this.eyeHeightCurrent += (targetEye - this.eyeHeightCurrent) * Math.min(1, dt * 14);
 
     // Footstep cadence
@@ -1369,13 +1380,43 @@ export class Dust2DmEngine {
     }
 
     // Firing
-    this.fireCooldown = Math.max(0, this.fireCooldown - dt);
-    if (this.fireHeld && !this.reloading && this.fireCooldown <= 0) {
-      if (def.automatic || !this.semiFireConsumed) {
-        this.firePlayerWeapon();
-        if (!def.automatic) this.semiFireConsumed = true;
-      }
+    const wantsShot = this.fireBuffer > 0 || (def.automatic && this.fireHeld);
+    const wasCoolingDown = this.fireCooldown > 0;
+    this.fireCooldown -= dt;
+    if (wantsShot && !this.reloading && this.fireCooldown <= 1e-9) {
+      // Carry at most one tick of overshoot during a continuous firing sequence.
+      const carry = wasCoolingDown && def.automatic && this.fireHeld ? Math.min(0, this.fireCooldown) : 0;
+      this.fireBuffer = 0;
+      this.firePlayerWeapon();
+      this.fireCooldown += carry;
+    } else {
+      this.fireCooldown = Math.max(0, this.fireCooldown);
+      this.fireBuffer = Math.max(0, this.fireBuffer - dt);
     }
+  }
+
+  private unlockAudio(): void {
+    this.audio.unlock();
+    this.soundBank.useContext(this.audio.getContext());
+  }
+
+  private resetGunAccuracy(): void {
+    this.recoilPitch = 0;
+    this.recoilYaw = 0;
+    this.dynamicSpread = 0;
+    this.shotIndex = 0;
+    this.timeSinceShot = Infinity;
+  }
+
+  private getShotSpread(): number {
+    return shotSpread(
+      WEAPONS[this.activeWeaponId],
+      Math.hypot(this.playerVel.x, this.playerVel.z),
+      this.playerGrounded,
+      this.playerCrouching,
+      this.scoped,
+      this.dynamicSpread,
+    );
   }
 
   private startReload(): void {
@@ -1390,11 +1431,7 @@ export class Dust2DmEngine {
     this.reloadTimer = def.reloadSec;
     this.setScoped(false);
     this.viewModels.triggerReload(def.reloadSec);
-    this.audio.unlock();
-    const aCtx = this.audio.getContext();
-    if (aCtx) void this.soundBank.decodeAll(aCtx);
-    this.soundBank.playReload(aCtx, this.activeWeaponId, this.muted ? 0 : this.sfxVolume * 0.65);
-    this.audio.playReloadStart();
+    if (!this.soundBank.playReload(def.id, "out")) this.audio.playReloadStart();
     this.emitHud();
   }
 
@@ -1408,7 +1445,7 @@ export class Dust2DmEngine {
     const take = Math.min(needed, owned.reserve);
     owned.mag += take;
     owned.reserve -= take;
-    this.audio.playReloadFinish();
+    if (!this.soundBank.playReload(def.id, "in")) this.audio.playReloadFinish();
     this.emitHud();
   }
 
@@ -1434,9 +1471,7 @@ export class Dust2DmEngine {
     this.fireCooldown = 60 / def.fireRateRpm;
     this.spawnProtectTimer = 0; // Firing cancels spawn protection immediately
     this.viewModels.triggerFire();
-    const shotCtx = this.audio.getContext();
-    if (shotCtx) void this.soundBank.decodeAll(shotCtx);
-    if (this.muted || !this.soundBank.playWeaponShot(shotCtx, def.id, this.sfxVolume * 0.78)) {
+    if (!this.soundBank.playWeaponShot(def.id, 0.78)) {
       this.audio.playShot(def.id, 0);
     }
 
@@ -1445,8 +1480,11 @@ export class Dust2DmEngine {
       y: this.playerPos.y + this.eyeHeightCurrent,
       z: this.playerPos.z,
     };
+    this.camera.position.set(origin.x, origin.y, origin.z);
+    this.setPlayerAimRotation(this.camera.rotation);
     const muzzleVec = this.viewModels.getMuzzleWorldPos(this.tmpVecB);
-    this.setPlayerAimRotation(this.tmpEuler);
+    if (!this.worldHasLos(origin, muzzleVec)) muzzleVec.set(origin.x, origin.y, origin.z);
+    this.tmpEuler.copy(this.camera.rotation);
     const aim = this.tmpQuat.setFromEuler(this.tmpEuler);
     this.tmpVecC.set(0, 0, -1).applyQuaternion(aim);
     this.tmpRight.set(1, 0, 0).applyQuaternion(aim);
@@ -1459,18 +1497,15 @@ export class Dust2DmEngine {
       }
     }
 
-    const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-    const moveFactor = clamp(horizSpeed / 6.0, 0, 1);
-    const baseSpread =
-      this.scoped && def.id === "awp"
-        ? 0.001
-        : def.spreadBase + def.spreadMove * moveFactor + this.dynamicSpread;
-
+    const baseSpread = this.getShotSpread();
+    const killsBefore = this.playerKills;
     let anyHit = false;
     let anyHeadshot = false;
     for (let p = 0; p < def.pellets; p++) {
-      const rx = (Math.random() - 0.5) * 2 * baseSpread;
-      const ry = (Math.random() - 0.5) * 2 * baseSpread;
+      const radius = Math.sqrt(Math.random()) * baseSpread;
+      const angle = Math.random() * Math.PI * 2;
+      const rx = Math.cos(angle) * radius;
+      const ry = Math.sin(angle) * radius;
       const dirVec = this.tmpVecD
         .copy(this.tmpVecC)
         .addScaledVector(this.tmpRight, rx)
@@ -1495,7 +1530,7 @@ export class Dust2DmEngine {
           bestDist,
           bot.pos,
           BOT_RADIUS,
-          BOT_HEIGHT,
+          BOT_BODY_HEIGHT,
           BOT_HEAD_Y,
           BOT_HEAD_RADIUS,
         );
@@ -1538,15 +1573,21 @@ export class Dust2DmEngine {
     }
 
     if (anyHit) {
-      this.hitMarker = 1.0;
-      this.hitMarkerHeadshot = anyHeadshot;
-      this.audio.playHitMarker(anyHeadshot);
+      const killed = this.playerKills > killsBefore;
+      if (!this.hitMarkerKill || this.hitMarker <= 0.35 || killed) {
+        this.hitMarker = 1;
+        this.hitMarkerHeadshot = anyHeadshot;
+        this.hitMarkerKill = killed;
+      }
+      if (!killed) this.audio.playHitMarker(anyHeadshot);
     }
 
-    // Apply CS recoil kick
-    this.recoilPitch = Math.min(0.14, this.recoilPitch + def.recoilPitch);
-    this.recoilYaw += (Math.random() - 0.5) * 2 * def.recoilYaw;
+    const index = this.shotIndex++;
+    this.timeSinceShot = 0;
+    this.recoilPitch = Math.min(0.14, this.recoilPitch + def.recoilPitch * (index > 4 ? 0.72 : 1));
+    this.recoilYaw = clamp(this.recoilYaw + sprayYaw(index) * def.recoilYaw, -0.05, 0.05);
     this.dynamicSpread = Math.min(0.08, this.dynamicSpread + def.spreadPerShot);
+    this.hudDirty = true;
 
     if (def.id === "awp" && this.scoped) {
       this.setScoped(false);
@@ -1628,6 +1669,7 @@ export class Dust2DmEngine {
     const hpDmg = Math.max(1, dmg - Math.round(armorAbsorb * 0.65));
     this.hp = Math.max(0, this.hp - hpDmg);
     this.damageFlash = Math.min(1, this.damageFlash + 0.72);
+    this.hudDirty = true;
 
     const dx = attacker.pos.x - this.playerPos.x;
     const dz = attacker.pos.z - this.playerPos.z;
@@ -1635,12 +1677,7 @@ export class Dust2DmEngine {
     this.damageDirAngle = normalizeAngle(worldAngle + this.playerYaw);
 
     if (this.hp <= 0) {
-      if (!this.muted) {
-        const dCtx = this.audio.getContext();
-        if (!this.soundBank.playDeath(dCtx, this.sfxVolume * 0.75)) {
-          this.audio.playPlayerDeath();
-        }
-      }
+      if (!this.soundBank.playDeath()) this.audio.playPlayerDeath();
       this.playerDeaths++;
       attacker.kills++;
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + KILL_HEAL);
@@ -1653,7 +1690,7 @@ export class Dust2DmEngine {
       this.streakBannerTimer = 0;
       this.respawnTimer = RESPAWN_DELAY_SEC;
       this.phase = "respawning";
-      this.fireHeld = false;
+      this.clearInput();
       this.setScoped(false);
       this.pushKillFeed(attacker.name, false, "YOU", true, attacker.weapon, headshot);
 
@@ -1661,7 +1698,7 @@ export class Dust2DmEngine {
         this.endMatch();
       }
       this.emitHud();
-    } else {
+    } else if (!this.soundBank.playDamage()) {
       this.audio.playPlayerHurt();
     }
   }
@@ -1694,7 +1731,7 @@ export class Dust2DmEngine {
     const board = this.buildScoreboard();
     this.winnerName = board.length > 0 ? board[0].name : "YOU";
     this.phase = "ended";
-    this.fireHeld = false;
+    this.clearInput();
     this.weaponMenuOpen = false;
     this.scoreboardOpen = true;
     this.setScoped(false);
@@ -1747,14 +1784,17 @@ export class Dust2DmEngine {
         continue;
       }
 
-      // Target acquisition (throttled LOS checks for crisp performance)
+      bot.spawnGrace = Math.max(0, bot.spawnGrace - dt);
+      // Keep a visible target through a burst. Run the wider scan only on loss.
       bot.losTimer -= dt;
       if (bot.losTimer <= 0) {
         bot.losTimer = 0.16 + Math.random() * 0.08;
-        const prevTarget = bot.targetId;
-        bot.targetId = this.findNearestVisibleEnemy(bot);
-        if (bot.targetId && bot.targetId !== prevTarget) {
-          bot.reactionTimer = 0.28 + Math.random() * 0.16;
+        const eye = { x: bot.pos.x, y: bot.pos.y + BOT_EYE_Y, z: bot.pos.z };
+        const current = bot.targetId ? this.getTargetInfo(bot.targetId) : null;
+        if (!current || Math.hypot(current.pos.x - eye.x, current.pos.z - eye.z) > BOT_DETECT_RANGE + 3 ||
+          !this.worldHasLos(eye, { ...current.pos, y: current.pos.y + current.eyeY })) {
+          bot.targetId = this.findNearestVisibleEnemy(bot);
+          bot.reactionTimer = 0.32 + Math.random() * 0.16;
           bot.burstRemaining = 0;
           bot.burstPauseTimer = 0;
         }
@@ -1796,7 +1836,12 @@ export class Dust2DmEngine {
           wishZ -= dirZ * BOT_MOVE_SPEED * 0.55;
         }
 
-        // Reaction delay + burst shooting
+        // A brief slowdown telegraphs a firing window between strafes.
+        if (bot.reactionTimer <= 0.1 && bot.burstPauseTimer <= 0.1 &&
+          Math.abs(normalizeAngle(bot.targetYaw - bot.yaw)) <= BOT_FIRE_ALIGNMENT * 2) {
+          wishX *= 0.35;
+          wishZ *= 0.35;
+        }
         if (bot.reactionTimer > 0) {
           bot.reactionTimer -= dt / reactionScale;
         } else {
@@ -1805,7 +1850,7 @@ export class Dust2DmEngine {
           if (bot.burstPauseTimer > 0) {
             bot.burstPauseTimer -= cooldownStep;
           } else if (
-            bot.fireCooldown <= 0 &&
+            bot.spawnGrace <= 0 && bot.fireCooldown <= 0 &&
             Math.abs(normalizeAngle(bot.targetYaw - bot.yaw)) <= BOT_FIRE_ALIGNMENT &&
             this.fireBotWeapon(bot, targetInfo.pos, targetInfo.eyeY)
           ) {
@@ -1861,11 +1906,9 @@ export class Dust2DmEngine {
       this.prevMoveScratch.z = bot.pos.z;
       bot.pos.x += bot.vel.x * dt;
       bot.pos.z += bot.vel.z * dt;
-      this.worldResolveHorizontal(bot.pos, BOT_RADIUS, BOT_HEIGHT, this.prevMoveScratch);
-
-      // Gentle bot-bot separation
+      // Apply separation before the sweep so it cannot push bots through cover.
       for (const other of this.bots) {
-        if (other === bot || !other.alive) continue;
+        if (other === bot || !other.alive || Math.abs(bot.pos.y - other.pos.y) > STANDING_HEIGHT) continue;
         const sx = bot.pos.x - other.pos.x;
         const sz = bot.pos.z - other.pos.z;
         const sDist = Math.hypot(sx, sz);
@@ -1876,6 +1919,7 @@ export class Dust2DmEngine {
         }
       }
 
+      this.worldResolveHorizontal(bot.pos, BOT_RADIUS, STANDING_HEIGHT, this.prevMoveScratch);
       const gy = this.worldGroundY(bot.pos.x, bot.pos.y, bot.pos.z);
       bot.pos.y += (gy - bot.pos.y) * Math.min(1, dt * 16);
 
@@ -1899,13 +1943,11 @@ export class Dust2DmEngine {
       bot.root.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
       bot.root.rotation.set(0, bot.yaw, 0);
 
-      const moveSpeed = Math.hypot(bot.vel.x, bot.vel.z);
-      this.applyBotBonePose(bot, moveSpeed, dt > 0);
-      if (moveSpeed > 0.25) {
-        bot.animPhase += dt * (1.8 + moveSpeed * 1.65);
-      } else {
-        bot.animPhase += dt * 1.5;
-      }
+      const moveSpeed = Math.min(BOT_MOVE_SPEED, Math.hypot(
+        bot.pos.x - this.prevMoveScratch.x, bot.pos.z - this.prevMoveScratch.z,
+      ) / dt);
+      bot.poseSpeed = moveSpeed;
+      bot.animPhase += dt * (moveSpeed > 0.25 ? 1.8 + moveSpeed * 1.65 : 1.5);
 
       // Hit flash visual feedback
       if (bot.hitFlash > 0.02) {
@@ -1922,6 +1964,19 @@ export class Dust2DmEngine {
         }
         bot.lastFlashOn = false;
       }
+    }
+  }
+
+  private updateVisibleBots(): void {
+    this.camera.updateMatrixWorld();
+    this.frustum.setFromProjectionMatrix(
+      this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),
+    );
+    for (const bot of this.bots) {
+      this.botPoseBounds.center.copy(bot.root.position);
+      this.botPoseBounds.center.y += 0.5;
+      bot.root.visible = this.frustum.intersectsSphere(this.botPoseBounds);
+      if (bot.root.visible && bot.alive && bot.bones) this.applyBotBonePose(bot, bot.poseSpeed, true);
     }
   }
 
@@ -2014,12 +2069,12 @@ export class Dust2DmEngine {
       bestId = id;
     };
 
-    if (this.phase === "playing") {
-      consider("player", this.playerPos, this.eyeHeightCurrent - 0.12);
+    if (this.phase === "playing" && this.spawnProtectTimer <= 0) {
+      consider("player", this.playerPos, (this.playerCrouching ? CROUCH_EYE : STANDING_EYE) - 0.18);
     }
 
     for (const other of this.bots) {
-      if (other !== bot && other.alive) consider(other.id, other.pos, BOT_EYE_Y - 0.1);
+      if (other !== bot && other.alive) consider(other.id, other.pos, BOT_BODY_HEIGHT - 0.1);
     }
 
     return bestId;
@@ -2027,12 +2082,12 @@ export class Dust2DmEngine {
 
   private getTargetInfo(targetId: string): { pos: Vec3; eyeY: number } | null {
     if (targetId === "player") {
-      if (this.phase !== "playing") return null;
-      return { pos: this.playerPos, eyeY: this.eyeHeightCurrent - 0.28 };
+      if (this.phase !== "playing" || this.spawnProtectTimer > 0) return null;
+      return { pos: this.playerPos, eyeY: (this.playerCrouching ? CROUCH_EYE : STANDING_EYE) - 0.18 };
     }
     const other = this.botById.get(targetId);
     if (!other || !other.alive) return null;
-    return { pos: other.pos, eyeY: 1.25 };
+    return { pos: other.pos, eyeY: BOT_BODY_HEIGHT - 0.1 };
   }
 
   private fireBotWeapon(bot: BotEntity, targetPos: Vec3, targetEyeY: number): boolean {
@@ -2040,9 +2095,13 @@ export class Dust2DmEngine {
     const muzzleWorld = bot.gunMuzzle.getWorldPosition(this.tmpVecA);
     const origin: Vec3 = { x: muzzleWorld.x, y: muzzleWorld.y, z: muzzleWorld.z };
     const aimPoint: Vec3 = { x: targetPos.x, y: targetPos.y + targetEyeY, z: targetPos.z };
-    if (!this.worldHasLos(origin, aimPoint)) return false;
-
     const def = WEAPONS[bot.weapon];
+    const eye = { x: bot.pos.x, y: bot.pos.y + BOT_EYE_Y, z: bot.pos.z };
+    if (Math.hypot(aimPoint.x - origin.x, aimPoint.y - origin.y, aimPoint.z - origin.z) > Math.min(48, def.range) ||
+      !this.worldHasLos(eye, origin) || !this.worldHasLos(origin, aimPoint)) {
+      bot.fireCooldown = 0.1;
+      return false;
+    }
     const baseCd = 60 / Math.max(45, def.fireRateRpm);
     bot.fireCooldown = baseCd * (1.28 + Math.random() * 0.45);
 
@@ -2052,15 +2111,18 @@ export class Dust2DmEngine {
     bot.muzzleFlash.rotation.z = Math.random() * Math.PI * 2;
     bot.muzzleMat.opacity = 0.95;
 
-    const distToPlayer = Math.hypot(
-      muzzleWorld.x - this.playerPos.x,
-      muzzleWorld.y - this.playerPos.y - this.eyeHeightCurrent,
-      muzzleWorld.z - this.playerPos.z,
-    );
-    if (!this.muted) {
-      const bCtx = this.audio.getContext();
-      if (!this.soundBank.playDistantWeapon(bCtx, bot.weapon, distToPlayer, this.sfxVolume)) {
-        this.audio.playDistanceShot(bot.weapon, distToPlayer);
+    if (!this.muted && this.sfxVolume > 0) {
+      const listener = { ...this.playerPos, y: this.playerPos.y + this.eyeHeightCurrent };
+      const dx = muzzleWorld.x - listener.x;
+      const dy = muzzleWorld.y - listener.y;
+      const dz = muzzleWorld.z - listener.z;
+      const distance = Math.hypot(dx, dy, dz);
+      if (distance < 84) {
+        const pan = (dx * Math.cos(this.playerYaw) - dz * Math.sin(this.playerYaw)) / Math.max(distance, 1);
+        const occluded = !this.worldHasLos(listener, origin);
+        if (!this.soundBank.playDistantWeapon(bot.weapon, distance, pan, occluded)) {
+          this.audio.playDistanceShot(bot.weapon, distance, pan, occluded);
+        }
       }
     }
 
@@ -2089,16 +2151,16 @@ export class Dust2DmEngine {
     let hitPoint: Vec3 | null = null;
 
     if (this.phase === "playing" && this.spawnProtectTimer <= 0) {
-      const pHeight = this.playerCrouching ? PLAYER_CROUCH_HEIGHT : PLAYER_HEIGHT;
+      const headY = this.playerCrouching ? CROUCH_EYE : STANDING_EYE;
       const pHit = raycastZombieHit(
         origin,
         dir,
         hitDist,
         this.playerPos,
-        PLAYER_RADIUS + 0.04,
-        pHeight,
-        pHeight - 0.22,
-        0.21,
+        BOT_RADIUS,
+        headY - BOT_HEAD_RADIUS + 0.025,
+        headY,
+        BOT_HEAD_RADIUS,
       );
       if (pHit && pHit.dist < hitDist) {
         hitDist = pHit.dist;
@@ -2116,7 +2178,7 @@ export class Dust2DmEngine {
         hitDist,
         other.pos,
         BOT_RADIUS,
-        BOT_HEIGHT,
+        BOT_BODY_HEIGHT,
         BOT_HEAD_Y,
         BOT_HEAD_RADIUS,
       );
@@ -2200,7 +2262,7 @@ export class Dust2DmEngine {
 
   private setPlayerAimRotation(rotation: THREE.Euler): void {
     const pitch = clamp(this.playerPitch + this.recoilPitch * 0.55, -1.48, 1.48);
-    const yaw = this.playerYaw + this.recoilYaw * 0.35;
+    const yaw = this.playerYaw + this.recoilYaw * 0.5;
     rotation.set(pitch, yaw, 0, "YXZ");
   }
 
@@ -2277,7 +2339,6 @@ export class Dust2DmEngine {
     const leader = scoreboard[0];
     const playerRank = Math.max(1, scoreboard.findIndex((r) => r.isPlayer) + 1);
     const owned = this.inventory.get(this.activeWeaponId);
-    const def = WEAPONS[this.activeWeaponId];
     const radarBlips: DmRadarBlip[] = [];
     for (const bot of this.bots) {
       if (!bot.alive) continue;
@@ -2289,11 +2350,7 @@ export class Dust2DmEngine {
       });
     }
 
-    const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-    const crosshairSpread =
-      this.scoped && this.activeWeaponId === "awp"
-        ? 0
-        : def.spreadBase + def.spreadMove * clamp(horizSpeed / 6, 0, 1) + this.dynamicSpread;
+    this.hudDirty = false;
 
     this.onHudUpdate({
       phase: this.phase,
@@ -2309,7 +2366,9 @@ export class Dust2DmEngine {
       reloading: this.reloading,
       reloadProgress: this.reloading && this.reloadDuration > 0 ? 1 - this.reloadTimer / this.reloadDuration : 0,
       scoped: this.scoped,
-      crosshairSpread,
+      crosshairSpread: this.getShotSpread(),
+      spawnProtected: this.spawnProtectTimer > 0,
+      hitMarkerKill: this.hitMarkerKill,
       hitMarker: this.hitMarker,
       hitMarkerHeadshot: this.hitMarkerHeadshot,
       damageFlash: this.damageFlash,
@@ -2361,11 +2420,14 @@ export class Dust2DmEngine {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_RENDER_PIXELS / (w * h)));
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
   }
 
   private requestPointerLock(): void {
     const el = this.renderer.domElement;
+    if (!this.visible || document.hidden || document.pointerLockElement === el) return;
     if (typeof el.requestPointerLock === "function") {
       try {
         void Promise.resolve(el.requestPointerLock()).catch(() => {});
@@ -2381,18 +2443,43 @@ export class Dust2DmEngine {
     }
   }
 
+  private clearInput(): void {
+    this.fireHeld = false;
+    this.fireBuffer = 0;
+    this.keys.clear();
+    this.jumpBufferTimer = 0;
+    this.scoreboardOpen = false;
+  }
+
+  private readonly onInputLost = (): void => {
+    this.clearInput();
+    this.soundBank.stop();
+    this.exitPointerLock();
+    if (this.phase === "ended") this.scoreboardOpen = true;
+    if (!this.disposed) this.emitHud();
+  };
+
+  private readonly onVisibilityChange = (): void => {
+    if (document.hidden) this.onInputLost();
+  };
+
   private readonly onPointerLockChange = (): void => {
     this.pointerLocked = document.pointerLockElement === this.renderer.domElement;
     if (!this.pointerLocked) {
-      this.fireHeld = false;
+      this.clearInput();
+      this.soundBank.stop();
+      if (this.phase === "ended") this.scoreboardOpen = true;
+    } else if (!this.visible || document.hidden || this.weaponMenuOpen ||
+      (this.phase !== "playing" && this.phase !== "respawning")) {
+      this.exitPointerLock();
     }
     this.emitHud();
   };
 
   private readonly onMouseMove = (e: MouseEvent): void => {
     if (!this.pointerLocked || this.phase !== "playing" || this.weaponMenuOpen) return;
-    const mult = this.scoped ? 0.42 : 1.0;
-    this.playerYaw -= e.movementX * this.sensitivity * mult;
+    const mult = AIM_RADIANS_PER_PIXEL * (this.scoped ? 0.42 : 1);
+    this.playerYaw = normalizeAngle(this.playerYaw - e.movementX * this.sensitivity * mult);
     this.playerPitch = clamp(
       this.playerPitch - e.movementY * this.sensitivity * mult,
       -1.45,
@@ -2403,15 +2490,16 @@ export class Dust2DmEngine {
   };
 
   private readonly onMouseDown = (e: MouseEvent): void => {
-    if (this.phase !== "playing" || this.weaponMenuOpen) return;
-    this.audio.unlock();
+    if (!this.visible || this.weaponMenuOpen || (this.phase !== "playing" && this.phase !== "respawning")) return;
+    this.unlockAudio();
     if (!this.pointerLocked) {
       this.requestPointerLock();
       return;
     }
+    if (this.phase !== "playing") return;
     if (e.button === 0) {
       this.fireHeld = true;
-      this.semiFireConsumed = false;
+      this.fireBuffer = FIRE_BUFFER_SEC;
     } else if (e.button === 2) {
       if (this.activeWeaponId === "awp") {
         this.setScoped(!this.scoped);
@@ -2423,7 +2511,6 @@ export class Dust2DmEngine {
   private readonly onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) {
       this.fireHeld = false;
-      this.semiFireConsumed = false;
     }
   };
 
@@ -2434,24 +2521,24 @@ export class Dust2DmEngine {
   };
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
-    if (!this.visible) return;
-    if (e.code === "Tab") {
+    if (!this.visible || e.defaultPrevented || e.metaKey || e.altKey) return;
+    if (!this.pointerLocked && e.target instanceof HTMLElement &&
+      (e.target.isContentEditable || e.target.closest("input, select, textarea"))) return;
+    if (e.code === "Tab" && this.pointerLocked && !this.weaponMenuOpen &&
+      (this.phase === "playing" || this.phase === "respawning")) {
       e.preventDefault();
-      if (this.phase === "playing" || this.phase === "respawning") {
-        this.scoreboardOpen = true;
-        this.emitHud();
-      }
+      this.scoreboardOpen = true;
+      this.emitHud();
       return;
     }
 
-    if (e.code === "Space") {
-      if (this.phase === "playing") {
+    if (this.pointerLocked && this.phase === "playing" && !this.weaponMenuOpen) {
+      if (e.code === "Space") {
         e.preventDefault();
-        this.jumpBufferTimer = JUMP_BUFFER_TIME;
+        if (!e.repeat) this.jumpBufferTimer = JUMP_BUFFER_TIME;
       }
+      this.keys.add(e.code);
     }
-
-    this.keys.add(e.code);
 
     if (e.code === "KeyM" && !e.repeat) {
       this.setMuted(!this.muted);
@@ -2474,7 +2561,7 @@ export class Dust2DmEngine {
       return;
     }
 
-    if (e.code === "KeyR" && !e.repeat && this.phase === "playing") {
+    if (e.code === "KeyR" && !e.repeat && this.pointerLocked && this.phase === "playing") {
       this.startReload();
       return;
     }
@@ -2491,7 +2578,7 @@ export class Dust2DmEngine {
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
-    if (e.code === "Tab") {
+    if (e.code === "Tab" && this.scoreboardOpen && this.phase !== "ended") {
       this.scoreboardOpen = false;
       this.emitHud();
     }
@@ -2505,6 +2592,8 @@ export class Dust2DmEngine {
     this.renderer.domElement.addEventListener("contextmenu", this.onContextMenu);
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
+    window.addEventListener("blur", this.onInputLost);
+    document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
 
   private unbindEvents(): void {
@@ -2515,5 +2604,7 @@ export class Dust2DmEngine {
     this.renderer.domElement.removeEventListener("contextmenu", this.onContextMenu);
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
+    window.removeEventListener("blur", this.onInputLost);
+    document.removeEventListener("visibilitychange", this.onVisibilityChange);
   }
 }

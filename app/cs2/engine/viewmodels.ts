@@ -884,6 +884,10 @@ export class WeaponViewModelSystem {
     this.inspectTimer = 0;
   }
 
+  public cancelReload(): void {
+    this.reloadTimer = 0;
+  }
+
   public triggerInspect(): void {
     if (this.reloadTimer > 0) return;
     this.inspectTimer = this.activeId === "knife" ? 1.1 : 1.35;
