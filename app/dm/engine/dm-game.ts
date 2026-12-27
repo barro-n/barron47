@@ -330,6 +330,8 @@ export class Dust2DmEngine {
 
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     this.sceneHandle = buildDust2Scene(this.scene, DUST2_MAP, maxAniso);
+    // Keep legacy procedural Dust II hidden while cs_assault.glb streams in (no wrong-map flash!)
+    this.sceneHandle.setProceduralVisible(false);
     this.viewModels = new WeaponViewModelSystem(this.camera);
     this.viewModels.setDepthClearMode(true);
     this.effects = new EffectsPool(this.scene);
@@ -558,19 +560,19 @@ export class Dust2DmEngine {
 
   private async loadWorldGlb(maxAniso: number): Promise<void> {
     try {
-      // Download real CS:GO sound bank in parallel with map (progress weighted 80% map / 20% audio)
+      // Download real CS:GO sound bank in parallel (never blocks map ready!)
       let mapPct = 0;
       let sfxPct = 0;
       let mapLabel = "Downloading cs_assault map…";
       let sfxLabel = "Loading CS sound effects…";
       const pushLoad = () => {
-        if (this.disposed) return;
-        this.loadingProgress = Math.min(99, Math.round(mapPct * 0.8 + sfxPct * 20));
+        if (this.disposed || this.mapLoaded) return;
+        this.loadingProgress = Math.min(99, Math.round(mapPct * 0.85 + sfxPct * 15));
         this.loadingStatus = mapPct < 100 ? mapLabel : sfxLabel;
         this.emitHud();
       };
 
-      const sfxPromise = this.soundBank.preload((frac, label) => {
+      void this.soundBank.preload((frac, label) => {
         sfxPct = frac;
         sfxLabel = label;
         pushLoad();
@@ -581,7 +583,6 @@ export class Dust2DmEngine {
         mapLabel = label;
         pushLoad();
       });
-      await sfxPromise;
       if (this.disposed) {
         world.dispose();
         return;
@@ -608,6 +609,9 @@ export class Dust2DmEngine {
       }
       this.emitHud();
     } catch {
+      // Only show fallback arena if cs_assault.glb truly fails to load
+      this.sceneHandle.setProceduralVisible(true);
+      this.mapLoaded = true;
       this.loadingProgress = 100;
       this.loadingStatus = "Loaded fallback arena.";
       this.emitHud();
