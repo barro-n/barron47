@@ -14,7 +14,9 @@ import {
   resolveHorizontalCollision as procResolveHorizontal,
 } from "@/app/cs2/engine/collision";
 import { EffectsPool } from "@/app/cs2/engine/effects";
-import { loadDust2Glb, type GlbWorldHandle } from "@/app/cs2/engine/glb-world";
+import { type GlbWorldHandle } from "@/app/cs2/engine/glb-world";
+import { loadAssaultWithBmw } from "./assault-world";
+import { CsSoundBank } from "./sound-bank";
 import { DUST2_MAP } from "@/app/cs2/engine/map-dust2";
 import { buildDust2Scene, type Dust2SceneHandle } from "@/app/cs2/engine/scene-builder";
 import type { OwnedWeaponState, Vec3, WeaponId } from "@/app/cs2/engine/types";
@@ -181,8 +183,11 @@ export class Dust2DmEngine {
   private readonly viewModels: WeaponViewModelSystem;
   private readonly effects: EffectsPool;
   private readonly audio: Cs2Audio;
+  private readonly soundBank: CsSoundBank;
   private glbWorld: GlbWorldHandle | null = null;
   private mapLoaded = false;
+  private loadingProgress = 0;
+  private loadingStatus = "Initializing engine…";
   private swayX = 0;
   private swayY = 0;
   private spawnProtectTimer = 0;
@@ -329,6 +334,7 @@ export class Dust2DmEngine {
     this.viewModels.setDepthClearMode(true);
     this.effects = new EffectsPool(this.scene);
     this.audio = new Cs2Audio();
+    this.soundBank = new CsSoundBank();
 
     // Shared geometries/materials for bots
     this.botGunBodyGeo = new THREE.BoxGeometry(0.06, 0.09, 0.42);
@@ -538,6 +544,7 @@ export class Dust2DmEngine {
     this.glbWorld?.dispose();
     this.glbWorld = null;
     this.sceneHandle.dispose();
+    this.soundBank.dispose();
     this.audio.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
@@ -551,16 +558,41 @@ export class Dust2DmEngine {
 
   private async loadWorldGlb(maxAniso: number): Promise<void> {
     try {
-      const world = await loadDust2Glb(this.scene, maxAniso);
+      // Download real CS:GO sound bank in parallel with map (progress weighted 80% map / 20% audio)
+      let mapPct = 0;
+      let sfxPct = 0;
+      let mapLabel = "Downloading cs_assault map…";
+      let sfxLabel = "Loading CS sound effects…";
+      const pushLoad = () => {
+        if (this.disposed) return;
+        this.loadingProgress = Math.min(99, Math.round(mapPct * 0.8 + sfxPct * 20));
+        this.loadingStatus = mapPct < 100 ? mapLabel : sfxLabel;
+        this.emitHud();
+      };
+
+      const sfxPromise = this.soundBank.preload((frac, label) => {
+        sfxPct = frac;
+        sfxLabel = label;
+        pushLoad();
+      });
+
+      const world = await loadAssaultWithBmw(this.scene, maxAniso, (pct, label) => {
+        mapPct = pct;
+        mapLabel = label;
+        pushLoad();
+      });
+      await sfxPromise;
       if (this.disposed) {
         world.dispose();
         return;
       }
       this.glbWorld = world;
       this.mapLoaded = true;
+      this.loadingProgress = 100;
+      this.loadingStatus = "Ready to deploy.";
       this.sceneHandle.setProceduralVisible(false);
 
-      // Re-seat player and bots cleanly on real Dust II floor
+      // Re-seat player and bots cleanly on real cs_assault floor
       const start = world.findPlayerStart();
       this.playerPos = { x: start.x, y: start.y, z: start.z };
       this.playerVel = { x: 0, y: 0, z: 0 };
@@ -576,7 +608,9 @@ export class Dust2DmEngine {
       }
       this.emitHud();
     } catch {
-      // Fall back to procedural Dust II map geometry if GLB fails
+      this.loadingProgress = 100;
+      this.loadingStatus = "Loaded fallback arena.";
+      this.emitHud();
     }
   }
 
@@ -1347,6 +1381,10 @@ export class Dust2DmEngine {
     this.reloadTimer = def.reloadSec;
     this.setScoped(false);
     this.viewModels.triggerReload(def.reloadSec);
+    this.audio.unlock();
+    const aCtx = this.audio.getContext();
+    if (aCtx) void this.soundBank.decodeAll(aCtx);
+    this.soundBank.playReload(aCtx, this.activeWeaponId, this.muted ? 0 : this.sfxVolume * 0.65);
     this.audio.playReloadStart();
     this.emitHud();
   }
@@ -1387,7 +1425,11 @@ export class Dust2DmEngine {
     this.fireCooldown = 60 / def.fireRateRpm;
     this.spawnProtectTimer = 0; // Firing cancels spawn protection immediately
     this.viewModels.triggerFire();
-    this.audio.playShot(def.id, 0);
+    const shotCtx = this.audio.getContext();
+    if (shotCtx) void this.soundBank.decodeAll(shotCtx);
+    if (this.muted || !this.soundBank.playWeaponShot(shotCtx, def.id, this.sfxVolume * 0.78)) {
+      this.audio.playShot(def.id, 0);
+    }
 
     const origin: Vec3 = {
       x: this.playerPos.x,
@@ -1584,7 +1626,12 @@ export class Dust2DmEngine {
     this.damageDirAngle = normalizeAngle(worldAngle + this.playerYaw);
 
     if (this.hp <= 0) {
-      this.audio.playPlayerDeath();
+      if (!this.muted) {
+        const dCtx = this.audio.getContext();
+        if (!this.soundBank.playDeath(dCtx, this.sfxVolume * 0.75)) {
+          this.audio.playPlayerDeath();
+        }
+      }
       this.playerDeaths++;
       attacker.kills++;
       attacker.hp = Math.min(attacker.maxHp, attacker.hp + KILL_HEAL);
@@ -2001,7 +2048,12 @@ export class Dust2DmEngine {
       muzzleWorld.y - this.playerPos.y - this.eyeHeightCurrent,
       muzzleWorld.z - this.playerPos.z,
     );
-    this.audio.playDistanceShot(bot.weapon, distToPlayer);
+    if (!this.muted) {
+      const bCtx = this.audio.getContext();
+      if (!this.soundBank.playDistantWeapon(bCtx, bot.weapon, distToPlayer, this.sfxVolume)) {
+        this.audio.playDistanceShot(bot.weapon, distToPlayer);
+      }
+    }
 
     const aimX = aimPoint.x - origin.x;
     const aimY = aimPoint.y - origin.y;
@@ -2275,6 +2327,8 @@ export class Dust2DmEngine {
       sfxVolume: this.sfxVolume,
       botCount: this.bots.length,
       mapLoaded: this.mapLoaded,
+      loadingProgress: this.loadingProgress,
+      loadingStatus: this.loadingStatus,
       winnerName: this.winnerName,
       streak: this.streak,
       streakBanner: this.streakBannerTimer > 0

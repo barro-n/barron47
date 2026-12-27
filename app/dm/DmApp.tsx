@@ -1278,16 +1278,38 @@ export function DmApp({ visible = true }: DmAppProps) {
             </aside>
           )}
 
-          {/* Bottom-right CS2 Launch Bar */}
+          {/* Bottom-right CS2 Launch Bar with real loading progress */}
           <div className="dm-launch-bar">
-            <div className="dm-launch-info">
-              <span>DE_DUST2</span>
-              <span className="dm-launch-sep">·</span>
-              <span>{snapshot.botCount} BOTS</span>
-              <span className="dm-launch-sep">·</span>
-              <span>FIRST TO {snapshot.killLimit}</span>
-              <span className="dm-launch-sep">·</span>
-              <span>5:00</span>
+            <div className="dm-launch-meta-col">
+              <div className="dm-launch-info">
+                <span>CS_ASSAULT</span>
+                <span className="dm-launch-sep">·</span>
+                <span>BMW M3 COVER</span>
+                <span className="dm-launch-sep">·</span>
+                <span>{snapshot.botCount} BOTS</span>
+                <span className="dm-launch-sep">·</span>
+                <span>FT {snapshot.killLimit}</span>
+              </div>
+              {!snapshot.mapLoaded && (
+                <div className="dm-load-wrap" role="status" aria-live="polite">
+                  <div className="dm-load-row">
+                    <span className="dm-load-status">
+                      {snapshot.loadingStatus || "Loading resources…"}
+                    </span>
+                    <span className="dm-load-pct">
+                      {Math.round(snapshot.loadingProgress ?? 0)}%
+                    </span>
+                  </div>
+                  <div className="dm-load-track">
+                    <div
+                      className="dm-load-fill"
+                      style={{
+                        width: `${Math.max(2, Math.min(100, snapshot.loadingProgress ?? 0))}%`,
+                      }}
+                    />
+                  </div>
+                </div>
+              )}
             </div>
             <button
               type="button"
@@ -1295,7 +1317,7 @@ export function DmApp({ visible = true }: DmAppProps) {
               disabled={!snapshot.mapLoaded}
               onClick={handleStart}
             >
-              {snapshot.mapLoaded ? "PLAY" : "LOADING MAP..."}
+              {snapshot.mapLoaded ? "PLAY" : "LOADING…"}
             </button>
           </div>
         </div>
@@ -1309,7 +1331,7 @@ export function DmApp({ visible = true }: DmAppProps) {
           <div className="dm-modal is-pause">
             <div className="dm-modal-head">
               <div>
-                <div className="dm-kicker">MATCH PAUSED · DE_DUST2</div>
+                <div className="dm-kicker">MATCH PAUSED · CS_ASSAULT</div>
                 <h2 className="dm-modal-title">Constant-Strike</h2>
               </div>
               <div className="dm-sb-meta">

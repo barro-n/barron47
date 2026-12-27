@@ -77,6 +77,8 @@ export interface DmHudSnapshot {
   sfxVolume: number;
   botCount: number;
   mapLoaded: boolean;
+  loadingProgress?: number;
+  loadingStatus?: string;
   winnerName: string | null;
   streak?: number;
   streakBanner?: string | null;

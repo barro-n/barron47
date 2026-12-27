@@ -1,0 +1,555 @@
+// Loads real cs_assault.glb + 2025 BMW M3 CS Touring (bmw_m3.glb) with
+// download progress callbacks, three-mesh-bvh triangle-mesh swept collision,
+// and ray-verified open-street spawn anchors (zero rooftop/wall spawns!).
+
+import * as THREE from "three";
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
+import type { GlbWorldHandle, WorldHit } from "@/app/cs2/engine/glb-world";
+import type { Vec3 } from "@/app/cs2/engine/types";
+
+let bvhPatched = false;
+function ensureBvhPatched(): void {
+  if (bvhPatched) return;
+  bvhPatched = true;
+  const proto = THREE.BufferGeometry.prototype as unknown as {
+    computeBoundsTree?: typeof computeBoundsTree;
+    disposeBoundsTree?: typeof disposeBoundsTree;
+  };
+  proto.computeBoundsTree = computeBoundsTree;
+  proto.disposeBoundsTree = disposeBoundsTree;
+  THREE.Mesh.prototype.raycast = acceleratedRaycast;
+}
+
+const ASSAULT_URL = "/models/cs_assault.glb";
+const BMW_URL = "/models/bmw_m3.glb";
+const ASSAULT_SCALE = 0.55; // 213 raw units -> ~117m playable CS:GO Assault scale
+const MAX_STEP_UP = 0.65;
+
+const RADIAL_DIRS: ReadonlyArray<[number, number]> = [
+  [1, 0],
+  [0.866, 0.5],
+  [0.5, 0.866],
+  [0, 1],
+  [-0.5, 0.866],
+  [-0.866, 0.5],
+  [-1, 0],
+  [-0.866, -0.5],
+  [-0.5, -0.866],
+  [0, -1],
+  [0.5, -0.866],
+  [0.866, -0.5],
+];
+
+// Measured open street/plaza floor centroids from public/models/cs_assault.glb
+const SEED_PLAZAS: ReadonlyArray<[number, number, number]> = [
+  [5.1, 3.08, 20.2],
+  [-4.4, 3.02, 20.3],
+  [-10.0, 3.35, 19.3],
+  [12.3, 2.09, 2.6],
+  [-20.4, 3.45, -3.7],
+  [12.2, 1.5, -11.0],
+  [12.0, 1.66, 12.2],
+  [-3.6, 2.09, -3.4],
+  [3.6, 2.18, 4.2],
+  [-10.6, 2.66, 12.7],
+  [-4.2, 1.64, 4.9],
+  [4.5, 2.83, 11.1],
+  [-20.9, 1.62, -11.8],
+  [9.5, 1.51, 26.4],
+  [-12.9, 2.25, -4.5],
+  [-4.7, 2.56, 11.0],
+  [4.5, 1.59, -11.0],
+  [-25.8, 1.67, -12.7],
+  [9.6, 2.07, -20.7],
+  [11.2, 1.59, -4.5],
+];
+
+function loadGltfWithProgress(
+  url: string,
+  label: string,
+  onProgress: (fraction: number, status: string) => void,
+) {
+  const loader = new GLTFLoader();
+  return new Promise<import("three/examples/jsm/loaders/GLTFLoader.js").GLTF>(
+    (resolve, reject) => {
+      loader.load(
+        url,
+        (gltf) => {
+          onProgress(1, `${label} loaded`);
+          resolve(gltf);
+        },
+        (xhr) => {
+          if (xhr.lengthComputable && xhr.total > 0) {
+            const pct = Math.min(1, xhr.loaded / xhr.total);
+            const mbLoaded = (xhr.loaded / 1048576).toFixed(1);
+            const mbTotal = (xhr.total / 1048576).toFixed(1);
+            onProgress(pct, `${label} (${mbLoaded} / ${mbTotal} MB)`);
+          } else {
+            const mbLoaded = (xhr.loaded / 1048576).toFixed(1);
+            onProgress(0.5, `${label} (${mbLoaded} MB)`);
+          }
+        },
+        (err) => reject(err),
+      );
+    },
+  );
+}
+
+export async function loadAssaultWithBmw(
+  scene: THREE.Scene,
+  maxAnisotropy: number,
+  onProgress?: (pct: number, status: string) => void,
+): Promise<GlbWorldHandle> {
+  ensureBvhPatched();
+  const report = (pct: number, status: string) => {
+    onProgress?.(Math.max(0, Math.min(100, Math.round(pct))), status);
+  };
+
+  report(4, "Downloading cs_assault map…");
+  const assaultGltf = await loadGltfWithProgress(
+    ASSAULT_URL,
+    "Downloading cs_assault",
+    (f, msg) => report(5 + f * 52, msg),
+  );
+
+  report(58, "Orienting & scaling cs_assault…");
+  const root = assaultGltf.scene;
+  root.scale.setScalar(ASSAULT_SCALE);
+  root.updateMatrixWorld(true);
+
+  const rawBox = new THREE.Box3().setFromObject(root);
+  const rawCenter = new THREE.Vector3();
+  rawBox.getCenter(rawCenter);
+  root.position.set(-rawCenter.x, -rawBox.min.y - 4.0, -rawCenter.z);
+  root.updateMatrixWorld(true);
+
+  const group = new THREE.Group();
+  group.name = "cs_assault_world";
+  group.add(root);
+  scene.add(group);
+  group.updateMatrixWorld(true);
+
+  const meshes: THREE.Mesh[] = [];
+  const disposableGeos: THREE.BufferGeometry[] = [];
+  const disposableMats: THREE.Material[] = [];
+
+  const registerMeshes = (subtree: THREE.Object3D, castShadow = true) => {
+    subtree.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.castShadow = castShadow;
+      obj.receiveShadow = true;
+      const geo = obj.geometry as THREE.BufferGeometry & {
+        computeBoundsTree?: () => void;
+      };
+      if (geo && geo.attributes?.position) {
+        geo.computeBoundsTree?.();
+        disposableGeos.push(geo);
+      }
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        mat.side = THREE.DoubleSide;
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          if (mat.map) {
+            mat.map.anisotropy = maxAnisotropy;
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+          }
+          if (mat.metalness > 0.5 && !mat.metalnessMap) mat.metalness = 0.2;
+          mat.needsUpdate = true;
+        }
+        disposableMats.push(mat);
+      }
+      meshes.push(obj);
+    });
+  };
+
+  report(62, "Building cs_assault BVH collision mesh…");
+  registerMeshes(root, true);
+
+  // Reusable scratch raycaster
+  const raycaster = new THREE.Raycaster();
+  raycaster.firstHitOnly = true;
+  const hitBuf: THREE.Intersection[] = [];
+  const downDir = new THREE.Vector3(0, -1, 0);
+  const upDir = new THREE.Vector3(0, 1, 0);
+  const rayOrigin = new THREE.Vector3();
+  const rayDir = new THREE.Vector3();
+  const normalMat = new THREE.Matrix3();
+  const hitNormal = new THREE.Vector3();
+
+  // Load 2025 BMW M3 CS Touring & park it flush in the open plaza as tactical cover!
+  report(66, "Downloading 2025 BMW M3 CS Touring…");
+  try {
+    const bmwGltf = await loadGltfWithProgress(
+      BMW_URL,
+      "Downloading BMW M3 CS Touring",
+      (f, msg) => report(66 + f * 24, msg),
+    );
+    const bmw = bmwGltf.scene;
+    bmw.updateMatrixWorld(true);
+    const bmwRawBox = new THREE.Box3().setFromObject(bmw);
+    const bmwSize = new THREE.Vector3();
+    bmwRawBox.getSize(bmwSize);
+    const maxHoriz = Math.max(bmwSize.x, bmwSize.z, 0.01);
+    const bmwScale = 4.9 / maxHoriz; // Authentic ~4.9m BMW M3 Touring length
+    bmw.scale.setScalar(bmwScale);
+    bmw.updateMatrixWorld(true);
+
+    const scaledBox = new THREE.Box3().setFromObject(bmw);
+    const bmwCenter = new THREE.Vector3();
+    scaledBox.getCenter(bmwCenter);
+
+    // Pick open street spot near [4.5, 19.5] and seat tires flush on the road
+    const carX = 4.5;
+    const carZ = 18.8;
+    rayOrigin.set(carX, 12, carZ);
+    raycaster.set(rayOrigin, downDir);
+    raycaster.near = 0.05;
+    raycaster.far = 25;
+    hitBuf.length = 0;
+    const groundHits = raycaster.intersectObjects(meshes, false, hitBuf);
+    const carY = groundHits.length > 0 ? groundHits[0].point.y : 2.1;
+
+    const bmwHolder = new THREE.Group();
+    bmwHolder.name = "bmw_m3_cs_touring_cover";
+    bmw.position.set(-bmwCenter.x, -scaledBox.min.y, -bmwCenter.z);
+    bmwHolder.add(bmw);
+    bmwHolder.position.set(carX, carY, carZ);
+    bmwHolder.rotation.y = 0.42;
+    group.add(bmwHolder);
+    bmwHolder.updateMatrixWorld(true);
+
+    report(92, "Indexing BMW M3 collision mesh…");
+    registerMeshes(bmwHolder, true);
+  } catch {
+    // Non-fatal: continue with cs_assault if BMW fails to load
+  }
+
+  const worldBox = new THREE.Box3().setFromObject(group);
+  const centerVec = new THREE.Vector3();
+  worldBox.getCenter(centerVec);
+
+  const hasHeadroom = (x: number, groundY: number, z: number): boolean => {
+    rayOrigin.set(x, groundY + 0.5, z);
+    raycaster.set(rayOrigin, upDir);
+    raycaster.near = 0.05;
+    raycaster.far = 2.0;
+    hitBuf.length = 0;
+    return raycaster.intersectObjects(meshes, false, hitBuf).length === 0;
+  };
+
+  const isSpawnClear = (x: number, gy: number, z: number, minWallDist = 1.6): boolean => {
+    if (!hasHeadroom(x, gy, z)) return false;
+    rayOrigin.set(x, gy + 1.05, z);
+    for (let i = 0; i < RADIAL_DIRS.length; i++) {
+      const [dx, dz] = RADIAL_DIRS[i];
+      rayDir.set(dx, 0, dz);
+      raycaster.set(rayOrigin, rayDir);
+      raycaster.near = 0.05;
+      raycaster.far = minWallDist;
+      hitBuf.length = 0;
+      if (raycaster.intersectObjects(meshes, false, hitBuf).length > 0) return false;
+    }
+    return true;
+  };
+
+  report(96, "Verifying open-street spawn anchors…");
+  const verifiedSpawnPoints: Vec3[] = [];
+  for (const [sx, sy, sz] of SEED_PLAZAS) {
+    // Skip right inside parked BMW M3 footprint
+    if (Math.hypot(sx - 4.5, sz - 18.8) < 3.6) continue;
+    rayOrigin.set(sx, sy + 2.2, sz);
+    raycaster.set(rayOrigin, downDir);
+    raycaster.near = 0.05;
+    raycaster.far = 8.0;
+    hitBuf.length = 0;
+    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+    if (hits.length === 0) continue;
+    const h = hits[0];
+    if (h.face) {
+      normalMat.getNormalMatrix(h.object.matrixWorld);
+      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+      if (Math.abs(hitNormal.y) < 0.85) continue;
+    }
+    const gy = h.point.y;
+    if (gy < -1.0 || gy > 6.5) continue;
+    if (isSpawnClear(sx, gy, sz, 1.55)) {
+      verifiedSpawnPoints.push({ x: sx, y: gy + 0.06, z: sz });
+    }
+  }
+
+  const getGroundHeightAt = (
+    x: number,
+    y: number,
+    z: number,
+    stepHeight = MAX_STEP_UP,
+  ): number | null => {
+    rayOrigin.set(x, y + stepHeight, z);
+    raycaster.set(rayOrigin, downDir);
+    raycaster.near = 0.01;
+    raycaster.far = 36;
+    hitBuf.length = 0;
+    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+    if (hits.length === 0) return null;
+    const h = hits[0];
+    if (h.face) {
+      normalMat.getNormalMatrix(h.object.matrixWorld);
+      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+      if (Math.abs(hitNormal.y) < 0.55) return null;
+    }
+    return h.point.y;
+  };
+
+  const resolveHorizontal = (
+    pos: Vec3,
+    radius: number,
+    height: number,
+    stepHeight = MAX_STEP_UP,
+  ): void => {
+    const padded = radius + 0.14;
+    const checkHeights = [
+      stepHeight + 0.14,
+      Math.min(height * 0.58, 1.02),
+      Math.min(height - 0.2, 1.48),
+    ];
+    for (let iter = 0; iter < 4; iter++) {
+      let corrected = false;
+      for (let hIdx = 0; hIdx < checkHeights.length; hIdx++) {
+        const cy = pos.y + checkHeights[hIdx];
+        for (let i = 0; i < RADIAL_DIRS.length; i++) {
+          const [dx, dz] = RADIAL_DIRS[i];
+          rayOrigin.set(pos.x, cy, pos.z);
+          rayDir.set(dx, 0, dz);
+          raycaster.set(rayOrigin, rayDir);
+          raycaster.near = 0.01;
+          raycaster.far = padded;
+          hitBuf.length = 0;
+          const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+          if (hits.length > 0) {
+            const hit = hits[0];
+            let isWall = true;
+            let nx = -dx;
+            let nz = -dz;
+            if (hit.face) {
+              normalMat.getNormalMatrix(hit.object.matrixWorld);
+              hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+              if (Math.abs(hitNormal.y) > 0.6) {
+                isWall = false;
+              } else {
+                if (hitNormal.x * dx + hitNormal.z * dz > 0) hitNormal.negate();
+                const nLen = Math.hypot(hitNormal.x, hitNormal.z);
+                if (nLen > 0.1) {
+                  nx = hitNormal.x / nLen;
+                  nz = hitNormal.z / nLen;
+                }
+              }
+            }
+            if (isWall) {
+              const push = padded - hit.distance + 0.015;
+              if (push > 0) {
+                pos.x += nx * push;
+                pos.z += nz * push;
+                corrected = true;
+              }
+            }
+          }
+        }
+      }
+      if (!corrected) break;
+    }
+    const pad = padded + 0.5;
+    if (pos.x < worldBox.min.x + pad) pos.x = worldBox.min.x + pad;
+    if (pos.x > worldBox.max.x - pad) pos.x = worldBox.max.x - pad;
+    if (pos.z < worldBox.min.z + pad) pos.z = worldBox.min.z + pad;
+    if (pos.z > worldBox.max.z - pad) pos.z = worldBox.max.z - pad;
+  };
+
+  const sweepHorizontal = (
+    prev: Vec3,
+    next: Vec3,
+    radius: number,
+    height: number,
+    stepHeight = MAX_STEP_UP,
+  ): void => {
+    const moveX = next.x - prev.x;
+    const moveZ = next.z - prev.z;
+    const moveDist = Math.hypot(moveX, moveZ);
+    if (moveDist > 0.002) {
+      const dirX = moveX / moveDist;
+      const dirZ = moveZ / moveDist;
+      const probeDist = moveDist + radius + 0.14;
+      let clampedDist = moveDist;
+      let hitNx = 0;
+      let hitNz = 0;
+      let blocked = false;
+      for (const hOff of [stepHeight + 0.22, Math.min(height - 0.22, 1.38)]) {
+        rayOrigin.set(prev.x, prev.y + hOff, prev.z);
+        rayDir.set(dirX, 0, dirZ);
+        raycaster.set(rayOrigin, rayDir);
+        raycaster.near = 0.01;
+        raycaster.far = probeDist;
+        hitBuf.length = 0;
+        const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+        if (hits.length > 0) {
+          const hit = hits[0];
+          let isWall = true;
+          let nx = -dirX;
+          let nz = -dirZ;
+          if (hit.face) {
+            normalMat.getNormalMatrix(hit.object.matrixWorld);
+            hitNormal.copy(hit.face.normal).applyMatrix3(normalMat).normalize();
+            if (Math.abs(hitNormal.y) > 0.6) {
+              isWall = false;
+            } else {
+              if (hitNormal.x * dirX + hitNormal.z * dirZ > 0) hitNormal.negate();
+              const nLen = Math.hypot(hitNormal.x, hitNormal.z);
+              if (nLen > 0.1) {
+                nx = hitNormal.x / nLen;
+                nz = hitNormal.z / nLen;
+              }
+            }
+          }
+          if (isWall) {
+            const safe = Math.max(0, hit.distance - (radius + 0.14));
+            if (safe < clampedDist) {
+              clampedDist = safe;
+              hitNx = nx;
+              hitNz = nz;
+              blocked = true;
+            }
+          }
+        }
+      }
+      if (blocked) {
+        const rem = moveDist - clampedDist;
+        const dot = moveX * hitNx + moveZ * hitNz;
+        const slideX = moveX - hitNx * dot;
+        const slideZ = moveZ - hitNz * dot;
+        const sLen = Math.hypot(slideX, slideZ);
+        next.x = prev.x + dirX * clampedDist;
+        next.z = prev.z + dirZ * clampedDist;
+        if (sLen > 0.001 && rem > 0.001) {
+          const sx = slideX / sLen;
+          const sz = slideZ / sLen;
+          const sAmt = Math.min(rem, sLen) * 0.85;
+          rayOrigin.set(next.x, prev.y + 1.0, next.z);
+          rayDir.set(sx, 0, sz);
+          raycaster.set(rayOrigin, rayDir);
+          raycaster.near = 0.01;
+          raycaster.far = sAmt + radius + 0.14;
+          hitBuf.length = 0;
+          const sh = raycaster.intersectObjects(meshes, false, hitBuf);
+          const safeSlide = sh.length > 0 ? Math.max(0, sh[0].distance - (radius + 0.14)) : sAmt;
+          next.x += sx * safeSlide;
+          next.z += sz * safeSlide;
+        }
+      }
+    }
+    resolveHorizontal(next, radius, height, stepHeight);
+  };
+
+  const raycastWorld = (origin: Vec3, dir: Vec3, maxDist: number): WorldHit | null => {
+    rayOrigin.set(origin.x, origin.y, origin.z);
+    rayDir.set(dir.x, dir.y, dir.z).normalize();
+    raycaster.set(rayOrigin, rayDir);
+    raycaster.near = 0.05;
+    raycaster.far = maxDist;
+    hitBuf.length = 0;
+    const hits = raycaster.intersectObjects(meshes, false, hitBuf);
+    if (hits.length === 0) return null;
+    const h = hits[0];
+    if (h.face) {
+      normalMat.getNormalMatrix(h.object.matrixWorld);
+      hitNormal.copy(h.face.normal).applyMatrix3(normalMat).normalize();
+      if (hitNormal.dot(rayDir) > 0) hitNormal.negate();
+    } else {
+      hitNormal.copy(rayDir).negate();
+    }
+    return {
+      dist: h.distance,
+      point: { x: h.point.x, y: h.point.y, z: h.point.z },
+      normal: { x: hitNormal.x, y: hitNormal.y, z: hitNormal.z },
+    };
+  };
+
+  const hasLineOfSight = (from: Vec3, to: Vec3): boolean => {
+    const dx = to.x - from.x;
+    const dy = to.y - from.y;
+    const dz = to.z - from.z;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.2) return true;
+    rayOrigin.set(from.x, from.y, from.z);
+    rayDir.set(dx / dist, dy / dist, dz / dist);
+    raycaster.set(rayOrigin, rayDir);
+    raycaster.near = 0.1;
+    raycaster.far = dist - 0.15;
+    hitBuf.length = 0;
+    return raycaster.intersectObjects(meshes, false, hitBuf).length === 0;
+  };
+
+  const findSafeSpawnPoint = (
+    nearX: number,
+    nearZ: number,
+    minRadius: number,
+    maxRadius: number,
+  ): Vec3 | null => {
+    if (verifiedSpawnPoints.length > 0) {
+      const inBand = verifiedSpawnPoints.filter((p) => {
+        const d = Math.hypot(p.x - nearX, p.z - nearZ);
+        return d >= minRadius && d <= maxRadius;
+      });
+      const pool =
+        inBand.length > 0
+          ? inBand
+          : verifiedSpawnPoints.filter(
+              (p) => Math.hypot(p.x - nearX, p.z - nearZ) >= minRadius,
+            );
+      const src = pool.length > 0 ? pool : verifiedSpawnPoints;
+      const pick = src[Math.floor(Math.random() * src.length)];
+      return { x: pick.x, y: pick.y, z: pick.z };
+    }
+    return { x: 0, y: 2.6, z: 12 };
+  };
+
+  const findPlayerStart = (): Vec3 => {
+    // Spawn directly facing the parked 2025 BMW M3 CS Touring!
+    if (verifiedSpawnPoints.length > 0) {
+      return { ...verifiedSpawnPoints[0] };
+    }
+    return { x: -2, y: 2.6, z: 14 };
+  };
+
+  report(100, "Ready to deploy.");
+
+  return {
+    group,
+    meshes,
+    worldBox,
+    center: { x: centerVec.x, y: centerVec.y, z: centerVec.z },
+    verifiedSpawnPoints,
+    getGroundHeightAt,
+    resolveHorizontal,
+    sweepHorizontal,
+    raycastWorld,
+    hasLineOfSight,
+    findSafeSpawnPoint,
+    findPlayerStart,
+    dispose: () => {
+      scene.remove(group);
+      for (const g of disposableGeos) {
+        (g as { disposeBoundsTree?: () => void }).disposeBoundsTree?.();
+        g.dispose();
+      }
+      for (const m of disposableMats) {
+        if (m instanceof THREE.MeshStandardMaterial) {
+          m.map?.dispose();
+          m.normalMap?.dispose();
+          m.roughnessMap?.dispose();
+          m.metalnessMap?.dispose();
+        }
+        m.dispose();
+      }
+    },
+  };
+}
