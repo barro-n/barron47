@@ -1100,8 +1100,15 @@ export function DmApp({ visible = true }: DmAppProps) {
           {/* Top-left CS2 Wordmark */}
           <div className="dm-menu-left">
             <header className="dm-wordmark">
-              <div className="dm-eyebrow">DUST II · FREE-FOR-ALL</div>
-              <h1 className="dm-brand">CONSTANT-STRIKE</h1>
+              <div className="dm-logo-badge">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/constant-strike-2-official.png"
+                  alt="Constant Strike 2 — Tactical Offensive"
+                  className="dm-logo-img"
+                />
+              </div>
+              <div className="dm-eyebrow">CS_ASSAULT · FREE-FOR-ALL</div>
               <div className="dm-brand-rule" />
             </header>
 

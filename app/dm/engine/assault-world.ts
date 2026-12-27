@@ -178,8 +178,12 @@ export async function loadAssaultWithBmw(
   const normalMat = new THREE.Matrix3();
   const hitNormal = new THREE.Vector3();
 
-  // Load 2025 BMW M3 CS Touring & park it flush in the open plaza as tactical cover!
+  // Load 2025 BMW M3 CS Touring & park it flush on an open street spot right near player spawn!
+  // Note: intentionally NOT added to the heavy triangle BVH mesh list — a clean oriented box collider
+  // is 1000x faster and prevents the 18 MiB car mesh from stalling spawn verification at 97%!
   report(66, "Downloading 2025 BMW M3 CS Touring…");
+  let carCenterX = -4.2;
+  let carCenterZ = 16.5;
   try {
     const bmwGltf = await loadGltfWithProgress(
       BMW_URL,
@@ -192,7 +196,7 @@ export async function loadAssaultWithBmw(
     const bmwSize = new THREE.Vector3();
     bmwRawBox.getSize(bmwSize);
     const maxHoriz = Math.max(bmwSize.x, bmwSize.z, 0.01);
-    const bmwScale = 4.9 / maxHoriz; // Authentic ~4.9m BMW M3 Touring length
+    const bmwScale = 4.9 / maxHoriz;
     bmw.scale.setScalar(bmwScale);
     bmw.updateMatrixWorld(true);
 
@@ -200,28 +204,76 @@ export async function loadAssaultWithBmw(
     const bmwCenter = new THREE.Vector3();
     scaledBox.getCenter(bmwCenter);
 
-    // Pick open street spot near [4.5, 19.5] and seat tires flush on the road
-    const carX = 4.5;
-    const carZ = 18.8;
-    rayOrigin.set(carX, 12, carZ);
-    raycaster.set(rayOrigin, downDir);
-    raycaster.near = 0.05;
-    raycaster.far = 25;
-    hitBuf.length = 0;
-    const groundHits = raycaster.intersectObjects(meshes, false, hitBuf);
-    const carY = groundHits.length > 0 ? groundHits[0].point.y : 2.1;
+    // Find a verified OPEN-SKY ground-level asphalt street spot (never on a roof!)
+    const streetCandidates: Array<[number, number]> = [
+      [-4.4, 20.3],
+      [5.1, 20.2],
+      [12.0, 12.2],
+      [12.3, 2.6],
+      [-3.6, -3.4],
+      [3.6, 4.2],
+    ];
+    let placedX = streetCandidates[0][0];
+    let placedY = 2.0;
+    let placedZ = streetCandidates[0][1];
+    for (const [cx, cz] of streetCandidates) {
+      // Cast from y=5.5 (below warehouse roofs) straight down to street asphalt
+      rayOrigin.set(cx, 5.5, cz);
+      raycaster.set(rayOrigin, downDir);
+      raycaster.near = 0.05;
+      raycaster.far = 10.0;
+      hitBuf.length = 0;
+      const gHits = raycaster.intersectObjects(meshes, false, hitBuf);
+      if (gHits.length === 0) continue;
+      const gh = gHits[0];
+      if (gh.face) {
+        normalMat.getNormalMatrix(gh.object.matrixWorld);
+        hitNormal.copy(gh.face.normal).applyMatrix3(normalMat).normalize();
+        if (Math.abs(hitNormal.y) < 0.88) continue;
+      }
+      if (gh.point.y < -0.5 || gh.point.y > 4.0) continue;
+      // Verify open sky headroom (>= 4.5m clear above road)
+      rayOrigin.set(cx, gh.point.y + 0.6, cz);
+      raycaster.set(rayOrigin, upDir);
+      raycaster.near = 0.05;
+      raycaster.far = 4.5;
+      hitBuf.length = 0;
+      if (raycaster.intersectObjects(meshes, false, hitBuf).length > 0) continue;
+      placedX = cx;
+      placedY = gh.point.y;
+      placedZ = cz;
+      break;
+    }
+
+    carCenterX = placedX;
+    carCenterZ = placedZ;
 
     const bmwHolder = new THREE.Group();
     bmwHolder.name = "bmw_m3_cs_touring_cover";
     bmw.position.set(-bmwCenter.x, -scaledBox.min.y, -bmwCenter.z);
+    bmw.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh)) return;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      if (obj.geometry) disposableGeos.push(obj.geometry);
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const mat of mats) {
+        if (mat instanceof THREE.MeshStandardMaterial) {
+          if (mat.map) {
+            mat.map.anisotropy = maxAnisotropy;
+            mat.map.colorSpace = THREE.SRGBColorSpace;
+          }
+          mat.needsUpdate = true;
+        }
+      }
+      disposableMats.push(...mats.filter(Boolean));
+    });
     bmwHolder.add(bmw);
-    bmwHolder.position.set(carX, carY, carZ);
-    bmwHolder.rotation.y = 0.42;
+    bmwHolder.position.set(placedX, placedY, placedZ);
+    bmwHolder.rotation.y = 0.35;
     group.add(bmwHolder);
     bmwHolder.updateMatrixWorld(true);
-
-    report(92, "Indexing BMW M3 collision mesh…");
-    registerMeshes(bmwHolder, true);
+    report(92, "Parked BMW M3 CS Touring on street…");
   } catch {
     // Non-fatal: continue with cs_assault if BMW fails to load
   }
@@ -239,11 +291,12 @@ export async function loadAssaultWithBmw(
     return raycaster.intersectObjects(meshes, false, hitBuf).length === 0;
   };
 
-  const isSpawnClear = (x: number, gy: number, z: number, minWallDist = 1.6): boolean => {
+  const isSpawnClear = (x: number, gy: number, z: number, minWallDist = 1.5): boolean => {
     if (!hasHeadroom(x, gy, z)) return false;
     rayOrigin.set(x, gy + 1.05, z);
-    for (let i = 0; i < RADIAL_DIRS.length; i++) {
-      const [dx, dz] = RADIAL_DIRS[i];
+    // Fast 4 cardinal direction probes (prevents main-thread stall on large maps!)
+    for (let i = 0; i < 4; i++) {
+      const [dx, dz] = RADIAL_DIRS[i * 3];
       rayDir.set(dx, 0, dz);
       raycaster.set(rayOrigin, rayDir);
       raycaster.near = 0.05;
@@ -254,15 +307,17 @@ export async function loadAssaultWithBmw(
     return true;
   };
 
-  report(96, "Verifying open-street spawn anchors…");
+  report(95, "Verifying open-street spawn anchors…");
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   const verifiedSpawnPoints: Vec3[] = [];
-  for (const [sx, sy, sz] of SEED_PLAZAS) {
+  for (let idx = 0; idx < SEED_PLAZAS.length; idx++) {
+    const [sx, sy, sz] = SEED_PLAZAS[idx];
     // Skip right inside parked BMW M3 footprint
-    if (Math.hypot(sx - 4.5, sz - 18.8) < 3.6) continue;
-    rayOrigin.set(sx, sy + 2.2, sz);
+    if (Math.hypot(sx - carCenterX, sz - carCenterZ) < 3.4) continue;
+    rayOrigin.set(sx, sy + 2.0, sz);
     raycaster.set(rayOrigin, downDir);
     raycaster.near = 0.05;
-    raycaster.far = 8.0;
+    raycaster.far = 7.5;
     hitBuf.length = 0;
     const hits = raycaster.intersectObjects(meshes, false, hitBuf);
     if (hits.length === 0) continue;
@@ -274,8 +329,12 @@ export async function loadAssaultWithBmw(
     }
     const gy = h.point.y;
     if (gy < -1.0 || gy > 6.5) continue;
-    if (isSpawnClear(sx, gy, sz, 1.55)) {
+    if (isSpawnClear(sx, gy, sz, 1.4)) {
       verifiedSpawnPoints.push({ x: sx, y: gy + 0.06, z: sz });
+    }
+    if (idx % 5 === 4) {
+      report(95 + Math.round((idx / SEED_PLAZAS.length) * 4), "Verifying open-street spawn anchors…");
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
     }
   }
 
