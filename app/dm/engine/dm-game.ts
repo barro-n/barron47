@@ -609,6 +609,7 @@ export class Dust2DmEngine {
       }
       this.emitHud();
     } catch {
+      if (this.disposed) return;
       // Only show fallback arena if cs_assault.glb truly fails to load
       this.sceneHandle.setProceduralVisible(true);
       this.mapLoaded = true;

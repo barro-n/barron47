@@ -586,9 +586,11 @@ export function DmApp({ visible = true }: DmAppProps) {
   const [difficulty, setDifficulty] = useState<DmDifficulty>(readStoredDifficulty);
 
   const phaseRef = useRef(snapshot.phase);
+  const mapLoadedRef = useRef(snapshot.mapLoaded);
   useEffect(() => {
     phaseRef.current = snapshot.phase;
-  }, [snapshot.phase]);
+    mapLoadedRef.current = snapshot.mapLoaded;
+  }, [snapshot.phase, snapshot.mapLoaded]);
 
   // Mount / unmount the Three.js Deathmatch engine
   useEffect(() => {
@@ -597,8 +599,14 @@ export function DmApp({ visible = true }: DmAppProps) {
 
     const engine = new Dust2DmEngine(host, (next) => {
       const now = performance.now();
-      if (next.phase !== phaseRef.current || now - lastHudUpdateRef.current >= 32) {
+      const important =
+        next.phase !== phaseRef.current ||
+        next.mapLoaded !== mapLoadedRef.current ||
+        (next.loadingProgress ?? 0) >= 100;
+      if (important || now - lastHudUpdateRef.current >= 32) {
         lastHudUpdateRef.current = now;
+        phaseRef.current = next.phase;
+        mapLoadedRef.current = next.mapLoaded;
         setSnapshot(next);
       }
     });
