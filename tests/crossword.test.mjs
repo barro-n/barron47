@@ -1,0 +1,77 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  cellKey,
+  checkCrosswordCells,
+  getCrosswordBanksForTest,
+  getCrosswordCycleDate,
+  getNextCrosswordRefresh,
+  toPublicCrosswordPuzzle,
+} from "../app/lib/crossword.ts";
+
+test("crossword cycle rolls over daily at 12:00 PM CST (18:00 UTC)", () => {
+  const beforeNoonCst = new Date("2026-12-28T17:59:59Z");
+  const atNoonCst = new Date("2026-12-28T18:00:00Z");
+
+  assert.equal(getCrosswordCycleDate(beforeNoonCst), "2026-12-27");
+  assert.equal(getCrosswordCycleDate(atNoonCst), "2026-12-28");
+
+  assert.equal(getNextCrosswordRefresh(beforeNoonCst).toISOString(), "2026-12-28T18:00:00.000Z");
+  assert.equal(getNextCrosswordRefresh(atNoonCst).toISOString(), "2026-12-29T18:00:00.000Z");
+});
+
+test("all Mini and Crossword bank puzzles have valid dimensions, intersections, and real clues", () => {
+  const { mini, crossword } = getCrosswordBanksForTest();
+  assert.equal(mini.length >= 5, true);
+  assert.equal(crossword.length >= 5, true);
+
+  for (const puzzle of [...mini, ...crossword]) {
+    assert.equal(puzzle.grid.length, puzzle.rows);
+    for (const row of puzzle.grid) {
+      assert.equal(row.length, puzzle.cols);
+    }
+    assert.equal(puzzle.across.length > 0, true);
+    assert.equal(puzzle.down.length > 0, true);
+    for (const clue of [...puzzle.across, ...puzzle.down]) {
+      assert.equal(clue.clue.startsWith("Clue for "), false, `Missing clue for ${clue.answer} in ${puzzle.id}`);
+      let built = "";
+      for (let i = 0; i < clue.length; i++) {
+        const r = clue.direction === "down" ? clue.row + i : clue.row;
+        const c = clue.direction === "across" ? clue.col + i : clue.col;
+        built += puzzle.grid[r][c];
+      }
+      assert.equal(built, clue.answer, `Mismatch in ${puzzle.id} ${clue.number}${clue.direction}`);
+    }
+  }
+});
+
+test("public crossword payload strips answers and checkCrosswordCells validates correctly", () => {
+  const pub = toPublicCrosswordPuzzle("mini", "2026-12-28");
+  assert.equal(pub.rows, 5);
+  assert.equal(pub.cols, 5);
+  for (const row of pub.layout) {
+    assert.match(row, /^[#.]+$/);
+  }
+  for (const cl of [...pub.across, ...pub.down]) {
+    assert.equal("answer" in cl, false);
+  }
+
+  const { mini } = getCrosswordBanksForTest();
+  const sample = mini[0];
+  const fullCorrect = {};
+  for (let r = 0; r < sample.rows; r++) {
+    for (let c = 0; c < sample.cols; c++) {
+      if (sample.grid[r][c] !== "#") fullCorrect[cellKey(r, c)] = sample.grid[r][c];
+    }
+  }
+  const solvedRes = checkCrosswordCells(sample, fullCorrect, "puzzle");
+  assert.equal(solvedRes.solved, true);
+
+  const wrongRes = checkCrosswordCells(sample, { "0,0": "Z" }, "word", { number: 1, direction: "across" });
+  assert.equal(wrongRes.solved, false);
+  assert.equal(wrongRes.checked["0,0"], "wrong");
+  assert.equal(wrongRes.checked["0,1"], "empty");
+
+  const revealRes = checkCrosswordCells(sample, {}, "reveal-word", { number: 1, direction: "across" });
+  assert.equal(revealRes.revealed["0,0"], sample.grid[0][0]);
+});

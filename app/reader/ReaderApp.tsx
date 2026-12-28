@@ -18,11 +18,12 @@ import { formatFileSize } from "@/app/shelf/catalog";
 import { buildDeepLinkUrl } from "@/app/deep-link";
 import WordleGame from "./WordleGame";
 import SpellingBeeGame from "./SpellingBeeGame";
+import CrosswordGame from "./CrosswordGame";
 import "./games.css";
 import "./reader.css";
 
 type ReaderFilter = "games" | "article" | "pdf" | "document";
-type ActiveGame = "wordle" | "spelling-bee" | null;
+type ActiveGame = "wordle" | "spelling-bee" | "crossword" | "mini" | null;
 
 function storyLabel(item: ContentItem) {
   if (linkedDoc(item)) return "DOCS ↗";
@@ -503,7 +504,13 @@ export default function ReaderApp({
                   ← All Games
                 </button>
               </div>
-              {activeGame === "wordle" ? <WordleGame /> : <SpellingBeeGame />}
+              {activeGame === "wordle" ? (
+                <WordleGame />
+              ) : activeGame === "spelling-bee" ? (
+                <SpellingBeeGame />
+              ) : (
+                <CrosswordGame variant={activeGame === "mini" ? "mini" : "crossword"} />
+              )}
             </div>
           ) : (
             <div className="tci-games-hub">
@@ -552,6 +559,58 @@ export default function ReaderApp({
                   </div>
                   <h3>Spelling Bee</h3>
                   <p>Make words from 7 letters using the center hex.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tci-game-card"
+                  onClick={() => setActiveGame("crossword")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+                      <rect x="2" y="2" width="64" height="64" rx="4" fill="#ffffff" stroke="#121212" strokeWidth="2" />
+                      <rect x="2" y="2" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="18" y="2" width="16" height="16" fill="#6d1a2c" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="34" y="2" width="16" height="16" fill="#121212" />
+                      <rect x="50" y="2" width="16" height="16" fill="#121212" />
+                      <rect x="2" y="18" width="16" height="16" fill="#121212" />
+                      <rect x="18" y="18" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="34" y="18" width="16" height="16" fill="#f3e8eb" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="50" y="18" width="16" height="16" fill="#121212" />
+                      <rect x="2" y="34" width="16" height="16" fill="#121212" />
+                      <rect x="18" y="34" width="16" height="16" fill="#121212" />
+                      <rect x="34" y="34" width="16" height="16" fill="#f3e8eb" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="50" y="34" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="2" y="50" width="16" height="16" fill="#121212" />
+                      <rect x="18" y="50" width="16" height="16" fill="#121212" />
+                      <rect x="34" y="50" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="50" y="50" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
+                    </svg>
+                  </div>
+                  <h3>Crossword</h3>
+                  <p>Daily 10×10 crossword. New puzzle at 12:00 PM CST.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tci-game-card"
+                  onClick={() => setActiveGame("mini")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+                      <rect x="8" y="8" width="52" height="52" rx="4" fill="#ffffff" stroke="#121212" strokeWidth="2" />
+                      <line x1="25.3" y1="8" x2="25.3" y2="60" stroke="#121212" strokeWidth="1.5" />
+                      <line x1="42.6" y1="8" x2="42.6" y2="60" stroke="#121212" strokeWidth="1.5" />
+                      <line x1="8" y1="25.3" x2="60" y2="25.3" stroke="#121212" strokeWidth="1.5" />
+                      <line x1="8" y1="42.6" x2="60" y2="42.6" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="25.3" y="25.3" width="17.3" height="17.3" fill="#6d1a2c" />
+                      <rect x="8" y="8" width="17.3" height="17.3" fill="#f3e8eb" />
+                    </svg>
+                  </div>
+                  <h3>The Mini</h3>
+                  <p>Fast daily 5×5 puzzle. New puzzle at 12:00 PM CST.</p>
                   <span className="tci-game-cta">Play</span>
                 </button>
               </div>

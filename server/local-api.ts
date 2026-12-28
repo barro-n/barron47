@@ -18,6 +18,14 @@ import {
 } from "../app/lib/wordle";
 import { validateBeeGuess } from "../app/lib/spelling-bee";
 import { getServerDailySpellingBeePuzzle } from "../app/lib/spelling-bee-server";
+import {
+  checkCrosswordCells,
+  getDailyCrosswordPuzzle,
+  isValidCrosswordDate,
+  toPublicCrosswordPuzzle,
+  type CrosswordDirection,
+  type CrosswordVariant,
+} from "../app/lib/crossword";
 import { isDictionaryWord } from "../app/lib/word-dictionary";
 import fs from "node:fs";
 import os from "node:os";
@@ -672,6 +680,74 @@ export function handleLocalContentRequest(
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
+  }
+
+  // 5b-crossword. Daily Cartesian Crossword & Mini API (refreshes daily at 12:00 PM CST / 18:00 UTC)
+  if (url.pathname === "/api/crossword/today" && req.method === "GET") {
+    const rawVariant = url.searchParams.get("variant");
+    const variant: CrosswordVariant = rawVariant === "mini" ? "mini" : "crossword";
+    const requestedDate = url.searchParams.get("date");
+    const safeDate =
+      requestedDate && isValidCrosswordDate(requestedDate) ? requestedDate : undefined;
+    sendJson(res, 200, toPublicCrosswordPuzzle(variant, safeDate), {
+      "Cache-Control": "no-store",
+    });
+    return;
+  }
+
+  if (url.pathname === "/api/crossword/check" && req.method === "POST") {
+    if (!isSameOriginRequest(reqHeaders)) {
+      req.resume();
+      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    void readRequestBody(req, 32 * 1024)
+      .then((buf) => {
+        const body = JSON.parse(buf.toString("utf8") || "{}") as {
+          variant?: unknown;
+          date?: unknown;
+          mode?: unknown;
+          cells?: unknown;
+          clueNumber?: unknown;
+          direction?: unknown;
+        };
+        const variant: CrosswordVariant = body.variant === "mini" ? "mini" : "crossword";
+        const safeDate =
+          typeof body.date === "string" && isValidCrosswordDate(body.date)
+            ? body.date
+            : undefined;
+        const mode =
+          body.mode === "word" ||
+          body.mode === "puzzle" ||
+          body.mode === "reveal-word" ||
+          body.mode === "reveal-puzzle"
+            ? body.mode
+            : "puzzle";
+        const rawCells =
+          body.cells && typeof body.cells === "object"
+            ? (body.cells as Record<string, unknown>)
+            : {};
+        const userCells: Record<string, string> = {};
+        for (const [k, v] of Object.entries(rawCells)) {
+          if (/^\d+,\d+$/.test(k) && typeof v === "string") {
+            userCells[k] = v.slice(0, 1).toUpperCase();
+          }
+        }
+        const direction: CrosswordDirection =
+          body.direction === "down" ? "down" : "across";
+        const clueNumber =
+          typeof body.clueNumber === "number" ? Math.floor(body.clueNumber) : undefined;
+        const { puzzle } = getDailyCrosswordPuzzle(variant, safeDate);
+        const result = checkCrosswordCells(
+          puzzle,
+          userCells,
+          mode,
+          clueNumber ? { number: clueNumber, direction } : undefined,
+        );
+        sendJson(res, 200, result, { "Cache-Control": "no-store" });
+      })
+      .catch(() => sendJson(res, 400, { error: "Invalid request body." }));
+    return;
   }
 
   // 5b-wordle. Daily Wordle API (deterministic UTC daily word; never leaks the answer before completion)
