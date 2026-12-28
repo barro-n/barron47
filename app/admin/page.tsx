@@ -31,6 +31,7 @@ import SubtitleEditor, { saveSubtitles, type SubtitleDraft } from "./SubtitleEdi
 import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
 import { ShowcardEditor } from "./ShowcardEditor";
+import { UnivisionEditor } from "./UnivisionEditor";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
@@ -49,7 +50,8 @@ type AdminTab =
   | "barrongpt"
   | "preview"
   | "health"
-  | "showcard";
+  | "showcard"
+  | "univision";
 
 type BarronGptConfig = {
   enabled: boolean;
@@ -1390,6 +1392,13 @@ export default function AdminPage() {
           >
             View As
           </button>
+          <button
+            type="button"
+            className={tab === "univision" ? "admin-tab active" : "admin-tab"}
+            onClick={() => setTab("univision")}
+          >
+            Univision
+          </button>
         </nav>
 
         <div className="admin-top-right">
@@ -1426,6 +1435,7 @@ export default function AdminPage() {
         <section className="admin-main">
           {tab === "health" && <HealthDashboard />}
           {tab === "showcard" && <ShowcardEditor />}
+          {tab === "univision" && <UnivisionEditor />}
           {isContentTab && (
             <nav className="admin-subnav" aria-label="Content tools">
               <button type="button" className={tab === "index" ? "admin-subtab active" : "admin-subtab"}

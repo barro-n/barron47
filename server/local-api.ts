@@ -47,14 +47,17 @@ import { loadUsers } from "../app/lib/user-auth";
 import { censorProfanity } from "../app/lib/profanity";
 import {
   clearIptvConfig,
+  clearPinnedChannel,
   getActiveHubState,
   getHubManifest,
   getHubSegment,
+  getPinnedChannel,
   getPublicCatalog,
   getPublicIptvConfigStatus,
   leaveHub,
   saveIptvConfig,
-  tuneHubChannel,
+  setPinnedChannel,
+  tunePinnedHub,
 } from "../app/lib/iptv-hub";
 import {
   TV_ACCESS_COOKIE,
@@ -2043,6 +2046,81 @@ export function handleLocalContentRequest(
     }
   }
 
+  if (url.pathname === "/api/admin/iptv/catalog" && req.method === "GET") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    const refresh = url.searchParams.get("refresh") === "1";
+    void getPublicCatalog(refresh)
+      .then((catalog) => {
+        sendJson(
+          res,
+          200,
+          { ...catalog, pinnedChannel: getPinnedChannel() },
+          { "Cache-Control": "no-store" },
+        );
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : "Unable to load channels.";
+        sendJson(res, 502, { error: msg, configured: true });
+      });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/iptv/channel") {
+    if (req.method === "GET") {
+      const auth = authorizeAdminRole(reqHeaders);
+      if (!auth.ok) {
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      sendJson(
+        res,
+        200,
+        { pinnedChannel: getPinnedChannel(), hub: getActiveHubState() },
+        { "Cache-Control": "no-store" },
+      );
+      return;
+    }
+    if (req.method === "POST") {
+      const auth = authorizeAdminMutation(reqHeaders);
+      if (!auth.ok) {
+        req.resume();
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      void readRequestBody(req)
+        .then(async (buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as { channelId?: string | null };
+          const channelId = String(body.channelId ?? "").trim();
+          if (!channelId) {
+            clearPinnedChannel();
+            sendJson(res, 200, { ok: true, pinnedChannel: null, hub: getActiveHubState() });
+            return;
+          }
+          const pinnedChannel = await setPinnedChannel(channelId);
+          sendJson(res, 200, { ok: true, pinnedChannel, hub: getActiveHubState() });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Unable to set channel.";
+          sendJson(res, 400, { error: msg });
+        });
+      return;
+    }
+    if (req.method === "DELETE") {
+      const auth = authorizeAdminMutation(reqHeaders);
+      if (!auth.ok) {
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      clearPinnedChannel();
+      sendJson(res, 200, { ok: true, pinnedChannel: null, hub: getActiveHubState() });
+      return;
+    }
+  }
+
   // 4c. Univision single-upstream shared TV Hub (T2 verified + 6-word passphrase gated)
   if (url.pathname.startsWith("/api/iptv/")) {
     if (!isSameOriginRequest(reqHeaders)) {
@@ -2142,10 +2220,19 @@ export function handleLocalContentRequest(
     }
 
     if (url.pathname === "/api/iptv/catalog" && req.method === "GET") {
+      if (!isAdmin) {
+        sendJson(res, 403, { error: "Admin access required." });
+        return;
+      }
       const refresh = url.searchParams.get("refresh") === "1";
       void getPublicCatalog(refresh)
         .then((catalog) => {
-          sendJson(res, 200, { ...catalog, isAdmin }, { "Cache-Control": "no-store" });
+          sendJson(
+            res,
+            200,
+            { ...catalog, pinnedChannel: getPinnedChannel(), isAdmin },
+            { "Cache-Control": "no-store" },
+          );
         })
         .catch((err: unknown) => {
           const msg = err instanceof Error ? err.message : "Unable to load channels.";
@@ -2155,37 +2242,26 @@ export function handleLocalContentRequest(
     }
 
     if (url.pathname === "/api/iptv/state" && req.method === "GET") {
-      sendJson(res, 200, getActiveHubState(), { "Cache-Control": "no-store" });
+      sendJson(res, 200, { ...getActiveHubState(), isAdmin }, { "Cache-Control": "no-store" });
       return;
     }
 
     if (url.pathname === "/api/iptv/tune" && req.method === "POST") {
       void readRequestBody(req)
         .then(async (buf) => {
-          const body = JSON.parse(buf.toString("utf8")) as {
-            channelId?: string;
-            clientId?: string;
-            force?: boolean;
-          };
-          const channelId = String(body.channelId ?? "").trim();
+          const body = buf.length
+            ? (JSON.parse(buf.toString("utf8")) as { clientId?: string })
+            : {};
           const clientId = String(body.clientId ?? "").trim().slice(0, 64);
-          if (!channelId) {
-            sendJson(res, 400, { error: "Missing channelId." });
-            return;
-          }
-          const result = await tuneHubChannel(channelId, clientId, body.force === true);
+          const result = await tunePinnedHub(clientId);
           if (!result.ok) {
-            sendJson(res, 409, {
-              conflict: true,
-              error: "Another viewer is watching a different channel.",
-              hub: result.hub,
-            });
+            sendJson(res, 404, { error: result.error, hub: getActiveHubState() });
             return;
           }
           sendJson(res, 200, { ok: true, hub: result.hub });
         })
         .catch((err: unknown) => {
-          const msg = err instanceof Error ? err.message : "Unable to switch channel.";
+          const msg = err instanceof Error ? err.message : "Unable to tune channel.";
           sendJson(res, 502, { error: msg });
         });
       return;

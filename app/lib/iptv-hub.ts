@@ -58,7 +58,18 @@ export type PublicIptvChannel = {
 export type IptvHubState = {
   configured: boolean;
   activeChannel: PublicIptvChannel | null;
+  pinnedChannel: PublicIptvChannel | null;
   viewers: number;
+};
+
+type StoredPinnedChannel = {
+  id: string;
+  name: string;
+  group: string;
+  kind: "live" | "vod";
+  section?: PublicChannelSection;
+  featured?: boolean;
+  updatedAt: string;
 };
 
 const USER_AGENT = "VLC/3.0.20 LibVLC/3.0.20";
@@ -72,6 +83,41 @@ const MAX_REDIRECTS = 5;
 function configPath(): string {
   const dir = process.env.DATA_DIR || path.join(process.cwd(), "data");
   return path.join(dir, "iptv-config.json");
+}
+
+function pinnedChannelPath(): string {
+  const dir = process.env.DATA_DIR || path.join(process.cwd(), "data");
+  return path.join(dir, "iptv-pinned.json");
+}
+
+export function getPinnedChannel(): PublicIptvChannel | null {
+  const disk = readJsonSafe<StoredPinnedChannel>(pinnedChannelPath());
+  if (disk.status !== "ok" || !disk.value || !disk.value.id) return null;
+  const { id, name, group, kind, section, featured } = disk.value;
+  return { id, name, group, kind, section, featured };
+}
+
+export function clearPinnedChannel(): void {
+  writeJsonAtomic(pinnedChannelPath(), null, 2);
+  activeHub = null;
+}
+
+export async function setPinnedChannel(channelId: string): Promise<PublicIptvChannel> {
+  const cat = await loadCatalogInternal(false);
+  const channel = cat.channelsById.get(channelId);
+  if (!channel) {
+    throw new Error("Channel not found.");
+  }
+  const pub = toPublicChannel(channel);
+  const stored: StoredPinnedChannel = {
+    ...pub,
+    updatedAt: new Date().toISOString(),
+  };
+  writeJsonAtomic(pinnedChannelPath(), stored, 2);
+  if (activeHub && activeHub.channel.id !== channel.id) {
+    activeHub = null;
+  }
+  return pub;
 }
 
 function maskUsername(raw: string): string {
@@ -183,6 +229,7 @@ export function saveIptvConfig(input:
 
 export function clearIptvConfig(): void {
   writeJsonAtomic(configPath(), null, 2);
+  writeJsonAtomic(pinnedChannelPath(), null, 2);
   resetIptvHubState();
 }
 
@@ -480,7 +527,7 @@ export async function getPublicCatalog(forceRefresh = false): Promise<{
       liveChannels: [],
       vodChannels: [],
       featuredChannels: [],
-      hub: { configured: false, activeChannel: null, viewers: 0 },
+      hub: { configured: false, activeChannel: null, pinnedChannel: null, viewers: 0 },
     };
   }
   const cat = await loadCatalogInternal(forceRefresh);
@@ -581,8 +628,46 @@ export function getActiveHubState(): IptvHubState {
   return {
     configured: Boolean(config),
     activeChannel: activeHub ? toPublicChannel(activeHub.channel) : null,
+    pinnedChannel: getPinnedChannel(),
     viewers: activeHub ? activeHub.viewers.size : 0,
   };
+}
+
+export async function tunePinnedHub(
+  clientId: string,
+): Promise<{ ok: true; hub: IptvHubState } | { ok: false; error: string }> {
+  const { config } = loadIptvConfig();
+  if (!config) {
+    return { ok: false, error: "Univision source is not configured." };
+  }
+  const pinned = getPinnedChannel();
+  if (!pinned) {
+    return { ok: false, error: "No channel selected yet." };
+  }
+  const cat = await loadCatalogInternal(false);
+  const channel = cat.channelsById.get(pinned.id);
+  if (!channel) {
+    return { ok: false, error: "The selected channel is no longer available in the catalog." };
+  }
+  pruneViewers(activeHub);
+  if (activeHub && activeHub.channel.id === channel.id) {
+    touchViewer(activeHub, clientId);
+    return { ok: true, hub: getActiveHubState() };
+  }
+  activeHub = {
+    channel,
+    startedAt: Date.now(),
+    viewers: new Map(clientId ? [[clientId, Date.now()]] : []),
+    manifestText: null,
+    manifestFetchedAt: 0,
+    manifestInFlight: null,
+    tokenToUrl: new Map(),
+    urlToToken: new Map(),
+    segmentCache: new Map(),
+    segmentBytes: 0,
+    segmentInFlight: new Map(),
+  };
+  return { ok: true, hub: getActiveHubState() };
 }
 
 export function leaveHub(clientId: string): IptvHubState {
