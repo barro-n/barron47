@@ -49,6 +49,7 @@ import {
   clearIptvConfig,
   clearPinnedChannel,
   getActiveHubState,
+  getChannelEpg,
   getHubManifest,
   getHubSegment,
   getPinnedChannel,
@@ -2057,6 +2058,28 @@ export function handleLocalContentRequest(
       .catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : "Unable to load channels.";
         sendJson(res, 502, { error: msg, configured: true });
+      });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/iptv/epg" && req.method === "GET") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    const channelId = url.searchParams.get("channelId")?.trim() ?? "";
+    if (!channelId) {
+      sendJson(res, 400, { error: "Missing channelId." });
+      return;
+    }
+    void getChannelEpg(channelId)
+      .then((epg) => {
+        sendJson(res, 200, epg, { "Cache-Control": "no-store" });
+      })
+      .catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : "Unable to load program info.";
+        sendJson(res, 502, { error: msg });
       });
     return;
   }

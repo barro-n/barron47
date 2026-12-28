@@ -62,10 +62,16 @@ export function buildXtreamApiUrl(
   username: string,
   password: string,
   action?: string,
+  extraParams?: Record<string, string>,
 ): string {
   const base = normalizeXtreamServer(server);
   const params = new URLSearchParams({ username: username.trim(), password });
   if (action) params.set("action", action);
+  if (extraParams) {
+    for (const [k, v] of Object.entries(extraParams)) {
+      params.set(k, v);
+    }
+  }
   return `${base}/player_api.php?${params.toString()}`;
 }
 

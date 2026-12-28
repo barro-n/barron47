@@ -280,7 +280,15 @@ type CatalogCache = {
 let catalogCache: CatalogCache | null = null;
 let catalogInFlight: Promise<CatalogCache> | null = null;
 
-const JUNK_NAME_RE = /^[\s#=*_\-|•:.,/\\]+$|\b(group header|channel divider|offline|placeholder)\b/i;
+const JUNK_NAME_RE =
+  /^[\s#=*_\-|•:.,/\\]+$|\b(group header|channel divider|offline|placeholder|no event(?:s)?(?: streaming| scheduled| live| available| today)?|no live event(?:s)?|no scheduled event(?:s)?|no game(?:s)?(?: scheduled| live)?|no broadcast(?:s)?|event(?: has)? ended|not started|stay tuned|coming soon|currently offline|stream offline|no signal|channel inactive|inactive channel)\b/i;
+
+const NO_EVENT_TEXT_RE =
+  /\b(no event(?:s)?(?: streaming| scheduled| live| available| today)?|no live event(?:s)?|no scheduled event(?:s)?|no game(?:s)?(?: scheduled| live)?|no broadcast(?:s)?|event(?: has)? ended|currently offline|stream offline|off air|no signal)\b/i;
+
+export function isNoEventText(text: string): boolean {
+  return NO_EVENT_TEXT_RE.test(text.trim());
+}
 
 const PRIORITY_PATTERNS: Array<{ re: RegExp; score: number; section: PublicChannelSection }> = [
   // NFL & Premier US Sports
@@ -613,10 +621,117 @@ function touchViewer(hub: HubSession, clientId: string): void {
   if (clientId) hub.viewers.set(clientId, Date.now());
 }
 
+export type ChannelEpgInfo = {
+  channelId: string;
+  now: string | null;
+  description: string | null;
+  start: string | null;
+  end: string | null;
+  next: string | null;
+  noEvent: boolean;
+};
+
+type EpgCacheEntry = {
+  fetchedAt: number;
+  data: ChannelEpgInfo;
+};
+
+const EPG_TTL_MS = 2 * 60 * 1000;
+const epgCache = new Map<string, EpgCacheEntry>();
+
+function decodeXtreamText(raw: unknown): string | null {
+  if (typeof raw !== "string") return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  // Xtream returns base64-encoded UTF-8 for EPG titles/descriptions
+  if (/^[A-Za-z0-9+/=]{4,}$/.test(trimmed) && trimmed.length % 4 === 0) {
+    try {
+      const decoded = Buffer.from(trimmed, "base64").toString("utf8").trim();
+      if (decoded && !/[\u0000-\u0008\u000E-\u001F]/.test(decoded)) {
+        return decoded;
+      }
+    } catch {
+      // fall through to raw string
+    }
+  }
+  return trimmed;
+}
+
+export async function getChannelEpg(channelId: string): Promise<ChannelEpgInfo> {
+  const empty: ChannelEpgInfo = {
+    channelId,
+    now: null,
+    description: null,
+    start: null,
+    end: null,
+    next: null,
+    noEvent: false,
+  };
+  const cached = epgCache.get(channelId);
+  if (cached && Date.now() - cached.fetchedAt < EPG_TTL_MS) {
+    return cached.data;
+  }
+
+  const { config } = loadIptvConfig();
+  if (!config || config.mode !== "xtream") {
+    return empty;
+  }
+
+  const cat = await loadCatalogInternal(false);
+  const channel = cat.channelsById.get(channelId);
+  if (!channel || channel.streamId === undefined) {
+    return empty;
+  }
+
+  try {
+    const apiUrl = buildXtreamApiUrl(
+      config.server,
+      config.username,
+      config.password,
+      "get_short_epg",
+      { stream_id: String(channel.streamId), limit: "2" },
+    );
+    const { response } = await fetchSafe(apiUrl, { Accept: "application/json" });
+    if (!response.ok) return empty;
+    const json = (await response.json()) as {
+      epg_listings?: Array<{
+        title?: unknown;
+        description?: unknown;
+        start?: unknown;
+        end?: unknown;
+      }>;
+    };
+    const listings = Array.isArray(json.epg_listings) ? json.epg_listings : [];
+    const current = listings[0];
+    const upcoming = listings[1];
+    const nowTitle = decodeXtreamText(current?.title);
+    const description = decodeXtreamText(current?.description);
+    const nextTitle = decodeXtreamText(upcoming?.title);
+    const info: ChannelEpgInfo = {
+      channelId,
+      now: nowTitle,
+      description,
+      start: typeof current?.start === "string" ? current.start : null,
+      end: typeof current?.end === "string" ? current.end : null,
+      next: nextTitle,
+      noEvent: Boolean(nowTitle && isNoEventText(nowTitle)),
+    };
+    epgCache.set(channelId, { fetchedAt: Date.now(), data: info });
+    if (epgCache.size > 500) {
+      const oldest = epgCache.keys().next().value;
+      if (oldest) epgCache.delete(oldest);
+    }
+    return info;
+  } catch {
+    return empty;
+  }
+}
+
 export function resetIptvHubState(): void {
   catalogCache = null;
   catalogInFlight = null;
   activeHub = null;
+  epgCache.clear();
 }
 
 export function getActiveHubState(): IptvHubState {
