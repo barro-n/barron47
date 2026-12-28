@@ -682,6 +682,70 @@ export function handleLocalContentRequest(
     }
   }
 
+  // 5b-lincoln-cams. City of Lincoln NE public traffic camera locations (ArcGIS FeatureServer, cached 30m)
+  if (url.pathname === "/api/lincoln-cams" && req.method === "GET") {
+    const ARCGIS_URL =
+      "https://services1.arcgis.com/wpJGOi6N4Rq5cqFv/arcgis/rest/services/TrafficCamerasMap_WFL1/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json";
+    const g = globalThis as typeof globalThis & {
+      __lincolnCamsCache?: { fetchedAt: number; payload: Record<string, unknown> };
+    };
+    const cached = g.__lincolnCamsCache;
+    if (cached && Date.now() - cached.fetchedAt < 30 * 60 * 1000) {
+      sendJson(res, 200, cached.payload, { "Cache-Control": "public, max-age=300" });
+      return;
+    }
+    void fetch(ARCGIS_URL, { headers: { Accept: "application/json" } })
+      .then(async (resp) => {
+        if (!resp.ok) throw new Error(`ArcGIS returned HTTP ${resp.status}`);
+        const json = (await resp.json()) as {
+          features?: Array<{
+            attributes?: {
+              OBJECTID?: number;
+              Camera_ID?: string;
+              Camera_Location?: string;
+              LiveHDURL?: string;
+              LiveSDURL?: string;
+              PhotoURL?: string;
+            };
+            geometry?: { x?: number; y?: number };
+          }>;
+        };
+        const cameras = (json.features ?? [])
+          .map((f) => {
+            const a = f.attributes ?? {};
+            const lng = f.geometry?.x;
+            const lat = f.geometry?.y;
+            if (typeof lat !== "number" || typeof lng !== "number") return null;
+            return {
+              id: String(a.Camera_ID || a.OBJECTID || `${lat},${lng}`),
+              name: String(a.Camera_Location || a.Camera_ID || "Traffic Camera"),
+              lat,
+              lng,
+              liveHdUrl: typeof a.LiveHDURL === "string" ? a.LiveHDURL : null,
+              liveSdUrl: typeof a.LiveSDURL === "string" ? a.LiveSDURL : null,
+              photoUrl: typeof a.PhotoURL === "string" ? a.PhotoURL : null,
+            };
+          })
+          .filter((c): c is NonNullable<typeof c> => Boolean(c));
+        const payload = {
+          cameras,
+          source: "City of Lincoln Transportation and Utilities",
+          updatedAt: new Date().toISOString(),
+        };
+        g.__lincolnCamsCache = { fetchedAt: Date.now(), payload };
+        sendJson(res, 200, payload, { "Cache-Control": "public, max-age=300" });
+      })
+      .catch((err: unknown) => {
+        if (cached) {
+          sendJson(res, 200, cached.payload, { "Cache-Control": "public, max-age=60" });
+          return;
+        }
+        const msg = err instanceof Error ? err.message : "Unable to load cameras.";
+        sendJson(res, 502, { error: msg, cameras: [] });
+      });
+    return;
+  }
+
   // 5b-crossword. Daily Cartesian Crossword & Mini API (refreshes daily at 12:00 PM CST / 18:00 UTC)
   if (url.pathname === "/api/crossword/today" && req.method === "GET") {
     const rawVariant = url.searchParams.get("variant");

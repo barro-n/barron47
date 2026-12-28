@@ -506,6 +506,7 @@
   grid-template-columns: 170px minmax(0, 1fr);
   gap: 10px;
   align-items: start;
+  pointer-events: none;
 }
 
 .portal-rail {
@@ -513,6 +514,7 @@
   border: 2px ridge #999;
   padding: 6px;
   font-size: 11px;
+  pointer-events: auto;
 }
 
 .portal-rail h2 {

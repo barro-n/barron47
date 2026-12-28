@@ -4,6 +4,7 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerE
 import Link from "next/link";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { ChristmasSnow } from "@/app/components/ChristmasSnow";
+import LincolnCamMap from "@/app/components/LincolnCamMap";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
 import { ProfileView } from "@/app/u/[username]/ProfileView";
@@ -529,6 +530,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         </div>
       )}
       {snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
+      <LincolnCamMap />
       <header className="portal-header" data-season="christmas">
         <div className="portal-brand-wrap">
           <PortalBrand />

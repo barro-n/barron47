@@ -1,0 +1,337 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "./lincoln-cam-map.css";
+
+type TrafficCamera = {
+  id: string;
+  name: string;
+  lat: number;
+  lng: number;
+  liveHdUrl: string | null;
+  liveSdUrl: string | null;
+  photoUrl: string | null;
+};
+
+// Downtown Lincoln, NE
+const DEFAULT_CENTER = { lat: 40.8136, lng: -96.7026 };
+const DEFAULT_ZOOM = 12;
+const MIN_ZOOM = 11;
+const MAX_ZOOM = 16;
+const TILE_SIZE = 256;
+const SUBDOMAINS = ["a", "b", "c"] as const;
+
+function latLngToWorld(lat: number, lng: number, zoom: number): { x: number; y: number } {
+  const scale = TILE_SIZE * Math.pow(2, zoom);
+  const sinLat = Math.sin((lat * Math.PI) / 180);
+  const clamped = Math.max(-0.9999, Math.min(0.9999, sinLat));
+  const x = ((lng + 180) / 360) * scale;
+  const y = (0.5 - Math.log((1 + clamped) / (1 - clamped)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+function worldToLatLng(x: number, y: number, zoom: number): { lat: number; lng: number } {
+  const scale = TILE_SIZE * Math.pow(2, zoom);
+  const lng = (x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / scale;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lat, lng };
+}
+
+export default function LincolnCamMap() {
+  const [center, setCenter] = useState(DEFAULT_CENTER);
+  const [zoom, setZoom] = useState(DEFAULT_ZOOM);
+  const [viewport, setViewport] = useState({ width: 1280, height: 800 });
+  const [cameras, setCameras] = useState<TrafficCamera[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [hoveredId, setHoveredId] = useState<string | null>(null);
+  const [dragging, setDragging] = useState(false);
+
+  const mapRef = useRef<HTMLDivElement | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    originWorldX: number;
+    originWorldY: number;
+    zoom: number;
+    moved: boolean;
+  } | null>(null);
+
+  // Measure viewport
+  useEffect(() => {
+    const update = () => {
+      setViewport({ width: window.innerWidth, height: window.innerHeight });
+    };
+    const frame = window.requestAnimationFrame(update);
+    window.addEventListener("resize", update);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.removeEventListener("resize", update);
+    };
+  }, []);
+
+  // Load City of Lincoln NE public traffic cameras
+  useEffect(() => {
+    let active = true;
+    void fetch("/api/lincoln-cams", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        if (!active || !raw) return;
+        const data = raw as { cameras?: TrafficCamera[] };
+        if (Array.isArray(data.cameras)) setCameras(data.cameras);
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const centerWorld = useMemo(
+    () => latLngToWorld(center.lat, center.lng, zoom),
+    [center.lat, center.lng, zoom],
+  );
+
+  // Visible map tiles
+  const tiles = useMemo(() => {
+    const maxTile = Math.pow(2, zoom);
+    const halfW = viewport.width / 2;
+    const halfH = viewport.height / 2;
+    const left = centerWorld.x - halfW;
+    const top = centerWorld.y - halfH;
+    const startX = Math.floor(left / TILE_SIZE) - 1;
+    const endX = Math.floor((left + viewport.width) / TILE_SIZE) + 1;
+    const startY = Math.max(0, Math.floor(top / TILE_SIZE) - 1);
+    const endY = Math.min(maxTile - 1, Math.floor((top + viewport.height) / TILE_SIZE) + 1);
+
+    const out: Array<{ key: string; url: string; left: number; top: number }> = [];
+    for (let tx = startX; tx <= endX; tx++) {
+      const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
+      for (let ty = startY; ty <= endY; ty++) {
+        const sub = SUBDOMAINS[(Math.abs(wrappedX + ty)) % SUBDOMAINS.length];
+        out.push({
+          key: `${zoom}-${tx}-${ty}`,
+          url: `https://${sub}.basemaps.cartocdn.com/light_all/${zoom}/${wrappedX}/${ty}.png`,
+          left: Math.round(tx * TILE_SIZE - left),
+          top: Math.round(ty * TILE_SIZE - top),
+        });
+      }
+    }
+    return out;
+  }, [centerWorld, zoom, viewport]);
+
+  // Projected camera markers
+  const markers = useMemo(() => {
+    const halfW = viewport.width / 2;
+    const halfH = viewport.height / 2;
+    return cameras
+      .map((cam) => {
+        const w = latLngToWorld(cam.lat, cam.lng, zoom);
+        const x = w.x - centerWorld.x + halfW;
+        const y = w.y - centerWorld.y + halfH;
+        return { cam, x, y };
+      })
+      .filter(
+        (m) => m.x >= -24 && m.x <= viewport.width + 24 && m.y >= -24 && m.y <= viewport.height + 24,
+      );
+  }, [cameras, zoom, centerWorld, viewport]);
+
+  const selectedCamera = useMemo(
+    () => (selectedId ? (cameras.find((c) => c.id === selectedId) ?? null) : null),
+    [cameras, selectedId],
+  );
+
+  const handlePointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if ((e.target as HTMLElement).closest("button, a")) return;
+      e.currentTarget.setPointerCapture(e.pointerId);
+      dragRef.current = {
+        startX: e.clientX,
+        startY: e.clientY,
+        originWorldX: centerWorld.x,
+        originWorldY: centerWorld.y,
+        zoom,
+        moved: false,
+      };
+      setDragging(true);
+    },
+    [centerWorld, zoom],
+  );
+
+  const handlePointerMove = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
+    const d = dragRef.current;
+    if (!d) return;
+    const dx = e.clientX - d.startX;
+    const dy = e.clientY - d.startY;
+    if (Math.abs(dx) > 3 || Math.abs(dy) > 3) d.moved = true;
+    const next = worldToLatLng(d.originWorldX - dx, d.originWorldY - dy, d.zoom);
+    // Keep map loosely bounded around Lincoln / Lancaster County
+    setCenter({
+      lat: Math.max(40.55, Math.min(41.05, next.lat)),
+      lng: Math.max(-97.1, Math.min(-96.3, next.lng)),
+    });
+  }, []);
+
+  const handlePointerUp = useCallback(() => {
+    const d = dragRef.current;
+    dragRef.current = null;
+    setDragging(false);
+    if (d && !d.moved) {
+      setSelectedId(null);
+    }
+  }, []);
+
+  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
+    if (e.deltaY === 0) return;
+    setZoom((z) => {
+      const next = e.deltaY < 0 ? z + 1 : z - 1;
+      return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next));
+    });
+  }, []);
+
+  return (
+    <>
+      <div
+        ref={mapRef}
+        className={`lcam-map${dragging ? " is-dragging" : ""}`}
+        aria-label="Interactive Lincoln, Nebraska traffic camera map"
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onWheel={handleWheel}
+      >
+        {tiles.map((t) => (
+          /* eslint-disable-next-line @next/next/no-img-element */
+          <img
+            key={t.key}
+            src={t.url}
+            alt=""
+            className="lcam-tile"
+            style={{ left: `${t.left}px`, top: `${t.top}px` }}
+            draggable={false}
+          />
+        ))}
+        <div className="lcam-grid-overlay" aria-hidden="true" />
+        <div className="lcam-vignette" aria-hidden="true" />
+
+        {markers.map(({ cam, x, y }) => {
+          const isSelected = selectedId === cam.id;
+          const isHovered = hoveredId === cam.id;
+          return (
+            <button
+              key={cam.id}
+              type="button"
+              className={`lcam-marker${isSelected ? " is-selected" : ""}`}
+              style={{ left: `${Math.round(x)}px`, top: `${Math.round(y)}px` }}
+              aria-label={`Traffic camera: ${cam.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                setSelectedId(cam.id);
+              }}
+              onMouseEnter={() => setHoveredId(cam.id)}
+              onMouseLeave={() => setHoveredId((prev) => (prev === cam.id ? null : prev))}
+            >
+              {isHovered && !isSelected ? (
+                <span className="lcam-marker-tip">{cam.name}</span>
+              ) : null}
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="lcam-controls" aria-label="Map zoom controls">
+        <button
+          type="button"
+          className="lcam-ctrl-btn"
+          title="Zoom in"
+          aria-label="Zoom in"
+          onClick={() => setZoom((z) => Math.min(MAX_ZOOM, z + 1))}
+        >
+          +
+        </button>
+        <button
+          type="button"
+          className="lcam-ctrl-btn"
+          title="Zoom out"
+          aria-label="Zoom out"
+          onClick={() => setZoom((z) => Math.max(MIN_ZOOM, z - 1))}
+        >
+          −
+        </button>
+        <button
+          type="button"
+          className="lcam-ctrl-btn is-reset"
+          title="Center on Lincoln, NE"
+          aria-label="Center on Lincoln, NE"
+          onClick={() => {
+            setCenter(DEFAULT_CENTER);
+            setZoom(DEFAULT_ZOOM);
+          }}
+        >
+          NE
+        </button>
+      </div>
+
+      {selectedCamera ? (
+        <aside className="lcam-card" aria-label="Selected traffic camera">
+          <div className="lcam-card-head">
+            <span>LINCOLN CAM · {selectedCamera.id}</span>
+            <button
+              type="button"
+              className="lcam-card-close"
+              aria-label="Close camera card"
+              onClick={() => setSelectedId(null)}
+            >
+              ×
+            </button>
+          </div>
+          <div className="lcam-card-body">
+            <h3 className="lcam-card-title">{selectedCamera.name}</h3>
+            <div className="lcam-card-meta">
+              {selectedCamera.lat.toFixed(5)}, {selectedCamera.lng.toFixed(5)}
+            </div>
+            <div className="lcam-card-links">
+              {selectedCamera.liveHdUrl ? (
+                <a
+                  href={selectedCamera.liveHdUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lcam-link-btn primary"
+                >
+                  Open Live HD ↗
+                </a>
+              ) : null}
+              {selectedCamera.liveSdUrl ? (
+                <a
+                  href={selectedCamera.liveSdUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lcam-link-btn"
+                >
+                  Live SD ↗
+                </a>
+              ) : null}
+              {selectedCamera.photoUrl ? (
+                <a
+                  href={selectedCamera.photoUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="lcam-link-btn"
+                >
+                  Snapshot ↗
+                </a>
+              ) : null}
+            </div>
+            <p className="lcam-card-note">
+              Direct links to official City of Lincoln Transportation &amp; Utilities camera feeds.
+            </p>
+          </div>
+        </aside>
+      ) : null}
+
+      <div className="lcam-badge">
+        Lincoln, NE · {cameras.length} cams · © OpenStreetMap · © CARTO
+      </div>
+    </>
+  );
+}
