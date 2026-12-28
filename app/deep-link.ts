@@ -9,7 +9,8 @@ export type DeepLinkAppId =
   | "typesite"
   | "canvas"
   | "barrongpt"
-  | "dust2dm";
+  | "dust2dm"
+  | "iptv";
 
 export type DeepLinkState = {
   app: DeepLinkAppId | null;
@@ -47,6 +48,9 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   dust2dm: "dust2dm",
   dm: "dust2dm",
   deathmatch: "dust2dm",
+  iptv: "iptv",
+  tv: "iptv",
+  univision: "iptv",
 };
 
 const VALID_SNOW: ReadonlySet<SnowMode> = new Set(["gentle", "blizzard", "off"]);

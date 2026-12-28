@@ -3,13 +3,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { WeaponId } from "@/app/cs2/engine/types";
 import { WEAPONS } from "@/app/cs2/engine/weapons";
-import { Dust2DmEngine } from "./engine/dm-game";
+import { DmEngine } from "./engine/dm-game";
 import {
   DM_WEAPON_ORDER,
   type DmDifficulty,
   type DmHudSnapshot,
   type DmScoreboardRow,
 } from "./engine/types";
+import { MATCH_DURATION, RELAYS, RELAY_DURATION, RELAY_RADIUS, SCORE_LIMIT, SWITCHYARD } from "./engine/switchyard";
 import "./dm.css";
 
 interface DmAppProps {
@@ -164,8 +165,13 @@ const INITIAL_HUD: DmHudSnapshot = {
   damageDirAngle: 0,
   respawnTimer: 0,
   killedBy: null,
-  matchTimeRemaining: 300,
-  killLimit: 30,
+  matchTimeRemaining: MATCH_DURATION,
+  scoreLimit: SCORE_LIMIT,
+  playerScore: 0,
+  relayIndex: 0,
+  relayTime: RELAY_DURATION,
+  relayProgress: 0,
+  relayStatus: "open",
   playerKills: 0,
   playerDeaths: 0,
   playerHeadshots: 0,
@@ -182,8 +188,6 @@ const INITIAL_HUD: DmHudSnapshot = {
   muted: false,
   sensitivity: 1.0,
   sfxVolume: 0.7,
-  botCount: 8,
-  mapLoaded: false,
   winnerName: null,
 };
 
@@ -197,14 +201,6 @@ function formatClock(sec: number): string {
 function formatKd(kills: number, deaths: number): string {
   if (deaths <= 0) return kills > 0 ? kills.toFixed(1) : "0.0";
   return (kills / deaths).toFixed(2);
-}
-
-function sortedScoreboard(rows: DmScoreboardRow[]): DmScoreboardRow[] {
-  return [...rows].sort((a, b) => {
-    if (b.kills !== a.kills) return b.kills - a.kills;
-    if (a.deaths !== b.deaths) return a.deaths - b.deaths;
-    return b.headshots - a.headshots;
-  });
 }
 
 function getWeaponBars(id: WeaponId): {
@@ -346,7 +342,7 @@ function DmRadar({ snapshot }: { snapshot: DmHudSnapshot }) {
     const cx = RADAR_SIZE / 2;
     const cy = RADAR_SIZE / 2;
     const radius = RADAR_SIZE / 2 - 2;
-    const radarRange = 44;
+    const radarRange = 34;
     const scale = (radius - 10) / radarRange;
 
     ctx.save();
@@ -403,6 +399,47 @@ function DmRadar({ snapshot }: { snapshot: DmHudSnapshot }) {
     const cosY = Math.cos(snapshot.playerYaw);
     const sinY = Math.sin(snapshot.playerYaw);
     const pulse = 0.5 + 0.5 * Math.sin(performance.now() * 0.018);
+
+    const project = (x: number, z: number) => {
+      const dx = x - snapshot.playerX;
+      const dz = z - snapshot.playerZ;
+      return [cx + (dx * cosY - dz * sinY) * scale, cy + (dx * sinY + dz * cosY) * scale] as const;
+    };
+
+    for (const { id, aabb: a, surface } of SWITCHYARD.blocks) {
+      if (id === "yard") continue;
+      ctx.fillStyle = surface === "grating" ? "rgba(139,179,203,.32)" : "rgba(143,164,184,.23)";
+      ctx.beginPath();
+      ctx.moveTo(...project(a.minX, a.minZ));
+      ctx.lineTo(...project(a.minX, a.maxZ));
+      ctx.lineTo(...project(a.maxX, a.maxZ));
+      ctx.lineTo(...project(a.maxX, a.minZ));
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    const relay = RELAYS[snapshot.relayIndex];
+    const [rx, ry] = project(relay.x, relay.z);
+    const relayDist = Math.hypot(rx - cx, ry - cy);
+    const relayClamp = Math.min(1, (radius - 19) / Math.max(1, relayDist));
+    const markX = cx + (rx - cx) * relayClamp;
+    const markY = cy + (ry - cy) * relayClamp;
+    const relayColor = snapshot.relayStatus === "contested" ? "#ffb04c" : "#64f5e2";
+    ctx.strokeStyle = relayColor;
+    ctx.lineWidth = 1.5;
+    if (relayClamp === 1) {
+      ctx.beginPath();
+      ctx.arc(markX, markY, RELAY_RADIUS * scale, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = relayColor;
+    ctx.beginPath();
+    ctx.moveTo(markX, markY - 4.5);
+    ctx.lineTo(markX + 4.5, markY);
+    ctx.lineTo(markX, markY + 4.5);
+    ctx.lineTo(markX - 4.5, markY);
+    ctx.closePath();
+    ctx.fill();
 
     // Enemy blips
     for (const blip of snapshot.radarBlips) {
@@ -476,7 +513,7 @@ function DmRadar({ snapshot }: { snapshot: DmHudSnapshot }) {
     ctx.restore();
 
     ctx.restore();
-  }, [snapshot.playerX, snapshot.playerZ, snapshot.playerYaw, snapshot.radarBlips]);
+  }, [snapshot.playerX, snapshot.playerZ, snapshot.playerYaw, snapshot.radarBlips, snapshot.relayIndex, snapshot.relayStatus]);
 
   return (
     <div className="dm-radar-block">
@@ -488,7 +525,7 @@ function DmRadar({ snapshot }: { snapshot: DmHudSnapshot }) {
         />
       </div>
       <div className="dm-radar-meta">
-        <span>DE_DUST2</span>
+        <span>SWITCHYARD</span>
         <span>{Math.round(snapshot.fps)} FPS</span>
       </div>
     </div>
@@ -496,7 +533,6 @@ function DmRadar({ snapshot }: { snapshot: DmHudSnapshot }) {
 }
 
 function ScoreboardTable({ rows }: { rows: DmScoreboardRow[] }) {
-  const ordered = sortedScoreboard(rows);
   return (
     <div className="dm-table-wrap">
       <table className="dm-table">
@@ -505,6 +541,7 @@ function ScoreboardTable({ rows }: { rows: DmScoreboardRow[] }) {
             <th className="is-rank">#</th>
             <th>Player</th>
             <th>Weapon</th>
+            <th className="is-num">PTS</th>
             <th className="is-num">K</th>
             <th className="is-num">D</th>
             <th className="is-num">HS</th>
@@ -512,7 +549,7 @@ function ScoreboardTable({ rows }: { rows: DmScoreboardRow[] }) {
           </tr>
         </thead>
         <tbody>
-          {ordered.map((row, idx) => (
+          {rows.map((row, idx) => (
             <tr
               key={row.id}
               className={`${row.isPlayer ? "is-player" : ""} ${!row.alive ? "is-dead" : ""}`.trim()}
@@ -526,7 +563,8 @@ function ScoreboardTable({ rows }: { rows: DmScoreboardRow[] }) {
                 </div>
               </td>
               <td className="dm-cell-weapon">{WEAPONS[row.weapon]?.shortName ?? row.weapon}</td>
-              <td className="is-num is-kills">{row.kills}</td>
+              <td className="is-num is-kills">{row.score}</td>
+              <td className="is-num">{row.kills}</td>
               <td className="is-num">{row.deaths}</td>
               <td className="is-num">{row.headshots}</td>
               <td className="is-num">{formatKd(row.kills, row.deaths)}</td>
@@ -570,7 +608,7 @@ function WeaponStatBars({ weaponId }: { weaponId: WeaponId }) {
 export function DmApp({ visible = true }: DmAppProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
-  const engineRef = useRef<Dust2DmEngine | null>(null);
+  const engineRef = useRef<DmEngine | null>(null);
 
   const [snapshot, setSnapshot] = useState<DmHudSnapshot>(INITIAL_HUD);
   const [menuTab, setMenuTab] = useState<MenuTab>("play");
@@ -591,7 +629,7 @@ export function DmApp({ visible = true }: DmAppProps) {
     const host = canvasHostRef.current;
     if (!host) return;
 
-    const engine = new Dust2DmEngine(host, setSnapshot);
+    const engine = new DmEngine(host, setSnapshot);
     engineRef.current = engine;
     engine.setSensitivity(readStoredNumber(STORAGE_KEYS.sensitivity, 1.0, 0.2, 2.5));
     engine.setSfxVolume(readStoredNumber(STORAGE_KEYS.sfxVolume, 0.7, 0, 1));
@@ -630,7 +668,7 @@ export function DmApp({ visible = true }: DmAppProps) {
   }, []);
 
   const launchWithLoadout = useCallback(
-    (engine: Dust2DmEngine, starter: WeaponId) => {
+    (engine: DmEngine, starter: WeaponId) => {
       engine.startMatch();
       engine.selectWeapon(starter);
     },
@@ -639,9 +677,9 @@ export function DmApp({ visible = true }: DmAppProps) {
 
   const handleStart = useCallback(() => {
     const engine = engineRef.current;
-    if (!engine || !snapshot.mapLoaded) return;
+    if (!engine) return;
     launchWithLoadout(engine, startingWeapon);
-  }, [launchWithLoadout, snapshot.mapLoaded, startingWeapon]);
+  }, [launchWithLoadout, startingWeapon]);
 
   const handlePlayNavClick = useCallback(() => {
     if (menuTab !== "play") {
@@ -729,9 +767,17 @@ export function DmApp({ visible = true }: DmAppProps) {
   const isLowHp = snapshot.hp <= 30;
   const isLowAmmo =
     !activeWeapon.isMelee && snapshot.mag <= Math.max(2, Math.ceil(activeWeapon.magSize * 0.25));
-  const leaderKills = snapshot.leaderKills ?? 0;
-  const playerBarPct = Math.min(100, (snapshot.playerKills / Math.max(1, snapshot.killLimit)) * 100);
-  const leaderBarPct = Math.min(100, (leaderKills / Math.max(1, snapshot.killLimit)) * 100);
+  const leaderScore = snapshot.leaderScore ?? 0;
+  const relay = RELAYS[snapshot.relayIndex];
+  const nextRelay = RELAYS[(snapshot.relayIndex + 1) % RELAYS.length];
+  const relayStatus = {
+    open: "Hold the ring",
+    holding: "Scoring",
+    enemy: "Enemy holding",
+    contested: "Contested",
+  }[snapshot.relayStatus];
+  const playerBarPct = Math.min(100, (snapshot.playerScore / Math.max(1, snapshot.scoreLimit)) * 100);
+  const leaderBarPct = Math.min(100, (leaderScore / Math.max(1, snapshot.scoreLimit)) * 100);
   const activeStreak = snapshot.streak ?? 0;
 
   return (
@@ -835,27 +881,40 @@ export function DmApp({ visible = true }: DmAppProps) {
           <div className="dm-hud-tc">
             <div className="dm-match-strip">
               <div className="dm-ms-side is-player">
-                <div className="dm-ms-score">{snapshot.playerKills}</div>
+                <div className="dm-ms-score">{snapshot.playerScore}</div>
                 <div className="dm-ms-track">
                   <div className="dm-ms-fill is-gold" style={{ width: `${playerBarPct}%` }} />
                 </div>
               </div>
               <div className="dm-ms-clock">
                 <div className="dm-ms-time">{formatClock(snapshot.matchTimeRemaining)}</div>
-                <div className="dm-ms-limit">FT {snapshot.killLimit}</div>
+                <div className="dm-ms-limit">FT {snapshot.scoreLimit}</div>
               </div>
               <div className="dm-ms-side is-leader">
-                <div className="dm-ms-score">{leaderKills}</div>
+                <div className="dm-ms-score">{leaderScore}</div>
                 <div className="dm-ms-track">
                   <div className="dm-ms-fill is-steel" style={{ width: `${leaderBarPct}%` }} />
                 </div>
+              </div>
+            </div>
+            <div className="dm-relay-card" data-status={snapshot.relayStatus}>
+              <div className="dm-relay-title">
+                <strong>{relay.name}</strong>
+                <span>{Math.ceil(snapshot.relayTime)}s</span>
+              </div>
+              <div className="dm-relay-detail">
+                <span>{relayStatus}</span>
+                <span>Next · {nextRelay.name}</span>
+              </div>
+              <div className="dm-relay-track">
+                <div style={{ width: `${snapshot.relayProgress * 100}%` }} />
               </div>
             </div>
             {snapshot.leaderName && (
               <div className="dm-leader-line">
                 <span>LEADER:</span>
                 <strong>{snapshot.leaderName}</strong>
-                <span className="dm-leader-pts">{leaderKills}</span>
+                <span className="dm-leader-pts">{leaderScore}</span>
               </div>
             )}
             {snapshot.pointerLocked && snapshot.spawnProtected && (
@@ -1018,11 +1077,11 @@ export function DmApp({ visible = true }: DmAppProps) {
           <div className="dm-modal is-wide">
             <div className="dm-modal-head">
               <div>
-                <div className="dm-kicker">DE_DUST2 · FREE-FOR-ALL</div>
+                <div className="dm-kicker">SWITCHYARD · RELAY</div>
                 <h2 className="dm-modal-title">Scoreboard</h2>
               </div>
               <div className="dm-sb-meta">
-                <span>FIRST TO {snapshot.killLimit}</span>
+                <span>FIRST TO {snapshot.scoreLimit}</span>
                 <strong>{formatClock(snapshot.matchTimeRemaining)}</strong>
               </div>
             </div>
@@ -1098,7 +1157,7 @@ export function DmApp({ visible = true }: DmAppProps) {
                   className="dm-logo-img"
                 />
               </div>
-              <div className="dm-eyebrow">CS_ASSAULT · FREE-FOR-ALL</div>
+              <div className="dm-eyebrow">SWITCHYARD · RELAY</div>
               <div className="dm-brand-rule" />
             </header>
 
@@ -1275,46 +1334,12 @@ export function DmApp({ visible = true }: DmAppProps) {
             </aside>
           )}
 
-          {/* Bottom-right CS2 Launch Bar with real loading progress */}
           <div className="dm-launch-bar">
-            <div className="dm-launch-meta-col">
-              <div className="dm-launch-info">
-                <span>CS_ASSAULT</span>
-                <span className="dm-launch-sep">·</span>
-                <span>BMW M3 COVER</span>
-                <span className="dm-launch-sep">·</span>
-                <span>{snapshot.botCount} BOTS</span>
-                <span className="dm-launch-sep">·</span>
-                <span>FT {snapshot.killLimit}</span>
-              </div>
-              {!snapshot.mapLoaded && (
-                <div className="dm-load-wrap" role="status" aria-live="polite">
-                  <div className="dm-load-row">
-                    <span className="dm-load-status">
-                      {snapshot.loadingStatus || "Loading resources…"}
-                    </span>
-                    <span className="dm-load-pct">
-                      {Math.round(snapshot.loadingProgress ?? 0)}%
-                    </span>
-                  </div>
-                  <div className="dm-load-track">
-                    <div
-                      className="dm-load-fill"
-                      style={{
-                        width: `${Math.max(2, Math.min(100, snapshot.loadingProgress ?? 0))}%`,
-                      }}
-                    />
-                  </div>
-                </div>
-              )}
-            </div>
-            <button
-              type="button"
-              className="dm-launch-btn"
-              disabled={!snapshot.mapLoaded}
-              onClick={handleStart}
-            >
-              {snapshot.mapLoaded ? "PLAY" : "LOADING…"}
+            <p className="dm-relay-rules">
+              Score 1 per elimination or every 1.6s alone in the active ring. First to {snapshot.scoreLimit}.
+            </p>
+            <button type="button" className="dm-launch-btn" onClick={handleStart}>
+              PLAY
             </button>
           </div>
         </div>
@@ -1328,13 +1353,13 @@ export function DmApp({ visible = true }: DmAppProps) {
           <div className="dm-modal is-pause">
             <div className="dm-modal-head">
               <div>
-                <div className="dm-kicker">MATCH PAUSED · CS_ASSAULT</div>
+                <div className="dm-kicker">MATCH PAUSED · SWITCHYARD</div>
                 <h2 className="dm-modal-title">Constant-Strike</h2>
               </div>
               <div className="dm-sb-meta">
                 <span>SCORE</span>
                 <strong>
-                  {snapshot.playerKills} / {snapshot.killLimit}
+                  {snapshot.playerScore} / {snapshot.scoreLimit}
                 </strong>
               </div>
             </div>
@@ -1416,10 +1441,11 @@ export function DmApp({ visible = true }: DmAppProps) {
             </div>
             <div className="dm-modal-head">
               <div>
-                <div className="dm-kicker">DE_DUST2 · FREE-FOR-ALL</div>
+                <div className="dm-kicker">SWITCHYARD · RELAY</div>
                 <h2 className="dm-modal-title">Match Complete</h2>
               </div>
               <div className="dm-end-summary">
+                <span><strong>{snapshot.playerScore}</strong> PTS</span>
                 <span>
                   <strong>{snapshot.playerKills}</strong> K
                 </span>

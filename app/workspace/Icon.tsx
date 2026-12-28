@@ -29,6 +29,7 @@ const paths = {
   layers: "m2 8 10-5 10 5-10 5z M2 12l10 5 10-5 M2 16l10 5 10-5",
   cs2: "M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 12m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0 M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
   dust2dm: "M12 2l3 7h7l-5.5 4 2 7L12 16l-6.5 4 2-7L2 9h7z",
+  iptv: "M3 7h18v12H3z M8 3l4 4 4-4 M9 21h6",
 };
 export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {
   return (

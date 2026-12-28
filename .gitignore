@@ -11,5 +11,6 @@ media/
 uploads/
 data/chat.json
 data/users.json
+data/iptv-config.json
 .codex-*.log
 .codex-last-message.txt

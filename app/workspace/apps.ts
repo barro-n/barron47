@@ -38,6 +38,12 @@ export const apps = {
     path: "/dm",
     devOnly: true,
   },
+  iptv: {
+    section: "Applications",
+    name: "Univision",
+    group: "Media",
+    path: "/iptv",
+  },
 } satisfies Record<string, AppMeta>;
 export type AppId = keyof typeof apps;
 export const ids = Object.keys(apps) as AppId[];

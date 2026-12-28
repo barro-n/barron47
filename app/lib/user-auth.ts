@@ -2,6 +2,7 @@ import { createHmac, randomBytes, scryptSync, timingSafeEqual } from "node:crypt
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { writeJsonAtomic } from "./json-store.ts";
+import { generateTvPassphrase } from "./tv-access.ts";
 
 export const USER_SESSION_COOKIE = "barron47_session";
 export const USER_SESSION_TTL_SEC = 7 * 24 * 60 * 60;
@@ -24,6 +25,7 @@ export type UserRecord = {
   flag?: string | null;
   bio?: string | null;
   lastSeenAt?: string | null;
+  tvPassphrase?: string;
   visibleScores?: {
     tetris?: boolean;
     typesite?: boolean;
@@ -137,12 +139,39 @@ export function verifyPassword(password: string, storedHash: string): boolean {
   }
 }
 
+export function ensureUserTvPassphrases(users: UserRecord[], persist = false): UserRecord[] {
+  const existing = new Set<string>();
+  for (const u of users) {
+    if (typeof u.tvPassphrase === "string" && u.tvPassphrase.trim()) {
+      existing.add(u.tvPassphrase.trim().toLowerCase());
+    }
+  }
+  let changed = false;
+  const next = users.map((u) => {
+    if (typeof u.tvPassphrase === "string" && u.tvPassphrase.trim()) return u;
+    const phrase = generateTvPassphrase(existing);
+    existing.add(phrase);
+    changed = true;
+    return { ...u, tvPassphrase: phrase };
+  });
+  if (changed && persist) {
+    try {
+      saveUsers(next);
+    } catch {
+      // Best-effort backfill persistence
+    }
+  }
+  return next;
+}
+
 export function loadUsers(): UserRecord[] {
   const envJson = process.env.USERS_JSON?.trim();
   if (envJson) {
     try {
       const parsed = JSON.parse(envJson);
-      return Array.isArray(parsed) ? (parsed as UserRecord[]) : [];
+      return Array.isArray(parsed)
+        ? ensureUserTvPassphrases(parsed as UserRecord[], false)
+        : [];
     } catch {
       return [];
     }
@@ -150,7 +179,9 @@ export function loadUsers(): UserRecord[] {
   try {
     const raw = readFileSync(getUsersFilePath(), "utf8");
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as UserRecord[]) : [];
+    return Array.isArray(parsed)
+      ? ensureUserTvPassphrases(parsed as UserRecord[], true)
+      : [];
   } catch {
     return [];
   }

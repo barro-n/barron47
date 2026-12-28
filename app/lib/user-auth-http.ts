@@ -13,6 +13,7 @@ import {
 } from "./admin-http";
 import { sendVerificationEmail } from "./email";
 import { isValidFlagCode } from "./flags";
+import { generateTvPassphrase } from "./tv-access";
 import { loadTetrisLeaderboard } from "./tetris-leaderboard";
 import { loadTypesiteLeaderboard } from "./typesite-leaderboard";
 import { loadHighcardLeaderboard } from "./highcard-leaderboard";
@@ -52,7 +53,7 @@ export type AuthHttpResult = {
   retryAfterSec?: number;
 };
 
-function sanitizeUser(u: UserRecord) {
+function sanitizeUser(u: UserRecord, includePrivate = false) {
   const tier = inferUserTier(u);
   return {
     id: u.id,
@@ -67,6 +68,7 @@ function sanitizeUser(u: UserRecord) {
     bio: u.bio || null,
     lastSeenAt: u.lastSeenAt || null,
     createdAt: u.createdAt,
+    ...(includePrivate ? { tvPassphrase: u.tvPassphrase || null } : {}),
     visibleScores: {
       tetris: u.visibleScores?.tetris !== false,
       typesite: u.visibleScores?.typesite !== false,
@@ -97,7 +99,7 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
     body: {
       authenticated: true,
       user: user
-        ? sanitizeUser(user)
+        ? sanitizeUser(user, true)
         : {
             id: session.sub,
             tier: session.tier || "t1",
@@ -165,7 +167,7 @@ export function handleUserLogin(
   const secure = isHttpsRequest(headers);
   return {
     status: 200,
-    body: { ok: true, user: sanitizeUser(user) },
+    body: { ok: true, user: sanitizeUser(user, true) },
     setCookies: [buildUserSessionCookie(token, secure)],
   };
 }
@@ -228,6 +230,9 @@ export function handleUserRegister(
     };
   }
 
+  const existingPhrases = new Set(
+    users.map((u) => u.tvPassphrase).filter((p): p is string => Boolean(p)),
+  );
   const user: UserRecord = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     tier,
@@ -235,6 +240,7 @@ export function handleUserRegister(
     ...(email ? { email, emailVerified: false } : {}),
     passwordHash: hashPassword(password),
     role: "user",
+    tvPassphrase: generateTvPassphrase(existingPhrases),
     createdAt: new Date().toISOString(),
   };
   users.push(user);
@@ -263,7 +269,7 @@ export function handleUserRegister(
   const secure = isHttpsRequest(headers);
   return {
     status: 201,
-    body: { ok: true, user: sanitizeUser(user) },
+    body: { ok: true, user: sanitizeUser(user, true) },
     setCookies: [buildUserSessionCookie(token, secure)],
   };
 }
@@ -662,7 +668,7 @@ export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
 export function handleAdminListUsers(): AuthHttpResult {
   return {
     status: 200,
-    body: { users: loadUsers().map(sanitizeUser) },
+    body: { users: loadUsers().map((u) => sanitizeUser(u, true)) },
   };
 }
 
@@ -702,6 +708,9 @@ export function handleAdminCreateUser(body: {
     return { status: 409, body: { error: "Email already exists." } };
   }
 
+  const existingPhrases = new Set(
+    users.map((u) => u.tvPassphrase).filter((p): p is string => Boolean(p)),
+  );
   const user: UserRecord = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     tier,
@@ -709,6 +718,7 @@ export function handleAdminCreateUser(body: {
     ...(email ? { email, emailVerified: false } : {}),
     passwordHash: hashPassword(password),
     role,
+    tvPassphrase: generateTvPassphrase(existingPhrases),
     createdAt: new Date().toISOString(),
   };
   users.push(user);
@@ -720,7 +730,14 @@ export function handleAdminCreateUser(body: {
     cooldownMs: 60 * 60 * 1000,
   });
 
-  return { status: 201, body: { ok: true, user: sanitizeUser(user), users: users.map(sanitizeUser) } };
+  return {
+    status: 201,
+    body: {
+      ok: true,
+      user: sanitizeUser(user, true),
+      users: users.map((u) => sanitizeUser(u, true)),
+    },
+  };
 }
 
 export function handleAdminRenameUser(
@@ -798,7 +815,11 @@ export function handleAdminRenameUser(
 
   return {
     status: 200,
-    body: { ok: true, user: sanitizeUser(users[idx]), users: users.map(sanitizeUser) },
+    body: {
+      ok: true,
+      user: sanitizeUser(users[idx], true),
+      users: users.map((u) => sanitizeUser(u, true)),
+    },
   };
 }
 
@@ -809,5 +830,5 @@ export function handleAdminDeleteUser(id: string): AuthHttpResult {
     return { status: 404, body: { error: "User not found." } };
   }
   saveUsers(next);
-  return { status: 200, body: { ok: true, users: next.map(sanitizeUser) } };
+  return { status: 200, body: { ok: true, users: next.map((u) => sanitizeUser(u, true)) } };
 }

@@ -24,6 +24,7 @@ const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
 const CanvasApp = lazy(() => import("@/app/canvas/CanvasApp"));
 const BarronGptApp = lazy(() => import("@/app/barrongpt/BarronGptApp"));
 const DmApp = lazy(() => import("@/app/dm/DmApp"));
+const IptvApp = lazy(() => import("@/app/iptv/IptvApp"));
 
 type WinState = {
   id: AppId;
@@ -40,10 +41,10 @@ function defaultRect(id: AppId, index: number): Pick<WinState, "x" | "y" | "w" |
   if (id === "tetris") {
     return { x: 240 + offset, y: 88 + offset, w: 540, h: 580 };
   }
-  if (id === "highcard" || id === "dust2dm") {
+  if (id === "highcard" || id === "dust2dm" || id === "iptv") {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    const large = id === "dust2dm";
+    const large = id === "dust2dm" || id === "iptv";
     return {
       x: 170 + offset,
       y: 78 + offset,
@@ -136,6 +137,8 @@ function AppBody({
       return <BarronGptApp />;
     case "dust2dm":
       return <DmApp visible={visible} />;
+    case "iptv":
+      return <IptvApp />;
   }
 }
 

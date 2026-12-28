@@ -4,19 +4,20 @@ import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { Cs2Audio } from "@/app/cs2/engine/audio";
 import {
   PLAYER_RADIUS,
-  getGroundHeightAt as procGroundHeight,
-  raycastWorld as procRaycastWorld,
+  getGroundHeightAt,
+  raycastWorld,
   raycastZombieHit,
-  resolveHorizontalCollision as procResolveHorizontal,
+  resolveHorizontalCollision,
 } from "@/app/cs2/engine/collision";
 import { EffectsPool } from "@/app/cs2/engine/effects";
-import { type GlbWorldHandle } from "@/app/cs2/engine/glb-world";
-import { loadAssaultWithBmw } from "./assault-world";
 import { CsSoundBank } from "./sound-bank";
 import { FIRE_BUFFER_SEC, SPRAY_RESET_SEC, shotSpread, sprayYaw, updatePlanarVelocity } from "./gunplay";
 import { disposeModel, disposeSkeletons } from "./scene-resources";
-import { DUST2_MAP } from "@/app/cs2/engine/map-dust2";
-import { buildDust2Scene, type Dust2SceneHandle } from "@/app/cs2/engine/scene-builder";
+import {
+  MATCH_DURATION, RELAYS, RELAY_DURATION, RELAY_TICK, SCORE_LIMIT,
+  SWITCHYARD, YARD_SPAWNS, createRelayNavigation, isOnRelay,
+} from "./switchyard";
+import { buildSwitchyardScene } from "./switchyard-scene";
 import type { OwnedWeaponState, Vec3, WeaponId } from "@/app/cs2/engine/types";
 import { WeaponViewModelSystem } from "@/app/cs2/engine/viewmodels";
 import { WEAPONS, createOwnedWeapon } from "@/app/cs2/engine/weapons";
@@ -31,8 +32,6 @@ import {
   type DmScoreboardRow,
 } from "./types";
 
-const KILL_LIMIT = 30;
-const MATCH_DURATION_SEC = 300;
 const RESPAWN_DELAY_SEC = 2.0;
 const FIXED_DT = 1 / 60;
 const GRAVITY = 22.5;
@@ -177,7 +176,7 @@ function dampAngle(current: number, target: number, rate: number, dt: number): n
   return current + diff * step;
 }
 
-export class Dust2DmEngine {
+export class DmEngine {
   private readonly container: HTMLElement;
   private readonly onHudUpdate: (snapshot: DmHudSnapshot) => void;
 
@@ -185,19 +184,22 @@ export class Dust2DmEngine {
   private readonly scene: THREE.Scene;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly resizeObserver: ResizeObserver;
-  private readonly sceneHandle: Dust2SceneHandle;
+  private readonly sceneHandle: ReturnType<typeof buildSwitchyardScene>;
   private readonly viewModels: WeaponViewModelSystem;
   private readonly effects: EffectsPool;
   private readonly audio: Cs2Audio;
   private readonly soundBank: CsSoundBank;
-  private glbWorld: GlbWorldHandle | null = null;
-  private mapLoaded = false;
-  private loadingProgress = 0;
-  private loadingStatus = "Initializing engine…";
+  private readonly relayNavigation = createRelayNavigation();
+  private readonly relayPoints = new Map<string, number>();
+  private relayIndex = 0;
+  private relayTime = RELAY_DURATION;
+  private relayOwner: string | null = null;
+  private relayHold = 0;
+  private relayContested = false;
   private swayX = 0;
   private swayY = 0;
   private spawnProtectTimer = 0;
-  private readonly prevMoveScratch: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly prevMoveScratch = { x: 0, z: 0 };
 
   // Shared fallback/weapon meshes for bots
   private readonly botSharedGeos: THREE.BufferGeometry[] = [];
@@ -218,7 +220,7 @@ export class Dust2DmEngine {
 
   // Match & phase state
   private phase: DmPhase = "menu";
-  private matchTimeRemaining = MATCH_DURATION_SEC;
+  private matchTimeRemaining = MATCH_DURATION;
   private winnerName: string | null = null;
   private visible = true;
   private disposed = false;
@@ -341,9 +343,9 @@ export class Dust2DmEngine {
     this.handleResize();
 
     const maxAniso = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    this.sceneHandle = buildDust2Scene(this.scene, DUST2_MAP, maxAniso);
-    // Keep legacy procedural Dust II hidden while cs_assault.glb streams in (no wrong-map flash!)
-    this.sceneHandle.setProceduralVisible(false);
+    this.sceneHandle = buildSwitchyardScene(this.scene, maxAniso);
+    this.renderer.shadowMap.autoUpdate = false;
+    this.renderer.shadowMap.needsUpdate = true;
     this.viewModels = new WeaponViewModelSystem(this.camera);
     this.viewModels.setDepthClearMode(true);
     this.effects = new EffectsPool(this.scene);
@@ -386,8 +388,7 @@ export class Dust2DmEngine {
 
     this.bindEvents();
 
-    // Kick off async GLB loading
-    void this.loadWorldGlb(maxAniso);
+    void this.soundBank.preload();
     void this.loadBotGlb("terrorist", "/models/terrorist.glb");
     void this.loadBotGlb("idf", "/models/idf.glb");
     void this.loadBotGlb("brute", "/models/brute.glb");
@@ -402,7 +403,7 @@ export class Dust2DmEngine {
   // ---------------------------------------------------------------------------
 
   startMatch(): void {
-    if (this.disposed || !this.mapLoaded) return;
+    if (this.disposed) return;
     this.unlockAudio();
     this.resetMatchState(true);
     this.phase = "playing";
@@ -434,7 +435,7 @@ export class Dust2DmEngine {
   }
 
   restartMatch(): void {
-    if (this.disposed || !this.mapLoaded) return;
+    if (this.disposed) return;
     this.unlockAudio();
     this.resetMatchState(true);
     this.phase = "playing";
@@ -556,8 +557,6 @@ export class Dust2DmEngine {
 
     this.viewModels.dispose();
     this.effects.dispose();
-    this.glbWorld?.dispose();
-    this.glbWorld = null;
     this.sceneHandle.dispose();
     this.soundBank.dispose();
     this.audio.dispose();
@@ -570,70 +569,6 @@ export class Dust2DmEngine {
   // ---------------------------------------------------------------------------
   // Async Asset Loading
   // ---------------------------------------------------------------------------
-
-  private async loadWorldGlb(maxAniso: number): Promise<void> {
-    try {
-      // Download real CS:GO sound bank in parallel (never blocks map ready!)
-      let mapPct = 0;
-      let sfxPct = 0;
-      let mapLabel = "Downloading cs_assault map…";
-      let sfxLabel = "Loading CS sound effects…";
-      const pushLoad = () => {
-        if (this.disposed || this.mapLoaded) return;
-        this.loadingProgress = Math.min(99, Math.round(mapPct * 0.85 + sfxPct * 15));
-        this.loadingStatus = mapPct < 100 ? mapLabel : sfxLabel;
-        this.emitHud();
-      };
-
-      void this.soundBank.preload((frac, label) => {
-        sfxPct = frac;
-        sfxLabel = label;
-        pushLoad();
-      });
-
-      const world = await loadAssaultWithBmw(this.scene, maxAniso, (pct, label) => {
-        mapPct = pct;
-        mapLabel = label;
-        pushLoad();
-      });
-      if (this.disposed) {
-        world.dispose();
-        return;
-      }
-      this.glbWorld = world;
-      this.mapLoaded = true;
-      this.loadingProgress = 100;
-      this.loadingStatus = "Ready to deploy.";
-      this.sceneHandle.setProceduralVisible(false);
-      // Bake the heavy static cs_assault shadow map once for huge FPS gains
-      this.renderer.shadowMap.autoUpdate = false;
-      this.renderer.shadowMap.needsUpdate = true;
-
-      // Re-seat player and bots cleanly on real cs_assault floor
-      const start = world.findPlayerStart();
-      this.playerPos = { x: start.x, y: start.y, z: start.z };
-      this.playerVel = { x: 0, y: 0, z: 0 };
-      const occupied = this.hp > 0 ? [this.playerPos] : [];
-      for (const bot of this.bots) {
-        if (bot.alive) {
-          const sp = this.pickRespawnPoint(occupied);
-          bot.pos = { x: sp.x, y: sp.y, z: sp.z };
-          occupied.push(bot.pos);
-          bot.root.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
-          bot.waypoint = null;
-        }
-      }
-      this.emitHud();
-    } catch {
-      if (this.disposed) return;
-      // Only show fallback arena if cs_assault.glb truly fails to load
-      this.sceneHandle.setProceduralVisible(true);
-      this.mapLoaded = true;
-      this.loadingProgress = 100;
-      this.loadingStatus = "Loaded fallback arena.";
-      this.emitHud();
-    }
-  }
 
   private async loadBotGlb(kind: DmBotModelKind, url: string): Promise<void> {
     try {
@@ -886,7 +821,13 @@ export class Dust2DmEngine {
   private resetMatchState(resetScores: boolean): void {
     this.accumulator = 0;
     this.soundBank.stop();
-    this.matchTimeRemaining = MATCH_DURATION_SEC;
+    this.matchTimeRemaining = MATCH_DURATION;
+    this.relayPoints.clear();
+    this.relayIndex = 0;
+    this.relayTime = RELAY_DURATION;
+    this.relayOwner = null;
+    this.relayHold = 0;
+    this.relayContested = false;
     this.winnerName = null;
     this.killFeed = [];
     this.damageFlash = 0;
@@ -923,10 +864,10 @@ export class Dust2DmEngine {
 
   private respawnPlayer(playSound = true): void {
     const sp = this.pickRespawnPoint(this.bots.filter((bot) => bot.alive).map((bot) => bot.pos));
-    const groundY = this.glbWorld?.getGroundHeightAt(sp.x, sp.y, sp.z, 1.2) ?? sp.y;
-    this.playerPos = { x: sp.x, y: groundY + 0.02, z: sp.z };
+    this.playerPos = { ...sp };
     this.playerVel = { x: 0, y: 0, z: 0 };
-    this.playerYaw = Math.random() * Math.PI * 2;
+    const approach = this.relayNavigation(sp, this.relayIndex);
+    this.playerYaw = Math.atan2(sp.x - approach.x, sp.z - approach.z);
     this.playerPitch = 0;
     this.playerGrounded = true;
     this.playerCrouching = false;
@@ -1013,14 +954,9 @@ export class Dust2DmEngine {
   }
 
   private pickRespawnPoint(occupied: readonly Vec3[]): Vec3 {
-    const world = this.glbWorld;
-    const anchors = world?.verifiedSpawnPoints.length
-      ? world.verifiedSpawnPoints
-      : world
-        ? [world.findPlayerStart()]
-        : DUST2_MAP.navNodes.map(({ pos }) => ({ ...pos, y: pos.y + 0.05 }));
+    const anchors = YARD_SPAWNS;
     const start = Math.floor(Math.random() * anchors.length);
-    let best = world?.findPlayerStart() ?? DUST2_MAP.playerSpawn;
+    let best = SWITCHYARD.playerSpawn;
     let bestScore = -Infinity;
     for (let i = 0; i < anchors.length; i++) {
       const candidate = anchors[(start + i) % anchors.length];
@@ -1047,93 +983,16 @@ export class Dust2DmEngine {
     return { ...best };
   }
 
-  private pickSpawnPoint(avoidPos: Vec3 | null, minDist: number, maxDist: number): Vec3 {
-    if (this.glbWorld) {
-      for (let i = 0; i < 6; i++) {
-        const ref = avoidPos ?? { x: 0, y: 0, z: 0 };
-        const sp = this.glbWorld.findSafeSpawnPoint(ref.x, ref.z, minDist, maxDist, ref.y);
-        if (sp) return sp;
-      }
-      const fallback = this.glbWorld.findSafeSpawnPoint(0, 0, 0, 44);
-      if (fallback) return fallback;
-      return this.glbWorld.findPlayerStart();
-    }
-    return this.pickProceduralSpawn(avoidPos, minDist, maxDist);
-  }
-
-  private pickProceduralSpawn(avoidPos: Vec3 | null, minDist: number, maxDist: number): Vec3 {
-    const nodes = DUST2_MAP.navNodes;
-    if (nodes.length > 0) {
-      for (let i = 0; i < 16; i++) {
-        const n = nodes[Math.floor(Math.random() * nodes.length)];
-        if (!avoidPos) return { x: n.pos.x, y: n.pos.y + 0.05, z: n.pos.z };
-        const d = Math.hypot(n.pos.x - avoidPos.x, n.pos.z - avoidPos.z);
-        if (d >= minDist && d <= maxDist) {
-          return { x: n.pos.x, y: n.pos.y + 0.05, z: n.pos.z };
-        }
-      }
-      const pick = nodes[Math.floor(Math.random() * nodes.length)];
-      return { x: pick.pos.x, y: pick.pos.y + 0.05, z: pick.pos.z };
-    }
-    return { x: DUST2_MAP.playerSpawn.x, y: DUST2_MAP.playerSpawn.y, z: DUST2_MAP.playerSpawn.z };
-  }
-
-  // ---------------------------------------------------------------------------
-  // World Collision & LOS Helpers
-  // ---------------------------------------------------------------------------
-
-  private worldGroundY(x: number, y: number, z: number): number {
-    if (this.glbWorld) {
-      const gy = this.glbWorld.getGroundHeightAt(x, y, z, 0.72);
-      return gy ?? y;
-    }
-    return procGroundHeight(DUST2_MAP, x, y, z, 0.28);
-  }
-
-  private worldResolveHorizontal(
-    pos: Vec3,
-    radius: number,
-    height: number,
-    prev?: Vec3,
-  ): void {
-    if (this.glbWorld) {
-      if (prev) {
-        this.glbWorld.sweepHorizontal(prev, pos, radius, height, 0.72);
-      } else {
-        this.glbWorld.resolveHorizontal(pos, radius, height, 0.72);
-      }
-      return;
-    }
-    const next = procResolveHorizontal(DUST2_MAP, pos, radius, height);
-    pos.x = next.x;
-    pos.z = next.z;
-  }
-
   private worldHasLos(from: Vec3, to: Vec3): boolean {
-    if (this.glbWorld) {
-      return this.glbWorld.hasLineOfSight(from, to);
-    }
     const dx = to.x - from.x;
     const dy = to.y - from.y;
     const dz = to.z - from.z;
     const dist = Math.hypot(dx, dy, dz);
-    if (dist < 0.2) return true;
-    const hit = procRaycastWorld(
-      DUST2_MAP,
-      from,
-      { x: dx / dist, y: dy / dist, z: dz / dist },
-      dist - 0.15,
-    );
-    return hit === null;
+    return dist < 0.2 || !this.worldRaycast(from, { x: dx / dist, y: dy / dist, z: dz / dist }, dist - 0.15);
   }
 
-  private worldRaycast(origin: Vec3, dir: Vec3, maxDist: number): { dist: number; point: Vec3; normal: Vec3 } | null {
-    if (this.glbWorld) {
-      return this.glbWorld.raycastWorld(origin, dir, maxDist);
-    }
-    const hit = procRaycastWorld(DUST2_MAP, origin, dir, maxDist);
-    if (!hit) return null;
-    return { dist: hit.dist, point: hit.point, normal: hit.normal };
+  private worldRaycast(origin: Vec3, dir: Vec3, maxDist: number) {
+    return raycastWorld(SWITCHYARD, origin, dir, maxDist);
   }
 
   // ---------------------------------------------------------------------------
@@ -1159,20 +1018,15 @@ export class Dust2DmEngine {
 
     if (this.phase === "menu") {
       this.menuOrbitAngle += frameDt * 0.11;
-      const cx = this.glbWorld ? this.glbWorld.center.x : 0;
-      const cz = this.glbWorld ? this.glbWorld.center.z : 0;
-      const cy = this.glbWorld ? this.glbWorld.center.y + 11 : 12;
-      const radius = 34;
       this.camera.position.set(
-        cx + Math.cos(this.menuOrbitAngle) * radius,
-        cy,
-        cz + Math.sin(this.menuOrbitAngle) * radius,
+        Math.cos(this.menuOrbitAngle) * 26,
+        11,
+        Math.sin(this.menuOrbitAngle) * 22,
       );
-      this.camera.lookAt(cx, cy - 8, cz);
-      if (this.mapLoaded) {
-        this.updateVisibleBots();
-        this.renderer.render(this.scene, this.camera);
-      }
+      this.camera.lookAt(0, 0.5, 0);
+      this.sceneHandle.updateRelay(this.relayIndex, false, nowMs * 0.001);
+      this.updateVisibleBots();
+      this.renderer.render(this.scene, this.camera);
       return;
     }
 
@@ -1189,6 +1043,7 @@ export class Dust2DmEngine {
       this.accumulator = 0;
     }
 
+    this.sceneHandle.updateRelay(this.relayIndex, this.relayContested, nowMs * 0.001);
     this.syncCameraAndViewModel(simulating ? frameDt : 0);
     this.updateVisibleBots();
     this.renderer.render(this.scene, this.camera);
@@ -1246,8 +1101,57 @@ export class Dust2DmEngine {
       this.stepPlayer(dt);
     }
 
-    // Bots always battle each other & player
+    if (this.isMatchEnded()) return;
+    this.relayTime -= dt;
+    if (this.relayTime <= 0) {
+      this.relayIndex = (this.relayIndex + 1) % RELAYS.length;
+      this.relayTime += RELAY_DURATION;
+      this.relayOwner = null;
+      this.relayHold = 0;
+      for (const bot of this.bots) bot.waypoint = null;
+    }
     this.stepBots(dt);
+    if (!this.isMatchEnded()) this.stepRelay(dt);
+  }
+
+  private isMatchEnded(): boolean {
+    return this.phase === "ended";
+  }
+
+  private stepRelay(dt: number): void {
+    const relay = RELAYS[this.relayIndex];
+    let owner = this.phase === "playing" && isOnRelay(this.playerPos, relay) ? "player" : null;
+    this.relayContested = false;
+    for (const bot of this.bots) {
+      if (!bot.alive || !isOnRelay(bot.pos, relay)) continue;
+      if (owner) {
+        this.relayContested = true;
+        owner = null;
+        break;
+      }
+      owner = bot.id;
+    }
+
+    if (owner !== this.relayOwner) {
+      this.relayHold = 0;
+      this.relayOwner = owner;
+    }
+    if (!owner) return;
+    this.relayHold += dt;
+    if (this.relayHold < RELAY_TICK) return;
+    this.relayHold -= RELAY_TICK;
+    this.relayPoints.set(owner, (this.relayPoints.get(owner) ?? 0) + 1);
+    this.checkScoreLimit(owner);
+    this.hudDirty = true;
+  }
+
+  private scoreOf(id: string): number {
+    const kills = id === "player" ? this.playerKills : (this.botById.get(id)?.kills ?? 0);
+    return kills + (this.relayPoints.get(id) ?? 0);
+  }
+
+  private checkScoreLimit(id: string): void {
+    if (this.scoreOf(id) >= SCORE_LIMIT) this.endMatch();
   }
 
   private stepPlayer(dt: number): void {
@@ -1324,18 +1228,17 @@ export class Dust2DmEngine {
     const height = this.playerCrouching ? CROUCH_HEIGHT : STANDING_HEIGHT;
 
     this.prevMoveScratch.x = this.playerPos.x;
-    this.prevMoveScratch.y = this.playerPos.y;
     this.prevMoveScratch.z = this.playerPos.z;
     this.playerPos.x += this.playerVel.x * dt;
     this.playerPos.z += this.playerVel.z * dt;
-    this.worldResolveHorizontal(this.playerPos, PLAYER_RADIUS, height, this.prevMoveScratch);
+    this.playerPos = resolveHorizontalCollision(SWITCHYARD, this.playerPos, PLAYER_RADIUS, height);
     // Remove velocity lost to the wall without treating collision correction as player input.
     const movedX = (this.playerPos.x - this.prevMoveScratch.x) / dt;
     const movedZ = (this.playerPos.z - this.prevMoveScratch.z) / dt;
     this.playerVel.x = clamp(movedX, Math.min(0, this.playerVel.x), Math.max(0, this.playerVel.x));
     this.playerVel.z = clamp(movedZ, Math.min(0, this.playerVel.z), Math.max(0, this.playerVel.z));
 
-    const gy = this.worldGroundY(this.playerPos.x, this.playerPos.y, this.playerPos.z);
+    const gy = getGroundHeightAt(SWITCHYARD, this.playerPos.x, this.playerPos.y, this.playerPos.z, 0.28);
     this.playerPos.y += this.playerVel.y * dt;
     if (this.playerPos.y <= gy) {
       this.playerPos.y = gy;
@@ -1349,12 +1252,6 @@ export class Dust2DmEngine {
       this.playerGrounded = false;
     }
 
-    // Safety floor clamp so player never falls out of the world
-    const minWorldY = this.glbWorld ? this.glbWorld.worldBox.min.y - 6 : -6;
-    if (this.playerPos.y < minWorldY) {
-      this.respawnPlayer();
-    }
-
     const targetEye = this.playerCrouching ? CROUCH_EYE : STANDING_EYE;
     this.eyeHeightCurrent += (targetEye - this.eyeHeightCurrent) * Math.min(1, dt * 14);
 
@@ -1364,12 +1261,9 @@ export class Dust2DmEngine {
       this.stepAccum += horizSpeed * dt;
       if (this.stepAccum >= 2.25) {
         this.stepAccum = 0;
-        this.audio.playFootstep("sand", sprintWanted);
+        this.audio.playFootstep(gy > 0.15 ? "metal" : "stone", sprintWanted);
       }
     }
-
-    // Keep shadow frustum centered near player
-    this.sceneHandle.updateSunTarget(this.playerPos.x, this.playerPos.z);
 
     // Reloading
     if (this.reloading) {
@@ -1605,7 +1499,7 @@ export class Dust2DmEngine {
     weapon: WeaponId,
     headshot: boolean,
   ): void {
-    if (!bot.alive) return;
+    if (!bot.alive || this.isMatchEnded()) return;
     const killerIsPlayer = attackerId === "player";
     if (killerIsPlayer) {
       const stats = this.damageByBot.get(bot.id) ?? { damage: 0, hits: 0 };
@@ -1648,14 +1542,7 @@ export class Dust2DmEngine {
 
       this.pushKillFeed(attackerName, killerIsPlayer, bot.name, false, weapon, headshot);
 
-      if (killerIsPlayer && this.playerKills >= KILL_LIMIT) {
-        this.endMatch();
-      } else if (!killerIsPlayer) {
-        const kb = this.botById.get(attackerId);
-        if (kb && kb.kills >= KILL_LIMIT) {
-          this.endMatch();
-        }
-      }
+      this.checkScoreLimit(attackerId);
       this.emitHud();
     }
   }
@@ -1694,9 +1581,7 @@ export class Dust2DmEngine {
       this.setScoped(false);
       this.pushKillFeed(attacker.name, false, "YOU", true, attacker.weapon, headshot);
 
-      if (attacker.kills >= KILL_LIMIT) {
-        this.endMatch();
-      }
+      this.checkScoreLimit(attacker.id);
       this.emitHud();
     } else if (!this.soundBank.playDamage()) {
       this.audio.playPlayerHurt();
@@ -1866,26 +1751,30 @@ export class Dust2DmEngine {
             }
           }
         }
-      } else {
-        // Active Dust II roaming
+      }
+
+      const relay = RELAYS[this.relayIndex];
+      const onRelay = isOnRelay(bot.pos, relay);
+      const opponentDistance = targetInfo
+        ? Math.hypot(targetInfo.pos.x - bot.pos.x, targetInfo.pos.z - bot.pos.z)
+        : Infinity;
+      if (!onRelay && opponentDistance > 8) {
         bot.waypointTimer -= dt;
-        if (!bot.waypoint || bot.waypointTimer <= 0) {
-          bot.waypoint = this.pickSpawnPoint(bot.pos, 8, 36);
-          bot.waypointTimer = 5.5 + Math.random() * 4.5;
+        if (!bot.waypoint || bot.waypointTimer <= 0 ||
+          Math.hypot(bot.waypoint.x - bot.pos.x, bot.waypoint.z - bot.pos.z) < 0.55) {
+          bot.waypoint = this.relayNavigation(bot.pos, this.relayIndex);
+          bot.waypointTimer = 0.48 + Math.random() * 0.2;
         }
         const dx = bot.waypoint.x - bot.pos.x;
         const dz = bot.waypoint.z - bot.pos.z;
         const dist = Math.hypot(dx, dz);
-        if (dist < 2.1) {
-          bot.waypoint = this.pickSpawnPoint(bot.pos, 8, 36);
-          bot.waypointTimer = 5.5 + Math.random() * 4.5;
-        } else {
-          const dirX = dx / dist;
-          const dirZ = dz / dist;
-          wishX = dirX * BOT_MOVE_SPEED;
-          wishZ = dirZ * BOT_MOVE_SPEED;
-          bot.targetYaw = Math.atan2(dirX, dirZ);
-          bot.yaw = dampAngle(bot.yaw, bot.targetYaw, 6.2, dt);
+        if (dist > 0.1) {
+          wishX = dx / dist * BOT_MOVE_SPEED;
+          wishZ = dz / dist * BOT_MOVE_SPEED;
+          if (!targetInfo) {
+            bot.targetYaw = Math.atan2(dx, dz);
+            bot.yaw = dampAngle(bot.yaw, bot.targetYaw, 6.2, dt);
+          }
         }
       }
 
@@ -1902,7 +1791,6 @@ export class Dust2DmEngine {
       bot.vel.z += (wishZ - bot.vel.z) * Math.min(1, dt * 10);
 
       this.prevMoveScratch.x = bot.pos.x;
-      this.prevMoveScratch.y = bot.pos.y;
       this.prevMoveScratch.z = bot.pos.z;
       bot.pos.x += bot.vel.x * dt;
       bot.pos.z += bot.vel.z * dt;
@@ -1919,8 +1807,8 @@ export class Dust2DmEngine {
         }
       }
 
-      this.worldResolveHorizontal(bot.pos, BOT_RADIUS, STANDING_HEIGHT, this.prevMoveScratch);
-      const gy = this.worldGroundY(bot.pos.x, bot.pos.y, bot.pos.z);
+      bot.pos = resolveHorizontalCollision(SWITCHYARD, bot.pos, BOT_RADIUS, STANDING_HEIGHT);
+      const gy = getGroundHeightAt(SWITCHYARD, bot.pos.x, bot.pos.y, bot.pos.z, 0.28);
       bot.pos.y += (gy - bot.pos.y) * Math.min(1, dt * 16);
 
       // Stuck detection
@@ -1935,7 +1823,7 @@ export class Dust2DmEngine {
           bot.stuckTimer = 0;
           bot.flankSign = Math.random() < 0.5 ? -1 : 1;
           bot.flankTimer = 0.7;
-          bot.waypoint = this.pickSpawnPoint(bot.pos, 8, 34);
+          bot.waypoint = null;
         }
       }
 
@@ -2305,6 +2193,7 @@ export class Dust2DmEngine {
         id: "player",
         name: "YOU",
         isPlayer: true,
+        score: this.scoreOf("player"),
         kills: this.playerKills,
         deaths: this.playerDeaths,
         headshots: this.playerHeadshots,
@@ -2318,6 +2207,7 @@ export class Dust2DmEngine {
         id: bot.id,
         name: bot.name,
         isPlayer: false,
+        score: this.scoreOf(bot.id),
         kills: bot.kills,
         deaths: bot.deaths,
         headshots: bot.headshots,
@@ -2327,6 +2217,7 @@ export class Dust2DmEngine {
       });
     }
     rows.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
       if (b.kills !== a.kills) return b.kills - a.kills;
       if (a.deaths !== b.deaths) return a.deaths - b.deaths;
       return b.headshots - a.headshots;
@@ -2376,7 +2267,13 @@ export class Dust2DmEngine {
       respawnTimer: Math.max(0, this.respawnTimer),
       killedBy: this.killedBy,
       matchTimeRemaining: this.matchTimeRemaining,
-      killLimit: KILL_LIMIT,
+      scoreLimit: SCORE_LIMIT,
+      playerScore: this.scoreOf("player"),
+      relayIndex: this.relayIndex,
+      relayTime: this.relayTime,
+      relayProgress: this.relayHold / RELAY_TICK,
+      relayStatus: this.relayContested ? "contested" : this.relayOwner === "player" ? "holding" :
+        this.relayOwner ? "enemy" : "open",
       playerKills: this.playerKills,
       playerDeaths: this.playerDeaths,
       playerHeadshots: this.playerHeadshots,
@@ -2393,17 +2290,13 @@ export class Dust2DmEngine {
       muted: this.muted,
       sensitivity: this.sensitivity,
       sfxVolume: this.sfxVolume,
-      botCount: this.bots.length,
-      mapLoaded: this.mapLoaded,
-      loadingProgress: this.loadingProgress,
-      loadingStatus: this.loadingStatus,
       winnerName: this.winnerName,
       streak: this.streak,
       streakBanner: this.streakBannerTimer > 0
         ? STREAK_BANNERS[Math.min(this.streak - 2, STREAK_BANNERS.length - 1)]
         : null,
-      leaderName: leader.kills > 0 ? leader.name : null,
-      leaderKills: leader.kills,
+      leaderName: leader.score > 0 ? leader.name : null,
+      leaderScore: leader.score,
       lastKillerDamageDealt: this.lastKillerDamageDealt,
       lastKillerHits: this.lastKillerHits,
       difficulty: this.difficulty,

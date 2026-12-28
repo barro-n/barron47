@@ -376,60 +376,11 @@
 }
 
 /* Bottom-right CS2 Launch Bar */
-.dm-launch-meta-col {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 260px;
-}
-
-.dm-load-wrap {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.dm-load-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  font-variant-numeric: tabular-nums;
-}
-
-.dm-load-status {
-  color: rgba(245, 247, 250, 0.78);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 220px;
-}
-
-.dm-load-pct {
-  color: #f28c0f;
-  font-weight: 700;
-}
-
-.dm-load-track {
-  width: 100%;
-  height: 3px;
-  background: rgba(255, 255, 255, 0.14);
-  overflow: hidden;
-}
-
-.dm-load-fill {
-  height: 100%;
-  background: #f28c0f;
-  transition: width 140ms linear;
-}
-
 .dm-launch-bar {
   position: absolute;
   right: 50px;
   bottom: 16px;
+  max-width: calc(100% - 62px);
   z-index: 3;
   display: flex;
   align-items: center;
@@ -440,24 +391,6 @@
   background: var(--cs-glass);
   backdrop-filter: blur(8px);
   pointer-events: auto;
-}
-
-.dm-launch-info {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-family: var(--cs-font-display);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  text-transform: uppercase;
-  color: rgba(245, 247, 250, 0.85);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.dm-launch-sep {
-  color: var(--cs-dim);
 }
 
 .dm-launch-btn {
@@ -477,15 +410,8 @@
   transition: background 0.12s ease;
 }
 
-.dm-launch-btn:hover:not(:disabled) {
+.dm-launch-btn:hover {
   background: #f2c83d;
-}
-
-.dm-launch-btn:disabled {
-  background: rgba(255, 255, 255, 0.12);
-  color: var(--cs-muted);
-  cursor: wait;
-  font-size: 13px;
 }
 
 /* Settings & sliders */
@@ -1374,6 +1300,7 @@
   position: absolute;
   right: 50px;
   bottom: 16px;
+  max-width: calc(100% - 62px);
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -2030,8 +1957,63 @@
   .dm-unlock-strip {
     display: none;
   }
+}
 
-  .dm-launch-info {
-    display: none;
-  }
+.dm-relay-card {
+  width: 100%;
+  overflow: hidden;
+  padding: 8px 10px 0;
+  border: 1px solid rgba(100, 245, 226, 0.35);
+  background: rgba(9, 19, 26, 0.93);
+  color: #64f5e2;
+  font-family: var(--cs-font-display);
+}
+
+.dm-relay-card[data-status="contested"],
+.dm-relay-card[data-status="enemy"] {
+  border-color: rgba(255, 176, 76, 0.5);
+  color: #ffb04c;
+}
+
+.dm-relay-title,
+.dm-relay-detail {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.dm-relay-title {
+  font-size: 17px;
+  letter-spacing: 0.045em;
+  font-variant-numeric: tabular-nums;
+}
+
+.dm-relay-detail {
+  margin-top: 2px;
+  color: var(--cs-white);
+  font-size: 12px;
+}
+
+.dm-relay-detail span:last-child {
+  opacity: 0.74;
+}
+
+.dm-relay-track {
+  height: 3px;
+  margin: 6px -10px 0;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.dm-relay-track > div {
+  height: 100%;
+  background: currentColor;
+}
+
+.dm-relay-rules {
+  max-width: 35ch;
+  margin: 0;
+  color: var(--cs-white);
+  font-size: 13px;
+  line-height: 1.25;
 }

@@ -45,6 +45,30 @@ import {
 } from "../app/lib/user-auth-http";
 import { loadUsers } from "../app/lib/user-auth";
 import { censorProfanity } from "../app/lib/profanity";
+import {
+  clearIptvConfig,
+  getActiveHubState,
+  getHubManifest,
+  getHubSegment,
+  getPublicCatalog,
+  getPublicIptvConfigStatus,
+  leaveHub,
+  saveIptvConfig,
+  tuneHubChannel,
+} from "../app/lib/iptv-hub";
+import {
+  TV_ACCESS_COOKIE,
+  buildTvAccessCookie,
+  createTvAccessToken,
+  verifyTvAccessToken,
+  verifyTvPassphrase,
+} from "../app/lib/tv-access";
+import {
+  findUserById,
+  getUserSessionSecret,
+  inferUserTier,
+} from "../app/lib/user-auth";
+import { isHttpsRequest, parseCookieValue } from "../app/lib/admin-auth";
 import { writeNonOverlappingChatBackup } from "../app/lib/chat-backup";
 import { listActivity, recordActivity } from "../app/lib/activity-store";
 import {
@@ -1954,6 +1978,266 @@ export function handleLocalContentRequest(
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
     return;
+  }
+
+  // 4b. Admin-only IPTV backend source config (credentials never leave server)
+  if (url.pathname === "/api/admin/iptv") {
+    if (req.method === "GET") {
+      const auth = authorizeAdminRole(reqHeaders);
+      if (!auth.ok) {
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      sendJson(res, 200, getPublicIptvConfigStatus(), { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (req.method === "POST") {
+      const auth = authorizeAdminMutation(reqHeaders);
+      if (!auth.ok) {
+        req.resume();
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as {
+            mode?: "xtream" | "m3u";
+            server?: string;
+            username?: string;
+            password?: string;
+            playlistUrl?: string;
+          };
+          if (body.mode === "m3u") {
+            const status = saveIptvConfig({
+              mode: "m3u",
+              playlistUrl: String(body.playlistUrl ?? ""),
+            });
+            sendJson(res, 200, status);
+            return;
+          }
+          const status = saveIptvConfig({
+            mode: "xtream",
+            server: String(body.server ?? ""),
+            username: String(body.username ?? ""),
+            password: String(body.password ?? ""),
+          });
+          sendJson(res, 200, status);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Invalid configuration.";
+          sendJson(res, 400, { error: msg });
+        });
+      return;
+    }
+
+    if (req.method === "DELETE") {
+      const auth = authorizeAdminMutation(reqHeaders);
+      if (!auth.ok) {
+        sendJson(res, auth.status, { error: auth.error });
+        return;
+      }
+      clearIptvConfig();
+      sendJson(res, 200, getPublicIptvConfigStatus());
+      return;
+    }
+  }
+
+  // 4c. Univision single-upstream shared TV Hub (T2 verified + 6-word passphrase gated)
+  if (url.pathname.startsWith("/api/iptv/")) {
+    if (!isSameOriginRequest(reqHeaders)) {
+      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+      return;
+    }
+    const sessionRes = getAuthSession(reqHeaders);
+    const sessionUser =
+      sessionRes.status === 200 && sessionRes.body.authenticated
+        ? (sessionRes.body.user as { id?: string; role?: string } | undefined)
+        : undefined;
+    const localBypass = isLocalDevBypassAllowed(reqHeaders);
+    const liveUser = sessionUser?.id ? findUserById(sessionUser.id) : undefined;
+    const isAdmin = liveUser?.role === "admin" || sessionUser?.role === "admin" || localBypass;
+
+    if (!sessionUser?.id && !localBypass) {
+      sendJson(res, 401, {
+        locked: true,
+        reason: "signin_required",
+        error: "Sign in to access Univision.",
+      });
+      return;
+    }
+
+    const isT2Verified =
+      localBypass ||
+      Boolean(
+        liveUser &&
+          inferUserTier(liveUser) === "t2" &&
+          liveUser.email &&
+          liveUser.emailVerified,
+      );
+
+    if (url.pathname === "/api/iptv/unlock" && req.method === "POST") {
+      if (!isT2Verified) {
+        req.resume();
+        sendJson(res, 403, {
+          locked: true,
+          reason: "t2_required",
+          error: "A verified Tier 2 account is required to access Univision.",
+        });
+        return;
+      }
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as { passphrase?: string };
+          const rawPhrase = String(body.passphrase ?? "");
+          if (!localBypass) {
+            if (!liveUser || !verifyTvPassphrase(rawPhrase, liveUser.tvPassphrase)) {
+              sendJson(res, 403, {
+                locked: true,
+                reason: "passphrase_required",
+                error: "Passphrase does not match your account.",
+              });
+              return;
+            }
+          }
+          const secret = getUserSessionSecret();
+          const userId = liveUser?.id ?? sessionUser?.id ?? "local-dev";
+          if (!secret) {
+            sendJson(res, 503, { error: "SESSION_SECRET is not configured." });
+            return;
+          }
+          const token = createTvAccessToken(userId, secret);
+          const cookie = buildTvAccessCookie(token, isHttpsRequest(reqHeaders));
+          res.setHeader("Set-Cookie", cookie);
+          sendJson(res, 200, { ok: true, unlocked: true });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid request body." }));
+      return;
+    }
+
+    if (!isT2Verified) {
+      sendJson(res, 403, {
+        locked: true,
+        reason: "t2_required",
+        isAdmin,
+        error: "A verified Tier 2 account is required to access Univision.",
+      });
+      return;
+    }
+
+    const tvCookie = parseCookieValue(reqHeaders.cookie, TV_ACCESS_COOKIE);
+    const hasTvAccess =
+      localBypass ||
+      verifyTvAccessToken(tvCookie, liveUser?.id ?? sessionUser?.id ?? "", getUserSessionSecret());
+
+    if (!hasTvAccess) {
+      sendJson(res, 403, {
+        locked: true,
+        reason: "passphrase_required",
+        isAdmin,
+        error: "Enter your 6-word passphrase to unlock Univision.",
+      });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/catalog" && req.method === "GET") {
+      const refresh = url.searchParams.get("refresh") === "1";
+      void getPublicCatalog(refresh)
+        .then((catalog) => {
+          sendJson(res, 200, { ...catalog, isAdmin }, { "Cache-Control": "no-store" });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Unable to load channels.";
+          sendJson(res, 502, { error: msg, configured: true, isAdmin });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/state" && req.method === "GET") {
+      sendJson(res, 200, getActiveHubState(), { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/tune" && req.method === "POST") {
+      void readRequestBody(req)
+        .then(async (buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as {
+            channelId?: string;
+            clientId?: string;
+            force?: boolean;
+          };
+          const channelId = String(body.channelId ?? "").trim();
+          const clientId = String(body.clientId ?? "").trim().slice(0, 64);
+          if (!channelId) {
+            sendJson(res, 400, { error: "Missing channelId." });
+            return;
+          }
+          const result = await tuneHubChannel(channelId, clientId, body.force === true);
+          if (!result.ok) {
+            sendJson(res, 409, {
+              conflict: true,
+              error: "Another viewer is watching a different channel.",
+              hub: result.hub,
+            });
+            return;
+          }
+          sendJson(res, 200, { ok: true, hub: result.hub });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Unable to switch channel.";
+          sendJson(res, 502, { error: msg });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/leave" && req.method === "POST") {
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = JSON.parse(buf.toString("utf8")) as { clientId?: string };
+          const hub = leaveHub(String(body.clientId ?? "").trim().slice(0, 64));
+          sendJson(res, 200, { ok: true, hub });
+        })
+        .catch(() => sendJson(res, 200, { ok: true }));
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/hub/manifest.m3u8" && req.method === "GET") {
+      const channelId = url.searchParams.get("channel")?.trim() ?? "";
+      const clientId = url.searchParams.get("client")?.trim().slice(0, 64) ?? "";
+      void getHubManifest(channelId, clientId)
+        .then((manifest) => {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", "application/vnd.apple.mpegurl; charset=utf-8");
+          res.setHeader("Cache-Control", "no-store");
+          res.end(manifest);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Stream unavailable.";
+          sendJson(res, 502, { error: msg });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/hub/seg" && req.method === "GET") {
+      const token = url.searchParams.get("t")?.trim() ?? "";
+      const clientId = url.searchParams.get("client")?.trim().slice(0, 64) ?? "";
+      if (!token) {
+        sendJson(res, 400, { error: "Missing segment token." });
+        return;
+      }
+      void getHubSegment(token, clientId)
+        .then((seg) => {
+          res.statusCode = 200;
+          res.setHeader("Content-Type", seg.contentType);
+          res.setHeader("Cache-Control", seg.isPlaylist ? "no-store" : "private, max-age=10");
+          res.end(seg.body);
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Segment unavailable.";
+          sendJson(res, 502, { error: msg });
+        });
+      return;
+    }
   }
 
   // 5. Admin shared content index (public GET, authenticated POST / DELETE)

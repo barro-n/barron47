@@ -10,6 +10,7 @@ export interface DmScoreboardRow {
   id: string;
   name: string;
   isPlayer: boolean;
+  score: number;
   kills: number;
   deaths: number;
   headshots: number;
@@ -60,7 +61,12 @@ export interface DmHudSnapshot {
   respawnTimer: number;
   killedBy: string | null;
   matchTimeRemaining: number;
-  killLimit: number;
+  scoreLimit: number;
+  playerScore: number;
+  relayIndex: number;
+  relayTime: number;
+  relayProgress: number;
+  relayStatus: "contested" | "holding" | "enemy" | "open";
   playerKills: number;
   playerDeaths: number;
   playerHeadshots: number;
@@ -77,15 +83,11 @@ export interface DmHudSnapshot {
   muted: boolean;
   sensitivity: number;
   sfxVolume: number;
-  botCount: number;
-  mapLoaded: boolean;
-  loadingProgress?: number;
-  loadingStatus?: string;
   winnerName: string | null;
   streak?: number;
   streakBanner?: string | null;
   leaderName?: string | null;
-  leaderKills?: number;
+  leaderScore?: number;
   lastKillerDamageDealt?: number;
   lastKillerHits?: number;
   difficulty?: DmDifficulty;
