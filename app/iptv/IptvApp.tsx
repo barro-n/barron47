@@ -104,6 +104,9 @@ export default function IptvApp() {
   const hlsRef = useRef<Hls | null>(null);
   const tunedIdRef = useRef<string | null>(null);
   const hideTimerRef = useRef<number | null>(null);
+  const userPausedRef = useRef<boolean>(false);
+  const stallTimerRef = useRef<number | null>(null);
+  const autoRetryCountRef = useRef<number>(0);
 
   useEffect(() => {
     if (!clientIdRef.current) {
@@ -115,7 +118,15 @@ export default function IptvApp() {
     }
   }, []);
 
+  const clearStallTimer = useCallback(() => {
+    if (stallTimerRef.current !== null) {
+      window.clearTimeout(stallTimerRef.current);
+      stallTimerRef.current = null;
+    }
+  }, []);
+
   const destroyPlayer = useCallback(() => {
+    clearStallTimer();
     if (hlsRef.current) {
       hlsRef.current.destroy();
       hlsRef.current = null;
@@ -127,10 +138,15 @@ export default function IptvApp() {
       video.load();
     }
     tunedIdRef.current = null;
-  }, []);
+  }, [clearStallTimer]);
 
   const tunePinned = useCallback(
-    async (channel: PublicIptvChannel) => {
+    async (channel: PublicIptvChannel, isAutoRetry = false) => {
+      clearStallTimer();
+      if (!isAutoRetry) {
+        userPausedRef.current = false;
+        autoRetryCountRef.current = 0;
+      }
       setStreamStatus("connecting");
       setStreamError(null);
       try {
@@ -160,16 +176,21 @@ export default function IptvApp() {
         }
 
         tunedIdRef.current = channel.id;
-        const manifestUrl = `/api/iptv/hub/manifest.m3u8?channel=${encodeURIComponent(channel.id)}&client=${encodeURIComponent(clientIdRef.current)}`;
+        const manifestUrl = `/api/iptv/hub/manifest.m3u8?channel=${encodeURIComponent(channel.id)}&client=${encodeURIComponent(clientIdRef.current)}&_=${Date.now()}`;
 
-        if (Hls.isSupported()) {
+        const preferNativeHls =
+          typeof navigator !== "undefined" &&
+          /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+          Boolean(video.canPlayType("application/vnd.apple.mpegurl"));
+
+        if (!preferNativeHls && Hls.isSupported()) {
           const hls = new Hls({
-            enableWorker: true,
+            enableWorker: false,
             lowLatencyMode: false,
-            maxBufferLength: 45,
-            maxMaxBufferLength: 90,
-            backBufferLength: 30,
-            liveSyncDurationCount: 4,
+            maxBufferLength: 30,
+            maxMaxBufferLength: 60,
+            backBufferLength: 20,
+            liveSyncDurationCount: 3,
           });
           let networkRetries = 0;
           let mediaRetries = 0;
@@ -192,6 +213,7 @@ export default function IptvApp() {
           });
           hls.on(Hls.Events.FRAG_LOADED, () => {
             networkRetries = 0;
+            autoRetryCountRef.current = 0;
           });
           hls.loadSource(manifestUrl);
           hls.attachMedia(video);
@@ -201,6 +223,7 @@ export default function IptvApp() {
           });
         } else if (video.canPlayType("application/vnd.apple.mpegurl")) {
           video.src = manifestUrl;
+          video.load();
           setStreamStatus("playing");
           void video.play().catch(() => undefined);
         } else {
@@ -212,7 +235,7 @@ export default function IptvApp() {
         setStreamError("Network error while connecting to stream.");
       }
     },
-    [],
+    [clearStallTimer],
   );
 
   const loadState = useCallback(async () => {
@@ -330,15 +353,34 @@ export default function IptvApp() {
     };
   }, [pinnedChannel, tunePinned]);
 
+  const scheduleStallRecovery = useCallback(() => {
+    if (userPausedRef.current || !pinnedChannel) return;
+    if (stallTimerRef.current !== null) return;
+    stallTimerRef.current = window.setTimeout(() => {
+      stallTimerRef.current = null;
+      if (userPausedRef.current || !pinnedChannel) return;
+      if (autoRetryCountRef.current < 3) {
+        autoRetryCountRef.current += 1;
+        void tunePinned(pinnedChannel, true);
+      } else {
+        setStreamStatus("error");
+        setStreamError("Stream stalled. Tap Retry to reconnect.");
+      }
+    }, 8000);
+  }, [pinnedChannel, tunePinned]);
+
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
+      userPausedRef.current = false;
       void video.play().catch(() => undefined);
     } else {
+      userPausedRef.current = true;
+      clearStallTimer();
       video.pause();
     }
-  }, []);
+  }, [clearStallTimer]);
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current;
@@ -503,18 +545,42 @@ export default function IptvApp() {
             className="svp-video"
             playsInline
             autoPlay
-            onPlay={() => setPlaying(true)}
+            onPlay={() => {
+              setPlaying(true);
+              clearStallTimer();
+            }}
             onPause={() => {
               setPlaying(false);
               setControlsVisible(true);
             }}
-            onWaiting={() => setBuffering(true)}
+            onWaiting={() => {
+              setBuffering(true);
+              scheduleStallRecovery();
+            }}
             onPlaying={() => {
               setBuffering(false);
               setPlaying(true);
+              autoRetryCountRef.current = 0;
+              clearStallTimer();
             }}
-            onCanPlay={() => setBuffering(false)}
-            onStalled={() => setBuffering(true)}
+            onCanPlay={() => {
+              setBuffering(false);
+              clearStallTimer();
+            }}
+            onStalled={() => {
+              setBuffering(true);
+              scheduleStallRecovery();
+            }}
+            onEnded={() => {
+              if (!userPausedRef.current && pinnedChannel) {
+                scheduleStallRecovery();
+              }
+            }}
+            onError={() => {
+              if (!userPausedRef.current && pinnedChannel) {
+                scheduleStallRecovery();
+              }
+            }}
           />
 
           {(buffering || streamStatus === "connecting") && streamStatus !== "error" ? (
