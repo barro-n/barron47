@@ -6,6 +6,15 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import "./earth-globe.css";
 
 const DEFAULT_CENTER: [number, number] = [-96.7026, 40.8136]; // Lincoln, NE
+
+type LincolnNewsItem = {
+  id: string;
+  title: string;
+  summary: string;
+  link: string;
+  pubDate: string | null;
+  source: string;
+};
 const DEFAULT_ZOOM = 2.2;
 const MAX_VISIBLE_DESKTOP = 3;
 const MAX_VISIBLE_MOBILE = 1;
@@ -188,6 +197,10 @@ export default function EarthGlobe() {
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [newsEnabled, setNewsEnabled] = useState(true);
   const [mapReady, setMapReady] = useState(false);
+  const [lincolnStories, setLincolnStories] = useState<LincolnNewsItem[]>([]);
+  const [nearLincoln, setNearLincoln] = useState(false);
+  const lincolnFetchedRef = useRef(false);
+  const nearLincolnRef = useRef(false);
 
   const storiesRef = useRef<GlobeNewsStory[]>([]);
   const visibleIdsRef = useRef<string[]>([]);
@@ -616,7 +629,31 @@ export default function EarthGlobe() {
     };
     pauseSpinRef.current = pauseSpin;
 
-    const onViewportChange = () => updateOverlay();
+    const onViewportChange = () => {
+      updateOverlay();
+      const c = map.getCenter();
+      const z = map.getZoom();
+      const isNear =
+        z >= 7.5 &&
+        Math.abs(c.lng - DEFAULT_CENTER[0]) < 1.2 &&
+        Math.abs(c.lat - DEFAULT_CENTER[1]) < 0.85;
+      if (isNear !== nearLincolnRef.current) {
+        nearLincolnRef.current = isNear;
+        setNearLincoln(isNear);
+        if (isNear && !lincolnFetchedRef.current) {
+          lincolnFetchedRef.current = true;
+          void fetch("/api/lincoln-news", { cache: "no-store" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((raw) => {
+              const data = raw as { stories?: LincolnNewsItem[] } | null;
+              if (Array.isArray(data?.stories)) setLincolnStories(data.stories);
+            })
+            .catch(() => {
+              lincolnFetchedRef.current = false;
+            });
+        }
+      }
+    };
 
     map.on("mousedown", pauseSpin);
     map.on("touchstart", pauseSpin);
@@ -736,6 +773,29 @@ export default function EarthGlobe() {
         className="earth-globe-wrap"
         aria-label="Interactive 3D Earth globe"
       />
+
+      {newsEnabled && nearLincoln && lincolnStories.length > 0 ? (
+        <aside className="earth-lincoln-news" aria-label="Local Lincoln, Nebraska news">
+          <div className="earth-lincoln-head">
+            <span className="earth-news-country">LINCOLN, NE</span>
+            <span className="earth-news-source">10/11 News · Local</span>
+          </div>
+          <ul className="earth-lincoln-list">
+            {lincolnStories.slice(0, 5).map((item) => (
+              <li key={item.id}>
+                <a
+                  href={item.link}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="earth-news-link earth-lincoln-item"
+                >
+                  {item.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </aside>
+      ) : null}
 
       {/* Short SVG Leader Lines connecting visible country dots to their floating callout cards */}
       <svg

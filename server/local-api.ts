@@ -2677,6 +2677,71 @@ export function handleLocalContentRequest(
   }
 
   // 4c. Live global news pins for the 3D Earth globe (public GET, 15m memory cache)
+  if (url.pathname === "/api/lincoln-news" && req.method === "GET") {
+    const FEED_URL = "https://www.1011now.com/arc/outboundfeeds/rss/?outputType=xml";
+    const g = globalThis as typeof globalThis & {
+      __lincolnNewsCache?: { fetchedAt: number; payload: Record<string, unknown> };
+    };
+    const cached = g.__lincolnNewsCache;
+    if (cached && Date.now() - cached.fetchedAt < 15 * 60 * 1000) {
+      sendJson(res, 200, cached.payload, { "Cache-Control": "public, max-age=300" });
+      return;
+    }
+    const strip = (s: string) =>
+      s
+        .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+        .replace(/<[^>]+>/g, " ")
+        .replace(/&amp;/g, "&")
+        .replace(/&lt;/g, "<")
+        .replace(/&gt;/g, ">")
+        .replace(/&quot;/g, '"')
+        .replace(/&#39;|&apos;/g, "'")
+        .replace(/\s+/g, " ")
+        .trim();
+    const pick = (block: string, tag: string) => {
+      const m = block.match(new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)</${tag}>`, "i"));
+      return m ? strip(m[1]) : "";
+    };
+    void fetch(FEED_URL, { headers: { Accept: "application/rss+xml, application/xml, text/xml" } })
+      .then(async (resp) => {
+        if (!resp.ok) throw new Error(`Feed returned HTTP ${resp.status}`);
+        const xml = await resp.text();
+        const items = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
+        const stories = items
+          .slice(0, 8)
+          .map((block, idx) => {
+            const title = pick(block, "title");
+            const link = pick(block, "link");
+            if (!title || !/^https?:\/\//i.test(link)) return null;
+            const rawDesc = pick(block, "description");
+            const summary = rawDesc.length > 150 ? `${rawDesc.slice(0, 147).trimEnd()}…` : rawDesc;
+            return {
+              id: `lnk-${idx}-${link.slice(-16)}`,
+              title,
+              summary,
+              link,
+              pubDate: pick(block, "pubDate") || null,
+              source: "10/11 News",
+            };
+          })
+          .filter((s): s is NonNullable<typeof s> => Boolean(s));
+        const payload = { stories, updatedAt: new Date().toISOString() };
+        g.__lincolnNewsCache = { fetchedAt: Date.now(), payload };
+        sendJson(res, 200, payload, { "Cache-Control": "public, max-age=300" });
+      })
+      .catch((err: unknown) => {
+        if (cached) {
+          sendJson(res, 200, cached.payload, { "Cache-Control": "public, max-age=60" });
+          return;
+        }
+        sendJson(res, 502, {
+          error: err instanceof Error ? err.message : "Unable to load Lincoln news.",
+          stories: [],
+        });
+      });
+    return;
+  }
+
   if (url.pathname === "/api/globe-news" && req.method === "GET") {
     void getGlobeNews()
       .then(({ cache, cached }) => {

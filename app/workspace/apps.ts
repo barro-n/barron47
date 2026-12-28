@@ -35,7 +35,6 @@ export const apps = {
     name: "Constant Strike 2",
     group: "Play",
     path: "/dm",
-    devOnly: true,
   },
   iptv: {
     section: "Applications",
