@@ -1050,7 +1050,47 @@
   .iptv-splash-logo-glow,
   .iptv-splash-sheen,
   .iptv-sparkle,
-  .iptv-splash-bar-fill {
+  .iptv-splash-bar-fill,
+  .iptv-live-dot {
     animation: none !important;
+  }
+}
+
+.iptv-live-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  background: rgba(109, 26, 44, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.iptv-live-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: #ff2e55;
+  box-shadow: 0 0 8px rgba(255, 46, 85, 0.9);
+  animation: iptv-live-pulse 1.6s ease-in-out infinite;
+}
+
+@keyframes iptv-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.85);
   }
 }

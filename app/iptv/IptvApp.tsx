@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
+import "../shelf/shelf-player.css";
 import "./iptv.css";
 
 type PublicIptvChannel = {
@@ -90,11 +91,19 @@ export default function IptvApp() {
   const [lockReason, setLockReason] = useState<LockReason | null>(null);
   const [streamStatus, setStreamStatus] = useState<"idle" | "connecting" | "playing" | "error">("idle");
   const [streamError, setStreamError] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [buffering, setBuffering] = useState(false);
+  const [muted, setMuted] = useState(false);
+  const [volume, setVolume] = useState(1);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [controlsVisible, setControlsVisible] = useState(true);
 
   const clientIdRef = useRef<string>("");
+  const containerRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const hlsRef = useRef<Hls | null>(null);
   const tunedIdRef = useRef<string | null>(null);
+  const hideTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (!clientIdRef.current) {
@@ -269,6 +278,57 @@ export default function IptvApp() {
     return () => window.clearTimeout(t);
   }, []);
 
+  const scheduleHideControls = useCallback(() => {
+    setControlsVisible(true);
+    if (hideTimerRef.current !== null) {
+      window.clearTimeout(hideTimerRef.current);
+      hideTimerRef.current = null;
+    }
+    if (playing) {
+      hideTimerRef.current = window.setTimeout(() => {
+        setControlsVisible(false);
+      }, 2600);
+    }
+  }, [playing]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      setFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
+    };
+  }, []);
+
+  const togglePlay = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !video.muted;
+    setMuted(video.muted);
+  }, []);
+
+  const toggleFullscreen = useCallback(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    if (document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => undefined);
+    } else {
+      void el.requestFullscreen?.().catch(() => undefined);
+    }
+  }, []);
+
   const splashFading = minSplashDone && !loading;
 
   useEffect(() => {
@@ -390,30 +450,58 @@ export default function IptvApp() {
         </div>
       ) : (
         <div
-          style={{
-            flex: 1,
-            display: "flex",
-            flexDirection: "column",
-            background: "#000000",
-            position: "relative",
-            minHeight: 0,
+          ref={containerRef}
+          className={`svp-root${controlsVisible || !playing ? " show-controls" : ""}`}
+          style={{ flex: 1, minHeight: 0 }}
+          onMouseMove={scheduleHideControls}
+          onMouseLeave={() => {
+            if (playing) setControlsVisible(false);
           }}
+          onClick={() => {
+            scheduleHideControls();
+            togglePlay();
+          }}
+          onDoubleClick={toggleFullscreen}
         >
           <video
             ref={videoRef}
-            controls
+            className="svp-video"
             playsInline
             autoPlay
-            style={{ width: "100%", height: "100%", objectFit: "contain", background: "#000000" }}
+            onPlay={() => setPlaying(true)}
+            onPause={() => {
+              setPlaying(false);
+              setControlsVisible(true);
+            }}
+            onWaiting={() => setBuffering(true)}
+            onPlaying={() => {
+              setBuffering(false);
+              setPlaying(true);
+            }}
+            onCanPlay={() => setBuffering(false)}
           />
+
+          {(buffering || streamStatus === "connecting") && streamStatus !== "error" ? (
+            <div className="svp-spinner" aria-label="Buffering" />
+          ) : null}
+
+          {!playing && !buffering && streamStatus !== "connecting" && streamStatus !== "error" ? (
+            <div className="svp-center-play" aria-hidden="true">
+              <svg width="32" height="32" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            </div>
+          ) : null}
+
           {streamStatus === "error" && streamError ? (
             <div
+              onClick={(e) => e.stopPropagation()}
               style={{
                 position: "absolute",
-                bottom: "56px",
+                bottom: "64px",
                 left: "50%",
                 transform: "translateX(-50%)",
-                background: "rgba(0, 0, 0, 0.85)",
+                background: "rgba(0, 0, 0, 0.88)",
                 border: "1px solid #6d1a2c",
                 color: "#f4f4f6",
                 padding: "8px 14px",
@@ -422,6 +510,7 @@ export default function IptvApp() {
                 display: "flex",
                 alignItems: "center",
                 gap: "10px",
+                zIndex: 5,
               }}
             >
               <span>{streamError}</span>
@@ -434,6 +523,101 @@ export default function IptvApp() {
               </button>
             </div>
           ) : null}
+
+          <div className="svp-controls" onClick={(e) => e.stopPropagation()}>
+            <div className="svp-bar-row">
+              <div className="svp-group">
+                <button
+                  type="button"
+                  className="svp-btn"
+                  onClick={togglePlay}
+                  aria-label={playing ? "Pause" : "Play"}
+                >
+                  {playing ? (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                      <rect x="6" y="5" width="4" height="14" rx="1" />
+                      <rect x="14" y="5" width="4" height="14" rx="1" />
+                    </svg>
+                  ) : (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  )}
+                </button>
+
+                <div className="svp-volume">
+                  <button
+                    type="button"
+                    className="svp-btn"
+                    onClick={toggleMute}
+                    aria-label={muted ? "Unmute" : "Mute"}
+                  >
+                    {muted || volume <= 0.01 ? (
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                        <path d="M23 9l-6 6M17 9l6 6" />
+                      </svg>
+                    ) : (
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M11 5L6 9H2v6h4l5 4V5z" />
+                        <path d="M15.5 8.5a5 5 0 010 7M19 5a9 9 0 010 14" />
+                      </svg>
+                    )}
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.02}
+                    value={muted ? 0 : volume}
+                    aria-label="Volume"
+                    className="svp-vol-slider"
+                    onChange={(e) => {
+                      const val = Number(e.target.value);
+                      const video = videoRef.current;
+                      if (!video) return;
+                      video.volume = val;
+                      video.muted = val <= 0.001;
+                      setVolume(val);
+                      setMuted(video.muted);
+                    }}
+                  />
+                </div>
+
+                <span className="iptv-live-badge" aria-label="Live broadcast">
+                  <span className="iptv-live-dot" aria-hidden="true" />
+                  LIVE
+                </span>
+              </div>
+
+              <div className="svp-group">
+                <button
+                  type="button"
+                  className="svp-btn svp-btn-text"
+                  title="Resync to live"
+                  onClick={() => void tunePinned(pinnedChannel)}
+                >
+                  Reload
+                </button>
+                <button
+                  type="button"
+                  className="svp-btn"
+                  onClick={toggleFullscreen}
+                  aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen"}
+                >
+                  {fullscreen ? (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M9 3v6H3M15 3v6h6M9 21v-6H3M15 21v-6h6" />
+                    </svg>
+                  ) : (
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                      <path d="M3 9V3h6M21 9V3h-6M3 15v6h6M21 15v6h-6" />
+                    </svg>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       )}
     </div>
