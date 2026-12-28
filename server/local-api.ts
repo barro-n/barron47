@@ -11,6 +11,14 @@ import {
 } from "../app/lib/highcard-leaderboard";
 import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
 import {
+  getLobbyStatus,
+  joinLobby,
+  leaveLobby,
+  postLobbyEvent,
+  syncLobby,
+  type DmLobbyPose,
+} from "../app/dm/engine/lobby-store";
+import {
   evaluateGuess,
   getDailyWordlePuzzle,
   isValidWordleDate,
@@ -412,6 +420,258 @@ function checkFeatureRequestRateLimit(ip: string): boolean {
   return true;
 }
 
+interface GlobeNewsStory {
+  id: string;
+  title: string;
+  summary: string;
+  link: string;
+  source: string;
+  country: string;
+  coords: [number, number]; // [lng, lat]
+  pubDate: string;
+}
+
+interface GlobeNewsCache {
+  stories: GlobeNewsStory[];
+  updatedAt: string;
+  expiresAt: number;
+}
+
+const GLOBE_NEWS_TTL_MS = 15 * 60 * 1000;
+const GLOBE_NEWS_MAX_STORIES = 16;
+const GLOBE_NEWS_FEEDS = [
+  { source: "BBC World", url: "https://feeds.bbci.co.uk/news/world/rss.xml" },
+  { source: "NPR World", url: "https://feeds.npr.org/1004/rss.xml" },
+] as const;
+
+interface CountryGeoEntry {
+  country: string;
+  coords: [number, number]; // [lng, lat]
+  patterns: RegExp[];
+}
+
+const GLOBE_COUNTRIES: CountryGeoEntry[] = [
+  { country: "Ukraine", coords: [30.5234, 50.4501], patterns: [/\bukraine\b/i, /\bukrainian\b/i, /\bkyiv\b/i, /\bkiev\b/i, /\bkharkiv\b/i, /\bodesa\b/i, /\bodessa\b/i, /\bzelensky\b/i] },
+  { country: "Russia", coords: [37.6173, 55.7558], patterns: [/\brussia\b/i, /\brussian\b/i, /\bmoscow\b/i, /\bkremlin\b/i, /\bputin\b/i, /\bst\.?\s*petersburg\b/i] },
+  { country: "United States", coords: [-77.0369, 38.9072], patterns: [/\bunited states\b/i, /\bamerica\b/i, /\bamerican\b/i, /\bwashington\b/i, /\bnew york\b/i, /\blos angeles\b/i, /\bchicago\b/i, /\bwhite house\b/i, /\bpentagon\b/i, /\bU\.S\.A?\./, /\bUSA\b/] },
+  { country: "United Kingdom", coords: [-0.1276, 51.5072], patterns: [/\bunited kingdom\b/i, /\bbritain\b/i, /\bbritish\b/i, /\blondon\b/i, /\bengland\b/i, /\bscotland\b/i, /\bwales\b/i, /\bdowning street\b/i, /\bUK\b/] },
+  { country: "France", coords: [2.3522, 48.8566], patterns: [/\bfrance\b/i, /\bfrench\b/i, /\bparis\b/i, /\bmarseille\b/i, /\bmacron\b/i] },
+  { country: "Germany", coords: [13.405, 52.52], patterns: [/\bgermany\b/i, /\bgerman\b/i, /\bberlin\b/i, /\bmunich\b/i, /\bfrankfurt\b/i, /\bhamburg\b/i] },
+  { country: "Italy", coords: [12.4964, 41.9028], patterns: [/\bitaly\b/i, /\bitalian\b/i, /\brome\b/i, /\bmilan\b/i, /\bnaples\b/i, /\bvenice\b/i] },
+  { country: "Spain", coords: [-3.7038, 40.4168], patterns: [/\bspain\b/i, /\bspanish\b/i, /\bmadrid\b/i, /\bbarcelona\b/i, /\bvalencia\b/i] },
+  { country: "Poland", coords: [21.0122, 52.2297], patterns: [/\bpoland\b/i, /\bpolish\b/i, /\bwarsaw\b/i, /\bkrakow\b/i] },
+  { country: "Netherlands", coords: [4.9041, 52.3676], patterns: [/\bnetherlands\b/i, /\bdutch\b/i, /\bamsterdam\b/i, /\bthe hague\b/i, /\brotterdam\b/i] },
+  { country: "Belgium", coords: [4.3517, 50.8503], patterns: [/\bbelgium\b/i, /\bbelgian\b/i, /\bbrussels\b/i, /\bnato\b/i] },
+  { country: "Sweden", coords: [18.0686, 59.3293], patterns: [/\bsweden\b/i, /\bswedish\b/i, /\bstockholm\b/i] },
+  { country: "Norway", coords: [10.7522, 59.9139], patterns: [/\bnorway\b/i, /\bnorwegian\b/i, /\boslo\b/i] },
+  { country: "Finland", coords: [24.9384, 60.1699], patterns: [/\bfinland\b/i, /\bfinnish\b/i, /\bhelsinki\b/i] },
+  { country: "Denmark", coords: [12.5683, 55.6761], patterns: [/\bdenmark\b/i, /\bdanish\b/i, /\bcopenhagen\b/i, /\bgreenland\b/i] },
+  { country: "Switzerland", coords: [7.4474, 46.948], patterns: [/\bswitzerland\b/i, /\bswiss\b/i, /\bgeneva\b/i, /\bzurich\b/i, /\bbern\b/i] },
+  { country: "Greece", coords: [23.7275, 37.9838], patterns: [/\bgreece\b/i, /\bgreek\b/i, /\bathens\b/i] },
+  { country: "Portugal", coords: [-9.1393, 38.7223], patterns: [/\bportugal\b/i, /\bportuguese\b/i, /\blisbon\b/i] },
+  { country: "Hungary", coords: [19.0402, 47.4979], patterns: [/\bhungary\b/i, /\bhungarian\b/i, /\bbudapest\b/i, /\borban\b/i] },
+  { country: "Turkey", coords: [32.8597, 39.9334], patterns: [/\bturkey\b/i, /\bturkiye\b/i, /\bturkish\b/i, /\bankara\b/i, /\bistanbul\b/i, /\berdogan\b/i] },
+  { country: "Israel", coords: [35.2137, 31.7683], patterns: [/\bisrael\b/i, /\bisraeli\b/i, /\bjerusalem\b/i, /\btel aviv\b/i, /\bnetanyahu\b/i] },
+  { country: "Palestine", coords: [34.4668, 31.5017], patterns: [/\bgaza\b/i, /\bpalestin\w*\b/i, /\bwest bank\b/i, /\bhamas\b/i, /\brafah\b/i] },
+  { country: "Lebanon", coords: [35.5018, 33.8938], patterns: [/\blebanon\b/i, /\blebanese\b/i, /\bbeirut\b/i, /\bhezbollah\b/i] },
+  { country: "Syria", coords: [36.2765, 33.5138], patterns: [/\bsyria\b/i, /\bsyrian\b/i, /\bdamascus\b/i, /\baleppo\b/i] },
+  { country: "Iran", coords: [51.389, 35.6892], patterns: [/\biran\b/i, /\biranian\b/i, /\btehran\b/i] },
+  { country: "Iraq", coords: [44.3661, 33.3152], patterns: [/\biraq\b/i, /\biraqi\b/i, /\bbaghdad\b/i] },
+  { country: "Saudi Arabia", coords: [46.6753, 24.7136], patterns: [/\bsaudi\b/i, /\briyadh\b/i, /\bjeddah\b/i] },
+  { country: "UAE", coords: [55.2708, 25.2048], patterns: [/\bunited arab emirates\b/i, /\bdubai\b/i, /\babu dhabi\b/i, /\bUAE\b/] },
+  { country: "Yemen", coords: [44.2067, 15.3694], patterns: [/\byemen\b/i, /\byemeni\b/i, /\bhouthi\w*\b/i, /\bsanaa\b/i] },
+  { country: "Egypt", coords: [31.2357, 30.0444], patterns: [/\begypt\b/i, /\begyptian\b/i, /\bcairo\b/i, /\bsuez\b/i] },
+  { country: "Sudan", coords: [32.5599, 15.5007], patterns: [/\bsudan\b/i, /\bsudanese\b/i, /\bkhartoum\b/i, /\bdarfur\b/i] },
+  { country: "South Africa", coords: [28.0473, -26.2041], patterns: [/\bsouth africa\b/i, /\bjohannesburg\b/i, /\bcape town\b/i, /\bpretoria\b/i] },
+  { country: "Nigeria", coords: [7.4951, 9.0579], patterns: [/\bnigeria\b/i, /\bnigerian\b/i, /\blagos\b/i, /\babuja\b/i] },
+  { country: "Kenya", coords: [36.8219, -1.2921], patterns: [/\bkenya\b/i, /\bkenyan\b/i, /\bnairobi\b/i] },
+  { country: "Ethiopia", coords: [38.7578, 9.032], patterns: [/\bethiopia\b/i, /\bethiopian\b/i, /\baddis ababa\b/i] },
+  { country: "DR Congo", coords: [15.2663, -4.4419], patterns: [/\bdr congo\b/i, /\bdemocratic republic of (?:the )?congo\b/i, /\bkinshasa\b/i, /\bcongo\b/i] },
+  { country: "Morocco", coords: [-6.8498, 34.0209], patterns: [/\bmorocco\b/i, /\bmoroccan\b/i, /\brabat\b/i, /\bcasablanca\b/i] },
+  { country: "China", coords: [116.4074, 39.9042], patterns: [/\bchina\b/i, /\bchinese\b/i, /\bbeijing\b/i, /\bshanghai\b/i, /\bhong kong\b/i, /\bxi jinping\b/i] },
+  { country: "Taiwan", coords: [121.5654, 25.033], patterns: [/\btaiwan\b/i, /\btaiwanese\b/i, /\btaipei\b/i] },
+  { country: "Japan", coords: [139.6917, 35.6895], patterns: [/\bjapan\b/i, /\bjapanese\b/i, /\btokyo\b/i, /\bosaka\b/i] },
+  { country: "South Korea", coords: [126.978, 37.5665], patterns: [/\bsouth korea\b/i, /\bseoul\b/i, /\bkorean\b/i] },
+  { country: "North Korea", coords: [125.7625, 39.0392], patterns: [/\bnorth korea\b/i, /\bpyongyang\b/i, /\bkim jong\b/i] },
+  { country: "India", coords: [77.209, 28.6139], patterns: [/\bindia\b/i, /\bindian\b/i, /\bnew delhi\b/i, /\bdelhi\b/i, /\bmumbai\b/i, /\bmodi\b/i] },
+  { country: "Pakistan", coords: [73.0479, 33.6844], patterns: [/\bpakistan\b/i, /\bpakistani\b/i, /\bislamabad\b/i, /\bkarachi\b/i, /\blahore\b/i] },
+  { country: "Afghanistan", coords: [69.2075, 34.5553], patterns: [/\bafghanistan\b/i, /\bafghan\b/i, /\bkabul\b/i, /\btaliban\b/i] },
+  { country: "Indonesia", coords: [106.8456, -6.2088], patterns: [/\bindonesia\b/i, /\bindonesian\b/i, /\bjakarta\b/i, /\bbali\b/i] },
+  { country: "Philippines", coords: [120.9842, 14.5995], patterns: [/\bphilippines\b/i, /\bphilippine\b/i, /\bfilipino\b/i, /\bmanila\b/i] },
+  { country: "Vietnam", coords: [105.8342, 21.0278], patterns: [/\bvietnam\b/i, /\bvietnamese\b/i, /\bhanoi\b/i, /\bho chi minh\b/i] },
+  { country: "Thailand", coords: [100.5018, 13.7563], patterns: [/\bthailand\b/i, /\bthai\b/i, /\bbangkok\b/i] },
+  { country: "Myanmar", coords: [96.1951, 16.8661], patterns: [/\bmyanmar\b/i, /\bburma\b/i, /\byangon\b/i] },
+  { country: "Australia", coords: [149.13, -35.2809], patterns: [/\baustralia\b/i, /\baustralian\b/i, /\bsydney\b/i, /\bmelbourne\b/i, /\bcanberra\b/i] },
+  { country: "New Zealand", coords: [174.7762, -41.2865], patterns: [/\bnew zealand\b/i, /\bauckland\b/i, /\bwellington\b/i] },
+  { country: "Canada", coords: [-75.6972, 45.4215], patterns: [/\bcanada\b/i, /\bcanadian\b/i, /\bottawa\b/i, /\btoronto\b/i, /\bvancouver\b/i, /\bmontreal\b/i] },
+  { country: "Mexico", coords: [-99.1332, 19.4326], patterns: [/\bmexico\b/i, /\bmexican\b/i, /\bmexico city\b/i] },
+  { country: "Brazil", coords: [-47.8825, -15.7975], patterns: [/\bbrazil\b/i, /\bbrazilian\b/i, /\bbrasilia\b/i, /\brio de janeiro\b/i, /\bsao paulo\b/i, /\blula\b/i] },
+  { country: "Argentina", coords: [-58.3816, -34.6037], patterns: [/\bargentina\b/i, /\bargentine\b/i, /\bbuenos aires\b/i, /\bmilei\b/i] },
+  { country: "Colombia", coords: [-74.0721, 4.711], patterns: [/\bcolombia\b/i, /\bcolombian\b/i, /\bbogota\b/i] },
+  { country: "Venezuela", coords: [-66.9036, 10.4806], patterns: [/\bvenezuela\b/i, /\bvenezuelan\b/i, /\bcaracas\b/i, /\bmaduro\b/i] },
+  { country: "Cuba", coords: [-82.3666, 23.1136], patterns: [/\bcuba\b/i, /\bcuban\b/i, /\bhavana\b/i] },
+  { country: "Haiti", coords: [-72.3074, 18.5944], patterns: [/\bhaiti\b/i, /\bhaitian\b/i, /\bport-au-prince\b/i] },
+  { country: "Chile", coords: [-70.6693, -33.4489], patterns: [/\bchile\b/i, /\bchilean\b/i, /\bsantiago\b/i] },
+];
+
+let globeNewsCache: GlobeNewsCache | null = null;
+let globeNewsInflight: Promise<GlobeNewsCache> | null = null;
+
+function decodeXmlEntities(input: string): string {
+  return input
+    .replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, "$1")
+    .replace(/&#x([0-9a-fA-F]+);/g, (_, hex: string) => {
+      const code = Number.parseInt(hex, 16);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&#(\d+);/g, (_, dec: string) => {
+      const code = Number.parseInt(dec, 10);
+      return Number.isFinite(code) ? String.fromCodePoint(code) : "";
+    })
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&quot;/gi, '"')
+    .replace(/&apos;/gi, "'")
+    .replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&amp;/gi, "&");
+}
+
+function stripHtmlAndTrim(input: string, maxLen: number): string {
+  const cleaned = decodeXmlEntities(input)
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (cleaned.length <= maxLen) return cleaned;
+  const sliced = cleaned.slice(0, maxLen);
+  const lastSpace = sliced.lastIndexOf(" ");
+  return `${(lastSpace > 40 ? sliced.slice(0, lastSpace) : sliced).trimEnd()}…`;
+}
+
+function extractXmlTag(block: string, tag: string): string {
+  const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, "i");
+  const match = re.exec(block);
+  return match ? match[1] : "";
+}
+
+function matchCountryForStory(title: string, summary: string): CountryGeoEntry | null {
+  for (const entry of GLOBE_COUNTRIES) {
+    if (entry.patterns.some((re) => re.test(title))) {
+      return entry;
+    }
+  }
+  for (const entry of GLOBE_COUNTRIES) {
+    if (entry.patterns.some((re) => re.test(summary))) {
+      return entry;
+    }
+  }
+  return null;
+}
+
+function parseRssFeedItems(xml: string, source: string): GlobeNewsStory[] {
+  const itemMatches = xml.match(/<item\b[\s\S]*?<\/item>/gi) ?? [];
+  const stories: GlobeNewsStory[] = [];
+  for (const item of itemMatches) {
+    const title = stripHtmlAndTrim(extractXmlTag(item, "title"), 140);
+    const rawLink = decodeXmlEntities(extractXmlTag(item, "link")).trim();
+    if (!title || !/^https?:\/\//i.test(rawLink)) continue;
+
+    const summary = stripHtmlAndTrim(extractXmlTag(item, "description"), 165);
+    const rawDate = decodeXmlEntities(extractXmlTag(item, "pubDate")).trim();
+    const parsedDate = rawDate ? Date.parse(rawDate) : Number.NaN;
+    const pubDate = Number.isFinite(parsedDate) ? new Date(parsedDate).toISOString() : "";
+
+    const matched = matchCountryForStory(title, summary);
+    if (!matched) continue;
+
+    stories.push({
+      id: `${matched.country.toLowerCase().replace(/\s+/g, "-")}-${stories.length}-${Math.abs(
+        rawLink.split("").reduce((acc, ch) => (acc * 31 + ch.charCodeAt(0)) | 0, 0),
+      ).toString(36)}`,
+      title,
+      summary: summary || `Latest dispatch from ${source}.`,
+      link: rawLink,
+      source,
+      country: matched.country,
+      coords: matched.coords,
+      pubDate,
+    });
+  }
+  return stories;
+}
+
+async function fetchGlobeNewsFresh(): Promise<GlobeNewsCache> {
+  const settled = await Promise.allSettled(
+    GLOBE_NEWS_FEEDS.map(async (feed) => {
+      const resp = await fetch(feed.url, {
+        signal: AbortSignal.timeout(7000),
+        headers: {
+          "User-Agent": "barron47-globe-news/1.0",
+          Accept: "application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
+        },
+      });
+      if (!resp.ok) {
+        throw new Error(`${feed.source} HTTP ${resp.status}`);
+      }
+      const xml = await resp.text();
+      return parseRssFeedItems(xml, feed.source);
+    }),
+  );
+
+  const collected: GlobeNewsStory[] = [];
+  for (const result of settled) {
+    if (result.status === "fulfilled") {
+      collected.push(...result.value);
+    }
+  }
+
+  collected.sort((a, b) => {
+    const ta = a.pubDate ? Date.parse(a.pubDate) : 0;
+    const tb = b.pubDate ? Date.parse(b.pubDate) : 0;
+    return tb - ta;
+  });
+
+  const seenCountries = new Set<string>();
+  const deduped: GlobeNewsStory[] = [];
+  for (const story of collected) {
+    if (seenCountries.has(story.country)) continue;
+    seenCountries.add(story.country);
+    deduped.push(story);
+    if (deduped.length >= GLOBE_NEWS_MAX_STORIES) break;
+  }
+
+  if (deduped.length === 0 && globeNewsCache && globeNewsCache.stories.length > 0) {
+    return {
+      ...globeNewsCache,
+      expiresAt: Date.now() + 2 * 60 * 1000,
+    };
+  }
+
+  const next: GlobeNewsCache = {
+    stories: deduped,
+    updatedAt: new Date().toISOString(),
+    expiresAt: Date.now() + GLOBE_NEWS_TTL_MS,
+  };
+  globeNewsCache = next;
+  return next;
+}
+
+async function getGlobeNews(): Promise<{ cache: GlobeNewsCache; cached: boolean }> {
+  const now = Date.now();
+  if (globeNewsCache && now < globeNewsCache.expiresAt) {
+    return { cache: globeNewsCache, cached: true };
+  }
+  if (!globeNewsInflight) {
+    globeNewsInflight = fetchGlobeNewsFresh().finally(() => {
+      globeNewsInflight = null;
+    });
+  }
+  const cache = await globeNewsInflight;
+  return { cache, cached: false };
+}
+
 export function handleLocalContentRequest(
   req: IncomingMessage,
   res: ServerResponse,
@@ -680,70 +940,6 @@ export function handleLocalContentRequest(
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
     }
-  }
-
-  // 5b-lincoln-cams. City of Lincoln NE public traffic camera locations (ArcGIS FeatureServer, cached 30m)
-  if (url.pathname === "/api/lincoln-cams" && req.method === "GET") {
-    const ARCGIS_URL =
-      "https://services1.arcgis.com/wpJGOi6N4Rq5cqFv/arcgis/rest/services/TrafficCamerasMap_WFL1/FeatureServer/0/query?where=1%3D1&outFields=*&outSR=4326&f=json";
-    const g = globalThis as typeof globalThis & {
-      __lincolnCamsCache?: { fetchedAt: number; payload: Record<string, unknown> };
-    };
-    const cached = g.__lincolnCamsCache;
-    if (cached && Date.now() - cached.fetchedAt < 30 * 60 * 1000) {
-      sendJson(res, 200, cached.payload, { "Cache-Control": "public, max-age=300" });
-      return;
-    }
-    void fetch(ARCGIS_URL, { headers: { Accept: "application/json" } })
-      .then(async (resp) => {
-        if (!resp.ok) throw new Error(`ArcGIS returned HTTP ${resp.status}`);
-        const json = (await resp.json()) as {
-          features?: Array<{
-            attributes?: {
-              OBJECTID?: number;
-              Camera_ID?: string;
-              Camera_Location?: string;
-              LiveHDURL?: string;
-              LiveSDURL?: string;
-              PhotoURL?: string;
-            };
-            geometry?: { x?: number; y?: number };
-          }>;
-        };
-        const cameras = (json.features ?? [])
-          .map((f) => {
-            const a = f.attributes ?? {};
-            const lng = f.geometry?.x;
-            const lat = f.geometry?.y;
-            if (typeof lat !== "number" || typeof lng !== "number") return null;
-            return {
-              id: String(a.Camera_ID || a.OBJECTID || `${lat},${lng}`),
-              name: String(a.Camera_Location || a.Camera_ID || "Traffic Camera"),
-              lat,
-              lng,
-              liveHdUrl: typeof a.LiveHDURL === "string" ? a.LiveHDURL : null,
-              liveSdUrl: typeof a.LiveSDURL === "string" ? a.LiveSDURL : null,
-              photoUrl: typeof a.PhotoURL === "string" ? a.PhotoURL : null,
-            };
-          })
-          .filter((c): c is NonNullable<typeof c> => Boolean(c));
-        const payload = {
-          cameras,
-          source: "City of Lincoln Transportation and Utilities",
-          updatedAt: new Date().toISOString(),
-        };
-        g.__lincolnCamsCache = { fetchedAt: Date.now(), payload };
-        sendJson(res, 200, payload, { "Cache-Control": "public, max-age=300" });
-      })
-      .catch((err: unknown) => {
-        if (cached) {
-          sendJson(res, 200, cached.payload, { "Cache-Control": "public, max-age=60" });
-          return;
-        }
-        const msg = err instanceof Error ? err.message : "Unable to load cameras.";
-        sendJson(res, 502, { error: msg, cameras: [] });
-      });
-    return;
   }
 
   // 5b-crossword. Daily Cartesian Crossword & Mini API (refreshes daily at 12:00 PM CST / 18:00 UTC)
@@ -1970,6 +2166,7 @@ export function handleLocalContentRequest(
     void readRequestBody(req, 32 * 1024)
       .then(async (buf) => {
         const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+        const kind = body.kind === "bug" ? "bug" : "feature";
         const email = typeof body.email === "string" ? body.email.trim().slice(0, 120) : "";
         const message = typeof body.message === "string" ? body.message.trim().slice(0, 2000) : "";
 
@@ -1984,6 +2181,7 @@ export function handleLocalContentRequest(
 
         const record = {
           id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+          kind,
           name: sessionUser.username,
           email: email || null,
           username: sessionUser.username,
@@ -2008,10 +2206,10 @@ export function handleLocalContentRequest(
         }
 
         const mailed = await sendFeatureRequestEmail({
-          name: record.name,
+          name: kind === "bug" ? `${record.name} [Bug Report]` : record.name,
           replyTo: record.email,
           username: record.username,
-          message: record.message,
+          message: kind === "bug" ? `[BUG REPORT]\n${record.message}` : record.message,
         });
         sendJson(res, 201, { ok: true, emailed: mailed.ok });
       })
@@ -2366,6 +2564,161 @@ export function handleLocalContentRequest(
         });
       return;
     }
+  }
+
+  // 4b. Constant Strike 2 public deathmatch lobby (pure in-memory, same-origin HTTP JSON)
+  if (url.pathname === "/api/dm/lobby/status" && req.method === "GET") {
+    sendJson(res, 200, getLobbyStatus() as unknown as Record<string, unknown>, {
+      "Cache-Control": "no-store",
+    });
+    return;
+  }
+
+  if (url.pathname.startsWith("/api/dm/lobby/") && req.method === "POST") {
+    if (!isSameOriginRequest(reqHeaders)) {
+      req.resume();
+      sendJson(res, 403, { ok: false, error: "Forbidden cross-origin request." });
+      return;
+    }
+
+    if (url.pathname === "/api/dm/lobby/join") {
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length
+            ? (JSON.parse(buf.toString("utf8")) as {
+                name?: string;
+                existingId?: string;
+                existingToken?: string;
+              })
+            : {};
+          const sessionRes = getAuthSession(reqHeaders);
+          const sessionUser =
+            sessionRes.status === 200 && sessionRes.body.authenticated
+              ? (sessionRes.body.user as { username?: string } | undefined)
+              : undefined;
+          const preferredName = sessionUser?.username || body.name;
+          const result = joinLobby({
+            name: preferredName,
+            existingId: body.existingId,
+            existingToken: body.existingToken,
+          });
+          sendJson(res, result.ok ? 200 : 409, result as unknown as Record<string, unknown>, {
+            "Cache-Control": "no-store",
+          });
+        })
+        .catch(() => {
+          sendJson(res, 400, { ok: false, error: "Invalid join request." }, { "Cache-Control": "no-store" });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/dm/lobby/sync") {
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length
+            ? (JSON.parse(buf.toString("utf8")) as {
+                playerId?: string;
+                token?: string;
+                pose?: Partial<DmLobbyPose>;
+                lastEventId?: number;
+              })
+            : {};
+          const result = syncLobby(body);
+          sendJson(res, result.ok ? 200 : 401, result as unknown as Record<string, unknown>, {
+            "Cache-Control": "no-store",
+          });
+        })
+        .catch(() => {
+          sendJson(res, 400, { ok: false, error: "Invalid sync request." }, { "Cache-Control": "no-store" });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/dm/lobby/event") {
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length
+            ? (JSON.parse(buf.toString("utf8")) as {
+                playerId?: string;
+                token?: string;
+                event?: unknown;
+              })
+            : {};
+          const result = postLobbyEvent(body);
+          sendJson(
+            res,
+            result.ok ? 200 : result.error === "Invalid lobby session." ? 401 : 400,
+            result as unknown as Record<string, unknown>,
+            { "Cache-Control": "no-store" },
+          );
+        })
+        .catch(() => {
+          sendJson(res, 400, { ok: false, error: "Invalid event request." }, { "Cache-Control": "no-store" });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/dm/lobby/leave") {
+      void readRequestBody(req, 8 * 1024)
+        .then((buf) => {
+          const body = buf.length
+            ? (JSON.parse(buf.toString("utf8")) as { playerId?: string; token?: string })
+            : {};
+          const result = leaveLobby(body.playerId, body.token);
+          sendJson(res, result.ok ? 200 : 400, result as unknown as Record<string, unknown>, {
+            "Cache-Control": "no-store",
+          });
+        })
+        .catch(() => {
+          sendJson(res, 400, { ok: false, error: "Invalid leave request." }, { "Cache-Control": "no-store" });
+        });
+      return;
+    }
+  }
+
+  // 4c. Live global news pins for the 3D Earth globe (public GET, 15m memory cache)
+  if (url.pathname === "/api/globe-news" && req.method === "GET") {
+    void getGlobeNews()
+      .then(({ cache, cached }) => {
+        sendJson(
+          res,
+          200,
+          {
+            stories: cache.stories,
+            updatedAt: cache.updatedAt,
+            cached,
+          },
+          { "Cache-Control": "public, max-age=300" },
+        );
+      })
+      .catch(() => {
+        if (globeNewsCache && globeNewsCache.stories.length > 0) {
+          sendJson(
+            res,
+            200,
+            {
+              stories: globeNewsCache.stories,
+              updatedAt: globeNewsCache.updatedAt,
+              cached: true,
+              stale: true,
+            },
+            { "Cache-Control": "public, max-age=60" },
+          );
+          return;
+        }
+        sendJson(
+          res,
+          200,
+          {
+            stories: [],
+            updatedAt: new Date().toISOString(),
+            cached: false,
+            error: "Live news feeds temporarily unavailable.",
+          },
+          { "Cache-Control": "no-store" },
+        );
+      });
+    return;
   }
 
   // 5. Admin shared content index (public GET, authenticated POST / DELETE)

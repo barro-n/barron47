@@ -4,7 +4,8 @@ import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerE
 import Link from "next/link";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { ChristmasSnow } from "@/app/components/ChristmasSnow";
-import LincolnCamMap from "@/app/components/LincolnCamMap";
+import EarthGlobe from "@/app/components/EarthGlobe";
+import PortalIntro from "@/app/components/PortalIntro";
 import { PortalBrand } from "@/app/components/PortalBrand";
 import { SiteChat } from "@/app/components/SiteChat";
 import { ProfileView } from "@/app/u/[username]/ProfileView";
@@ -150,6 +151,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   } | null>(null);
   const [assetsReady, setAssetsReady] = useState(false);
   const [frOpen, setFrOpen] = useState(false);
+  const [frKind, setFrKind] = useState<"feature" | "bug">("feature");
   const [frEmail, setFrEmail] = useState("");
   const [frMessage, setFrMessage] = useState("");
   const [frBusy, setFrBusy] = useState(false);
@@ -530,7 +532,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         </div>
       )}
       {snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
-      <LincolnCamMap />
+      <PortalIntro />
       <header className="portal-header" data-season="christmas">
         <div className="portal-brand-wrap">
           <PortalBrand />
@@ -689,6 +691,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             </li>
           </ul>
         </aside>
+        <EarthGlobe />
       </div>
 
       {/* Floating Window Manager */}
@@ -747,7 +750,18 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   aria-label={`Close ${apps[win.id].name}`}
                   onClick={() => closeApp(win.id)}
                 >
-                  ×
+                  <svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.5"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M18 6L6 18M6 6l12 12" />
+                  </svg>
                 </button>
               </div>
             </div>
@@ -882,12 +896,25 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             type="button"
             className="portal-footer-btn"
             onClick={() => {
+              setFrKind("feature");
               setFrError(null);
               setFrSent(false);
               setFrOpen(true);
             }}
           >
             Feature Request
+          </button>
+          <button
+            type="button"
+            className="portal-footer-btn"
+            onClick={() => {
+              setFrKind("bug");
+              setFrError(null);
+              setFrSent(false);
+              setFrOpen(true);
+            }}
+          >
+            Bug Report
           </button>
         </div>
         <div className="portal-footer-credit">
@@ -975,6 +1002,14 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           ))}
           <button
             type="button"
+            className="portal-dev-btn"
+            title="Replay intro animation"
+            onClick={() => window.dispatchEvent(new Event("barron47:replay-intro"))}
+          >
+            Intro
+          </button>
+          <button
+            type="button"
             className="portal-dev-btn portal-dev-hide"
             title="Hide Local Dev menu (Alt+D to restore)"
             aria-label="Hide Local Dev menu"
@@ -996,7 +1031,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         <div
           role="dialog"
           aria-modal="true"
-          aria-label="Feature Request"
+          aria-label={frKind === "bug" ? "Bug Report" : "Feature Request"}
           onClick={() => {
             if (!frBusy) setFrOpen(false);
           }}
@@ -1035,7 +1070,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 alignItems: "center",
               }}
             >
-              <span>Feature Request</span>
+              <span>{frKind === "bug" ? "Bug Report" : "Feature Request"}</span>
               <button
                 type="button"
                 aria-label="Close"
@@ -1141,6 +1176,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
+                      kind: frKind,
                       email: frEmail,
                       message: frMessage,
                     }),

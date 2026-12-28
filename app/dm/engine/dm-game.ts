@@ -1,6 +1,4 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import * as SkeletonUtils from "three/examples/jsm/utils/SkeletonUtils.js";
 import { Cs2Audio } from "@/app/cs2/engine/audio";
 import {
   PLAYER_RADIUS,
@@ -11,8 +9,19 @@ import {
 } from "@/app/cs2/engine/collision";
 import { EffectsPool } from "@/app/cs2/engine/effects";
 import { CsSoundBank } from "./sound-bank";
-import { FIRE_BUFFER_SEC, SPRAY_RESET_SEC, shotSpread, sprayYaw, updatePlanarVelocity } from "./gunplay";
-import { disposeModel, disposeSkeletons } from "./scene-resources";
+import { createOperatorModels, type OperatorRig } from "./operator-models";
+import {
+  DASH_COOLDOWN_SEC,
+  DASH_DURATION_SEC,
+  DASH_SPEED,
+  FIRE_BUFFER_SEC,
+  SLIDE_DURATION_SEC,
+  SLIDE_SPEED,
+  SPRAY_RESET_SEC,
+  shotSpread,
+  sprayYaw,
+  updatePlanarVelocity,
+} from "./gunplay";
 import {
   MATCH_DURATION, RELAYS, RELAY_DURATION, RELAY_TICK, SCORE_LIMIT,
   SWITCHYARD, YARD_SPAWNS, createRelayNavigation, isOnRelay,
@@ -25,27 +34,69 @@ import {
   DM_WEAPON_ORDER,
   type DmBotModelKind,
   type DmDifficulty,
+  type DmGameMode,
   type DmHudSnapshot,
   type DmKillFeedEntry,
   type DmPhase,
   type DmRadarBlip,
   type DmScoreboardRow,
+  type DmSprintMode,
 } from "./types";
 
-const RESPAWN_DELAY_SEC = 2.0;
+const LOBBY_SYNC_INTERVAL = 0.08; // ~12.5Hz HTTP JSON sync
+const LOBBY_MAX_PLAYERS_DEFAULT = 12;
+
+import type {
+  DmLobbyEventPayload,
+  DmLobbyJoinResult,
+  DmLobbySyncResult,
+} from "./lobby-store";
+
+interface RemotePlayerEntity {
+  id: string;
+  name: string;
+  model: DmBotModelKind;
+  weaponId: WeaponId;
+  kills: number;
+  deaths: number;
+  alive: boolean;
+  hp: number;
+  crouch: boolean;
+  pos: Vec3;
+  targetPos: Vec3;
+  yaw: number;
+  targetYaw: number;
+  poseSpeed: number;
+  animPhase: number;
+  firingFlashTimer: number;
+  hitFlash: number;
+  lastFlashOn: boolean;
+  deathTiltDir: number;
+  deathTimer: number;
+  root: THREE.Group;
+  rig: BotRig;
+  gunMuzzle: THREE.Object3D;
+  muzzleFlash: THREE.Mesh;
+  muzzleMat: THREE.MeshBasicMaterial;
+  nameSprite: THREE.Sprite;
+  nameTex: THREE.CanvasTexture;
+  nameMat: THREE.SpriteMaterial;
+}
+
+const RESPAWN_DELAY_SEC = 1.35;
 const FIXED_DT = 1 / 60;
 const GRAVITY = 22.5;
-const JUMP_SPEED = 7.4;
-const COYOTE_TIME = 0.12;
-const JUMP_BUFFER_TIME = 0.12;
-const BASE_FOV = 74;
+const JUMP_SPEED = 7.45;
+const COYOTE_TIME = 0.14;
+const JUMP_BUFFER_TIME = 0.14;
+const DEFAULT_FOV = 76;
 const MAX_KILL_FEED = 6;
 const KILL_FEED_TTL = 6.5;
 const STREAK_BANNER_TTL = 2.2;
-const STREAK_BANNERS = ["DOUBLE KILL", "TRIPLE KILL", "MEGA KILL", "GODLIKE"];
+const STREAK_BANNERS = ["DOUBLE KILL", "TRIPLE KILL", "QUAD KILL", "RAMPAGE", "GODLIKE"];
 const KILL_HEAL = 25;
 const SPAWN_MIN_DISTANCE = 10;
-const SPAWN_PROTECTION_SEC = 1.2;
+const SPAWN_PROTECTION_SEC = 1.1;
 const STANDING_HEIGHT = 1.08;
 const CROUCH_HEIGHT = 0.73;
 const STANDING_EYE = 0.98;
@@ -56,7 +107,15 @@ const BOT_HEAD_RADIUS = 0.12;
 const BOT_BODY_HEIGHT = BOT_HEAD_Y - BOT_HEAD_RADIUS + 0.025;
 const BOT_EYE_Y = STANDING_EYE;
 const AIM_RADIANS_PER_PIXEL = 0.0022;
-const MAX_RENDER_PIXELS = 2560 * 1440;
+const ADS_CROSSHAIR_THRESHOLD = 0.65;
+const SPRINT_SPEED = { sprint: 8, tactical: 10.4 };
+const SPRINT_DRAIN = { sprint: 0.19, tactical: 0.43 };
+const MIN_SPRINT_STAMINA = 0.08;
+const MAX_RENDER_PIXELS = 1920 * 1080;
+const HUD_EMIT_INTERVAL = 0.066; // ~15Hz
+const HUD_DIRTY_MIN_INTERVAL = 0.04; // max 25Hz for dirty emits
+const MENU_RENDER_INTERVAL = 0.033; // ~30Hz idle menu orbit
+const MAX_SIM_STEPS = 4;
 const BOT_DETECT_RANGE = 38;
 const BOT_MOVE_SPEED = 4.65;
 const BOT_STRAFE_SPEED = 3.2;
@@ -87,18 +146,9 @@ const BOT_PROFILES: ReadonlyArray<BotProfile> = [
   { id: "bot_karrigan", name: "BOT Karrigan", model: "idf", weapon: "nova", skill: 0.45 },
 ];
 
-interface BotBoneSet {
-  kind: "terrorist" | "bip01";
-  lArm?: THREE.Object3D;
-  rArm?: THREE.Object3D;
-  lLeg?: THREE.Object3D;
-  rLeg?: THREE.Object3D;
-  spine?: THREE.Object3D;
-  restLArm?: THREE.Quaternion;
-  restRArm?: THREE.Quaternion;
-  restLLeg?: THREE.Quaternion;
-  restRLeg?: THREE.Quaternion;
-  restSpine?: THREE.Quaternion;
+interface BotRig extends OperatorRig {
+  weaponRig: THREE.Group;
+  flashMeshes: Array<{ mesh: THREE.Mesh; baseMat: THREE.Material }>;
 }
 
 interface BotEntity {
@@ -140,23 +190,13 @@ interface BotEntity {
   flankTimer: number;
   lastProgressX: number;
   lastProgressZ: number;
-  // 3D visuals
+  // 3D procedural visuals
   root: THREE.Group;
-  fallbackGroup: THREE.Group;
-  glbWrapper: THREE.Group | null;
-  bones: BotBoneSet | null;
+  rig: BotRig;
   gunMuzzle: THREE.Object3D;
   muzzleFlash: THREE.Mesh;
   muzzleMat: THREE.MeshBasicMaterial;
-  clonedMats: THREE.MeshStandardMaterial[];
-  lastAlpha: number;
   lastFlashOn: boolean;
-}
-
-interface CharacterTemplate {
-  scene: THREE.Object3D;
-  height: number;
-  minY: number;
 }
 
 function clamp(v: number, lo: number, hi: number): number {
@@ -201,20 +241,17 @@ export class DmEngine {
   private spawnProtectTimer = 0;
   private readonly prevMoveScratch = { x: 0, z: 0 };
 
-  // Shared fallback/weapon meshes for bots
-  private readonly botSharedGeos: THREE.BufferGeometry[] = [];
-  private readonly botSharedMats: THREE.Material[] = [];
-  private readonly botGunBodyGeo: THREE.BoxGeometry;
-  private readonly botGunBarrelGeo: THREE.BoxGeometry;
-  private readonly botGunMat: THREE.MeshStandardMaterial;
-  private readonly botMuzzleGeo: THREE.PlaneGeometry;
-  private readonly fallbackBodyGeo: THREE.BoxGeometry;
-  private readonly fallbackHeadGeo: THREE.BoxGeometry;
-  private readonly fallbackLegGeo: THREE.BoxGeometry;
-  private readonly fallbackSkinMat: THREE.MeshStandardMaterial;
-  private readonly fallbackPantMat: THREE.MeshStandardMaterial;
+  private readonly operatorModels = createOperatorModels();
+  private readonly botUnitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+  private readonly botMuzzleGeo = new THREE.PlaneGeometry(0.24, 0.24);
+  private readonly botGunMetalMat = new THREE.MeshStandardMaterial({
+    color: 0x20252c, roughness: 0.42, metalness: 0.78,
+  });
+  private readonly botGunWoodMat = new THREE.MeshStandardMaterial({
+    color: 0x6b4528, roughness: 0.78, metalness: 0.08,
+  });
+  private readonly botHitFlashMat = new THREE.MeshBasicMaterial({ color: 0xffd6b0 });
 
-  private readonly charTemplates: Partial<Record<DmBotModelKind, CharacterTemplate>> = {};
   private readonly bots: BotEntity[] = [];
   private readonly botById: Map<string, BotEntity> = new Map();
 
@@ -238,11 +275,23 @@ export class DmEngine {
   private coyoteTimer = 0;
   private jumpBufferTimer = 0;
   private eyeHeightCurrent = STANDING_EYE;
+  private landingDip = 0;
+  private landingDipVel = 0;
+  private cameraRoll = 0;
+  private fovPunch = 0;
+  private hitstopTimer = 0;
+  private dashCooldown = 0;
+  private dashTimer = 0;
+  private dashDirX = 0;
+  private dashDirZ = 0;
+  private slideTimer = 0;
   private hp = 100;
   private maxHp = 100;
   private armor = 100;
   private maxArmor = 100;
   private stamina = 1;
+  private sprintMode: DmSprintMode | null = null;
+  private activeSprint: DmSprintMode | null = null;
   private playerKills = 0;
   private playerDeaths = 0;
   private playerHeadshots = 0;
@@ -269,6 +318,8 @@ export class DmEngine {
   private reloadTimer = 0;
   private reloadDuration = 1.5;
   private scoped = false;
+  private aimHeld = false;
+  private aimBlend = 0;
   private recoilPitch = 0;
   private recoilYaw = 0;
   private dynamicSpread = 0;
@@ -278,10 +329,27 @@ export class DmEngine {
   private timeSinceShot = Infinity;
 
   // Settings
+  private mode: DmGameMode = "bots";
   private sensitivity = 1;
   private sfxVolume = 0.85;
   private muted = false;
   private difficulty: DmDifficulty = "normal";
+  private baseFov = DEFAULT_FOV;
+  private currentFov = DEFAULT_FOV;
+
+  // Public Deathmatch Lobby state
+  private readonly remotePlayers = new Map<string, RemotePlayerEntity>();
+  private lobbyConnected = false;
+  private lobbyPlayerId: string | null = null;
+  private lobbyToken: string | null = null;
+  private lobbyLastEventId = 0;
+  private lobbyPlayerCount = 0;
+  private lobbyMaxPlayers = LOBBY_MAX_PLAYERS_DEFAULT;
+  private lobbyError: string | null = null;
+  private lobbySyncAccum = 0;
+  private lobbySyncInFlight = false;
+  private lobbyAbort: AbortController | null = null;
+  private localFiringFlag = false;
 
   // Kill feed
   private killFeed: DmKillFeedEntry[] = [];
@@ -295,16 +363,27 @@ export class DmEngine {
   private lastFrameMs = 0;
   private accumulator = 0;
   private hudEmitAccum = 0;
+  private menuRenderAccum = MENU_RENDER_INTERVAL;
   private fpsAccum = 0;
   private fpsFrames = 0;
   private fps = 60;
   private menuOrbitAngle = 0;
 
-  // Reusable scratch objects
+  // Reusable scratch objects (zero per-frame/per-shot allocations in hot loops)
   private readonly tmpVecA = new THREE.Vector3();
   private readonly tmpVecB = new THREE.Vector3();
   private readonly tmpVecC = new THREE.Vector3();
   private readonly tmpVecD = new THREE.Vector3();
+  private readonly tmpVecE = new THREE.Vector3();
+  private readonly tmpVecF = new THREE.Vector3();
+  private readonly tmpOrigin: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpDir: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpEye: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpAim: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpBotEye: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpCandidateEye: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly tmpOtherEye: Vec3 = { x: 0, y: 0, z: 0 };
+  private readonly occupiedScratch: Vec3[] = [];
   private readonly tmpRight = new THREE.Vector3();
   private readonly tmpUp = new THREE.Vector3();
   private readonly tmpQuat = new THREE.Quaternion();
@@ -331,14 +410,14 @@ export class DmEngine {
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.domElement.style.width = "100%";
     this.renderer.domElement.style.height = "100%";
     this.renderer.domElement.style.display = "block";
     container.appendChild(this.renderer.domElement);
 
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(BASE_FOV, width / height, 0.08, 420);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, width / height, 0.08, 420);
     this.scene.add(this.camera);
     this.handleResize();
 
@@ -352,31 +431,6 @@ export class DmEngine {
     this.audio = new Cs2Audio();
     this.soundBank = new CsSoundBank(this.audio);
 
-    // Shared geometries/materials for bots
-    this.botGunBodyGeo = new THREE.BoxGeometry(0.06, 0.09, 0.42);
-    this.botGunBarrelGeo = new THREE.BoxGeometry(0.03, 0.035, 0.34);
-    this.botGunMat = new THREE.MeshStandardMaterial({
-      color: 0x1e2228,
-      roughness: 0.45,
-      metalness: 0.72,
-    });
-    this.botMuzzleGeo = new THREE.PlaneGeometry(0.28, 0.28);
-    this.fallbackBodyGeo = new THREE.BoxGeometry(0.42, 0.39, 0.24);
-    this.fallbackHeadGeo = new THREE.BoxGeometry(0.19, 0.22, 0.19);
-    this.fallbackLegGeo = new THREE.BoxGeometry(0.16, 0.48, 0.16);
-    this.fallbackSkinMat = new THREE.MeshStandardMaterial({ color: 0xc89d7c, roughness: 0.85 });
-    this.fallbackPantMat = new THREE.MeshStandardMaterial({ color: 0x2f343c, roughness: 0.9 });
-
-    this.botSharedGeos.push(
-      this.botGunBodyGeo,
-      this.botGunBarrelGeo,
-      this.botMuzzleGeo,
-      this.fallbackBodyGeo,
-      this.fallbackHeadGeo,
-      this.fallbackLegGeo,
-    );
-    this.botSharedMats.push(this.botGunMat, this.fallbackSkinMat, this.fallbackPantMat);
-
     this.resetInventory();
     this.viewModels.setWeapon(this.activeWeaponId, 0);
     this.createBots();
@@ -389,9 +443,6 @@ export class DmEngine {
     this.bindEvents();
 
     void this.soundBank.preload();
-    void this.loadBotGlb("terrorist", "/models/terrorist.glb");
-    void this.loadBotGlb("idf", "/models/idf.glb");
-    void this.loadBotGlb("brute", "/models/brute.glb");
 
     this.emitHud();
     this.lastFrameMs = performance.now();
@@ -402,8 +453,17 @@ export class DmEngine {
   // Public API
   // ---------------------------------------------------------------------------
 
-  startMatch(): void {
+  setMode(mode: DmGameMode): void {
+    this.mode = mode;
+    this.emitHud();
+  }
+
+  playWithBots(): void {
     if (this.disposed) return;
+    this.leaveLobby(true);
+    this.mode = "bots";
+    this.lobbyError = null;
+    for (const bot of this.bots) bot.root.visible = true;
     this.unlockAudio();
     this.resetMatchState(true);
     this.phase = "playing";
@@ -411,6 +471,67 @@ export class DmEngine {
     this.scoreboardOpen = false;
     this.requestPointerLock();
     this.emitHud();
+  }
+
+  async playPublicLobby(): Promise<void> {
+    if (this.disposed) return;
+    this.leaveLobby(true);
+    this.mode = "public-dm";
+    this.lobbyError = null;
+    this.lobbyConnected = false;
+    for (const bot of this.bots) {
+      bot.alive = false;
+      bot.root.visible = false;
+    }
+    this.unlockAudio();
+    this.resetMatchState(true);
+    this.phase = "playing";
+    this.weaponMenuOpen = false;
+    this.scoreboardOpen = false;
+    this.requestPointerLock();
+    this.emitHud();
+
+    const controller = new AbortController();
+    this.lobbyAbort = controller;
+    try {
+      const res = await fetch("/api/dm/lobby/join", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({}),
+        signal: controller.signal,
+      });
+      const data = await res.json().catch(() => null) as (Partial<DmLobbyJoinResult> & { error?: string }) | null;
+      if (this.disposed || this.mode !== "public-dm" || controller.signal.aborted) return;
+      if (!res.ok || !data?.ok || !data.playerId || !data.token) {
+        this.lobbyError = data?.error ?? "Unable to join public lobby.";
+        this.emitHud();
+        return;
+      }
+      this.lobbyPlayerId = data.playerId;
+      this.lobbyToken = data.token;
+      this.lobbyConnected = true;
+      this.lobbyLastEventId = 0;
+      this.lobbySyncAccum = LOBBY_SYNC_INTERVAL;
+      this.lobbyPlayerCount = data.status?.playerCount ?? 1;
+      this.lobbyMaxPlayers = data.status?.maxPlayers ?? LOBBY_MAX_PLAYERS_DEFAULT;
+      this.lobbyError = null;
+      this.emitHud();
+      void this.syncPublicLobby();
+    } catch {
+      if (!this.disposed && this.mode === "public-dm" && !controller.signal.aborted) {
+        this.lobbyError = "Public lobby offline.";
+        this.emitHud();
+      }
+    }
+  }
+
+  startMatch(mode?: DmGameMode): void {
+    const targetMode = mode ?? this.mode;
+    if (targetMode === "public-dm") {
+      void this.playPublicLobby();
+    } else {
+      this.playWithBots();
+    }
   }
 
   resumeMatch(): void {
@@ -447,6 +568,7 @@ export class DmEngine {
 
   returnToMenu(): void {
     if (this.disposed) return;
+    this.leaveLobby(true);
     this.phase = "menu";
     this.clearInput();
     this.weaponMenuOpen = false;
@@ -470,6 +592,8 @@ export class DmEngine {
     this.resetGunAccuracy();
     this.fireBuffer = 0;
     this.viewModels.cancelReload();
+    this.aimHeld = false;
+    this.aimBlend = 0;
     this.setScoped(false);
     this.viewModels.setWeapon(id, 0);
     this.audio.playWeaponSwitch();
@@ -526,6 +650,12 @@ export class DmEngine {
     this.emitHud();
   }
 
+  setFov(deg: number): void {
+    this.baseFov = clamp(Math.round(deg), 60, 105);
+    this.updateCameraFov(0);
+    this.emitHud();
+  }
+
   setVisible(visible: boolean): void {
     this.visible = visible;
     if (!visible) this.onInputLost();
@@ -533,6 +663,7 @@ export class DmEngine {
 
   dispose(): void {
     if (this.disposed) return;
+    this.leaveLobby(true);
     this.disposed = true;
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
@@ -542,24 +673,28 @@ export class DmEngine {
     this.resizeObserver.disconnect();
     this.exitPointerLock();
 
+    this.clearRemotePlayers();
     for (const bot of this.bots) {
       this.scene.remove(bot.root);
-      if (bot.glbWrapper) disposeSkeletons(bot.glbWrapper);
       bot.muzzleMat.dispose();
-      for (const m of bot.clonedMats) m.dispose();
     }
     this.bots.length = 0;
     this.botById.clear();
-    for (const template of Object.values(this.charTemplates)) disposeModel(template.scene);
 
-    for (const g of this.botSharedGeos) g.dispose();
-    for (const m of this.botSharedMats) m.dispose();
+    this.operatorModels.dispose();
+    this.botUnitBoxGeo.dispose();
+    this.botMuzzleGeo.dispose();
+    this.botGunMetalMat.dispose();
+    this.botGunWoodMat.dispose();
+    this.botHitFlashMat.dispose();
 
     this.viewModels.dispose();
     this.effects.dispose();
     this.sceneHandle.dispose();
     this.soundBank.dispose();
     this.audio.dispose();
+    this.scene.clear();
+    this.renderer.renderLists?.dispose?.();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);
@@ -567,179 +702,65 @@ export class DmEngine {
   }
 
   // ---------------------------------------------------------------------------
-  // Async Asset Loading
+  // Procedural Tactical Operator Builder (1:1 matched to collision & hitbox)
   // ---------------------------------------------------------------------------
 
-  private async loadBotGlb(kind: DmBotModelKind, url: string): Promise<void> {
-    try {
-      const loader = new GLTFLoader();
-      const gltf = await loader.loadAsync(url);
-      const root = gltf.scene;
-      if (this.disposed) {
-        disposeModel(root);
-        return;
-      }
-      root.updateMatrixWorld(true);
-      const box = new THREE.Box3().setFromObject(root);
-      const size = new THREE.Vector3();
-      box.getSize(size);
-      this.charTemplates[kind] = {
-        scene: root,
-        height: Math.max(0.01, size.y),
-        minY: box.min.y,
-      };
-
-      for (const bot of this.bots) {
-        if (bot.model === kind && !bot.glbWrapper) {
-          this.attachGlbToBot(bot);
-        }
-      }
-    } catch {
-      // Keep clean procedural fallback mesh
-    }
+  private makeBox(
+    parent: THREE.Object3D,
+    w: number,
+    h: number,
+    d: number,
+    x: number,
+    y: number,
+    z: number,
+    mat: THREE.Material,
+  ): void {
+    const mesh = new THREE.Mesh(this.botUnitBoxGeo, mat);
+    mesh.scale.set(w, h, d);
+    mesh.position.set(x, y, z);
+    mesh.receiveShadow = true;
+    parent.add(mesh);
   }
-
-  private attachGlbToBot(bot: BotEntity): void {
-    const tpl = this.charTemplates[bot.model];
-    if (!tpl || bot.glbWrapper) return;
-
-    const cloned = SkeletonUtils.clone(tpl.scene);
-    const scale = STANDING_HEIGHT / tpl.height;
-    cloned.scale.setScalar(scale);
-    cloned.position.set(0, -tpl.minY * scale, 0);
-
-    const tint =
-      bot.model === "idf"
-        ? 0xcbd5e1
-        : bot.model === "brute"
-          ? 0x9fa8b0
-          : 0xd9c2a6;
-
-    cloned.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      obj.receiveShadow = true;
-      obj.frustumCulled = false;
-      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-      const nextMats = mats.map((mat) => {
-        if (mat instanceof THREE.MeshStandardMaterial) {
-          const m = mat.clone();
-          if (m.map) m.map.colorSpace = THREE.SRGBColorSpace;
-          m.color.multiply(new THREE.Color(tint));
-          m.needsUpdate = true;
-          bot.clonedMats.push(m);
-          return m;
-        }
-        return mat;
-      });
-      obj.material = Array.isArray(obj.material) ? nextMats : nextMats[0];
-    });
-
-    const wrapper = new THREE.Group();
-    wrapper.add(cloned);
-    bot.fallbackGroup.visible = false;
-    bot.root.add(wrapper);
-    bot.glbWrapper = wrapper;
-
-    const findBone = (sub: string): THREE.Object3D | undefined => {
-      let found: THREE.Object3D | undefined;
-      const needle = sub.toLowerCase();
-      cloned.traverse((o) => {
-        if (!found && o.name.toLowerCase().includes(needle)) {
-          found = o;
-        }
-      });
-      return found;
-    };
-
-    if (bot.model === "terrorist") {
-      const lArm = findBone("arm left shoulder 1");
-      const rArm = findBone("arm right shoulder 1");
-      const lLeg = findBone("leg left thigh");
-      const rLeg = findBone("leg right thigh");
-      const spine = findBone("spine lower");
-      bot.bones = {
-        kind: "terrorist",
-        lArm,
-        rArm,
-        lLeg,
-        rLeg,
-        spine,
-        restLArm: lArm?.quaternion.clone(),
-        restRArm: rArm?.quaternion.clone(),
-        restLLeg: lLeg?.quaternion.clone(),
-        restRLeg: rLeg?.quaternion.clone(),
-        restSpine: spine?.quaternion.clone(),
-      };
-    } else {
-      const lArm = findBone("Bip01_L_UpperArm");
-      const rArm = findBone("Bip01_R_UpperArm");
-      const lLeg = findBone("Bip01_L_Thigh");
-      const rLeg = findBone("Bip01_R_Thigh");
-      const spine = findBone("Bip01_Spine1");
-      bot.bones = {
-        kind: "bip01",
-        lArm,
-        rArm,
-        lLeg,
-        rLeg,
-        spine,
-        restLArm: lArm?.quaternion.clone(),
-        restRArm: rArm?.quaternion.clone(),
-        restLLeg: lLeg?.quaternion.clone(),
-        restRLeg: rLeg?.quaternion.clone(),
-        restSpine: spine?.quaternion.clone(),
-      };
-    }
-
-    this.applyBotBonePose(bot, 0, false);
-  }
-
-  // ---------------------------------------------------------------------------
-  // Bot Setup & Reset
-  // ---------------------------------------------------------------------------
 
   private createBots(): void {
     for (const profile of BOT_PROFILES) {
-      const root = new THREE.Group();
+      const { root, rig } = this.operatorModels.create(profile.model);
       root.name = `dm_bot_${profile.id}`;
+      const flashMeshes: BotRig["flashMeshes"] = [];
+      root.traverse((object) => {
+        if (object instanceof THREE.Mesh && object.material instanceof THREE.Material) {
+          flashMeshes.push({ mesh: object, baseMat: object.material });
+        }
+      });
 
-      // Fallback tactical silhouette until GLB arrives
-      const fallbackGroup = new THREE.Group();
-      const torsoColor =
-        profile.model === "idf" ? 0x3b4d3e : profile.model === "brute" ? 0x2c3038 : 0x6b5340;
-      const torsoMat = new THREE.MeshStandardMaterial({ color: torsoColor, roughness: 0.8 });
-      this.botSharedMats.push(torsoMat);
+      const weaponRig = new THREE.Group();
+      weaponRig.position.set(profile.model === "brute" ? 0.129 : 0.115, 0.2, 0.095);
+      rig.torsoPivot.add(weaponRig);
 
-      const torso = new THREE.Mesh(this.fallbackBodyGeo, torsoMat);
-      torso.position.y = 0.64;
-      fallbackGroup.add(torso);
+      // Properly scaled weapon prop based on bot's weapon
+      const isAwp = profile.weapon === "awp";
+      const isPistol = profile.weapon === "deagle" || profile.weapon === "usp";
+      const isAk = profile.weapon === "ak47";
+      const isShotgun = profile.weapon === "nova";
 
-      const head = new THREE.Mesh(this.fallbackHeadGeo, this.fallbackSkinMat);
-      head.position.y = BOT_HEAD_Y;
-      fallbackGroup.add(head);
+      const gunLength = isAwp ? 0.68 : isPistol ? 0.24 : isShotgun ? 0.56 : 0.44;
+      const muzzleZ = isAwp ? 0.66 : isPistol ? 0.26 : isShotgun ? 0.54 : 0.46;
 
-      const lLeg = new THREE.Mesh(this.fallbackLegGeo, this.fallbackPantMat);
-      lLeg.position.set(-0.11, 0.24, 0);
-      fallbackGroup.add(lLeg);
-
-      const rLeg = new THREE.Mesh(this.fallbackLegGeo, this.fallbackPantMat);
-      rLeg.position.set(0.11, 0.24, 0);
-      fallbackGroup.add(rLeg);
-
-      root.add(fallbackGroup);
-
-      // Held rifle prop + muzzle flash mounted forward along +Z
-      const gunGroup = new THREE.Group();
-      gunGroup.position.set(0.18, 0.78, 0.19);
-      const gunBody = new THREE.Mesh(this.botGunBodyGeo, this.botGunMat);
-      gunGroup.add(gunBody);
-      const barrel = new THREE.Mesh(this.botGunBarrelGeo, this.botGunMat);
-      barrel.position.set(0, 0.025, 0.32);
-      gunGroup.add(barrel);
+      this.makeBox(weaponRig, 0.046, 0.068, isPistol ? 0.18 : 0.28, 0, 0.012, isPistol ? 0.10 : 0.14, this.botGunMetalMat);
+      this.makeBox(weaponRig, 0.024, 0.026, gunLength * 0.55, 0, 0.028, muzzleZ - gunLength * 0.27, this.botGunMetalMat);
+      if (!isPistol) {
+        // Stock & furniture
+        this.makeBox(weaponRig, 0.036, 0.058, 0.16, 0, 0.004, -0.05, isAk ? this.botGunWoodMat : this.botGunMetalMat);
+        this.makeBox(weaponRig, 0.032, 0.095, 0.046, 0, -0.052, 0.16, isAk ? this.botGunWoodMat : this.botGunMetalMat);
+      }
+      if (isAwp) {
+        // Elevated sniper scope
+        this.makeBox(weaponRig, 0.034, 0.036, 0.22, 0, 0.068, 0.16, this.botGunMetalMat);
+      }
 
       const gunMuzzle = new THREE.Object3D();
-      gunMuzzle.position.set(0, 0.025, 0.5);
-      gunGroup.add(gunMuzzle);
+      gunMuzzle.position.set(0, 0.028, muzzleZ);
+      weaponRig.add(gunMuzzle);
 
       const muzzleMat = new THREE.MeshBasicMaterial({
         color: 0xffdc85,
@@ -752,8 +773,7 @@ export class DmEngine {
       const muzzleFlash = new THREE.Mesh(this.botMuzzleGeo, muzzleMat);
       muzzleFlash.position.copy(gunMuzzle.position);
       muzzleFlash.visible = false;
-      gunGroup.add(muzzleFlash);
-      root.add(gunGroup);
+      weaponRig.add(muzzleFlash);
 
       this.scene.add(root);
 
@@ -796,14 +816,10 @@ export class DmEngine {
         lastProgressX: 0,
         lastProgressZ: 0,
         root,
-        fallbackGroup,
-        glbWrapper: null,
-        bones: null,
+        rig: { ...rig, weaponRig, flashMeshes },
         gunMuzzle,
         muzzleFlash,
         muzzleMat,
-        clonedMats: [],
-        lastAlpha: 1,
         lastFlashOn: false,
       };
       this.bots.push(bot);
@@ -863,15 +879,31 @@ export class DmEngine {
   }
 
   private respawnPlayer(playSound = true): void {
-    const sp = this.pickRespawnPoint(this.bots.filter((bot) => bot.alive).map((bot) => bot.pos));
-    this.playerPos = { ...sp };
-    this.playerVel = { x: 0, y: 0, z: 0 };
+    this.occupiedScratch.length = 0;
+    for (const bot of this.bots) {
+      if (bot.alive) this.occupiedScratch.push(bot.pos);
+    }
+    const sp = this.pickRespawnPoint(this.occupiedScratch);
+    this.playerPos.x = sp.x;
+    this.playerPos.y = sp.y;
+    this.playerPos.z = sp.z;
+    this.playerVel.x = 0;
+    this.playerVel.y = 0;
+    this.playerVel.z = 0;
     const approach = this.relayNavigation(sp, this.relayIndex);
     this.playerYaw = Math.atan2(sp.x - approach.x, sp.z - approach.z);
     this.playerPitch = 0;
     this.playerGrounded = true;
     this.playerCrouching = false;
     this.eyeHeightCurrent = STANDING_EYE;
+    this.landingDip = 0;
+    this.landingDipVel = 0;
+    this.cameraRoll = 0;
+    this.fovPunch = 0;
+    this.hitstopTimer = 0;
+    this.dashCooldown = 0;
+    this.dashTimer = 0;
+    this.slideTimer = 0;
     this.hp = this.maxHp;
     this.armor = this.maxArmor;
     this.stamina = 1;
@@ -904,9 +936,12 @@ export class DmEngine {
   }
 
   private respawnBot(bot: BotEntity): void {
-    const occupied = this.bots.filter((other) => other !== bot && other.alive).map((other) => other.pos);
-    if (this.hp > 0) occupied.push(this.playerPos);
-    const sp = this.pickRespawnPoint(occupied);
+    this.occupiedScratch.length = 0;
+    for (const other of this.bots) {
+      if (other !== bot && other.alive) this.occupiedScratch.push(other.pos);
+    }
+    if (this.hp > 0) this.occupiedScratch.push(this.playerPos);
+    const sp = this.pickRespawnPoint(this.occupiedScratch);
     bot.alive = true;
     bot.hp = bot.maxHp;
     bot.pos = { x: sp.x, y: sp.y, z: sp.z };
@@ -934,20 +969,13 @@ export class DmEngine {
     bot.root.visible = true;
     bot.root.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
     bot.root.rotation.set(0, bot.yaw, 0);
+    bot.root.scale.setScalar(1);
     bot.muzzleFlash.visible = false;
     bot.muzzleMat.opacity = 0;
 
-    if (bot.lastAlpha !== 1) {
-      for (const m of bot.clonedMats) {
-        m.transparent = false;
-        m.opacity = 1;
-      }
-      bot.lastAlpha = 1;
-    }
     if (bot.lastFlashOn) {
-      for (const m of bot.clonedMats) {
-        m.emissive.copy(this.tmpBlack);
-        m.emissiveIntensity = 0;
+      for (const entry of bot.rig.flashMeshes) {
+        entry.mesh.material = entry.baseMat;
       }
       bot.lastFlashOn = false;
     }
@@ -962,14 +990,20 @@ export class DmEngine {
       const candidate = anchors[(start + i) % anchors.length];
       let nearest = Infinity;
       let exposure = 0;
-      const eye = { x: candidate.x, y: candidate.y + STANDING_EYE, z: candidate.z };
+      const eye = this.tmpCandidateEye;
+      eye.x = candidate.x;
+      eye.y = candidate.y + STANDING_EYE;
+      eye.z = candidate.z;
       for (const pos of occupied) {
         const dist = Math.hypot(candidate.x - pos.x, candidate.y - pos.y, candidate.z - pos.z);
         nearest = Math.min(nearest, dist);
-        if (dist < BOT_DETECT_RANGE && this.worldHasLos(
-          { x: pos.x, y: pos.y + STANDING_EYE, z: pos.z }, eye,
-        )) {
-          exposure += 1 - dist / (BOT_DETECT_RANGE * 1.5);
+        if (dist < BOT_DETECT_RANGE) {
+          this.tmpOtherEye.x = pos.x;
+          this.tmpOtherEye.y = pos.y + STANDING_EYE;
+          this.tmpOtherEye.z = pos.z;
+          if (this.worldHasLos(this.tmpOtherEye, eye)) {
+            exposure += 1 - dist / (BOT_DETECT_RANGE * 1.5);
+          }
         }
       }
       const score = nearest < 2
@@ -988,7 +1022,12 @@ export class DmEngine {
     const dy = to.y - from.y;
     const dz = to.z - from.z;
     const dist = Math.hypot(dx, dy, dz);
-    return dist < 0.2 || !this.worldRaycast(from, { x: dx / dist, y: dy / dist, z: dz / dist }, dist - 0.15);
+    if (dist < 0.2) return true;
+    const inv = 1 / dist;
+    this.tmpDir.x = dx * inv;
+    this.tmpDir.y = dy * inv;
+    this.tmpDir.z = dz * inv;
+    return !this.worldRaycast(from, this.tmpDir, dist - 0.15);
   }
 
   private worldRaycast(origin: Vec3, dir: Vec3, maxDist: number) {
@@ -1018,6 +1057,9 @@ export class DmEngine {
 
     if (this.phase === "menu") {
       this.menuOrbitAngle += frameDt * 0.11;
+      this.menuRenderAccum += frameDt;
+      if (this.menuRenderAccum < MENU_RENDER_INTERVAL) return;
+      this.menuRenderAccum = 0;
       this.camera.position.set(
         Math.cos(this.menuOrbitAngle) * 26,
         11,
@@ -1033,10 +1075,16 @@ export class DmEngine {
     const simulating = this.pointerLocked && !this.weaponMenuOpen &&
       (this.phase === "playing" || this.phase === "respawning");
     if (simulating) {
-      this.accumulator += frameDt;
-      while (this.accumulator >= FIXED_DT) {
-        this.stepSimulation(FIXED_DT);
-        this.accumulator -= FIXED_DT;
+      if (this.hitstopTimer > 0) {
+        this.hitstopTimer = Math.max(0, this.hitstopTimer - frameDt);
+      } else {
+        this.accumulator = Math.min(this.accumulator + frameDt, FIXED_DT * MAX_SIM_STEPS);
+        let steps = 0;
+        while (this.accumulator >= FIXED_DT && steps < MAX_SIM_STEPS) {
+          this.stepSimulation(FIXED_DT);
+          this.accumulator -= FIXED_DT;
+          steps++;
+        }
       }
       this.effects.update(frameDt);
     } else {
@@ -1052,7 +1100,8 @@ export class DmEngine {
     }
 
     this.hudEmitAccum += frameDt;
-    if (this.hudDirty || (simulating && this.hudEmitAccum >= 0.05)) {
+    if ((this.hudDirty && this.hudEmitAccum >= HUD_DIRTY_MIN_INTERVAL) ||
+      (simulating && this.hudEmitAccum >= HUD_EMIT_INTERVAL)) {
       this.hudEmitAccum = 0;
       this.emitHud();
     }
@@ -1071,12 +1120,14 @@ export class DmEngine {
     }
 
     // Transient feedback decay
-    this.hitMarker = Math.max(0, this.hitMarker - dt * 4.5);
-    this.damageFlash = Math.max(0, this.damageFlash - dt * 2.4);
+    this.hitMarker = Math.max(0, this.hitMarker - dt * 4.8);
+    this.damageFlash = Math.max(0, this.damageFlash - dt * 2.5);
     this.streakBannerTimer = Math.max(0, this.streakBannerTimer - dt);
+    this.fovPunch = Math.max(0, this.fovPunch - dt * 22);
+    this.dashCooldown = Math.max(0, this.dashCooldown - dt);
     this.timeSinceShot += dt;
     if (this.timeSinceShot >= SPRAY_RESET_SEC) this.shotIndex = 0;
-    const recovery = Math.exp(-(this.timeSinceShot < 0.12 ? 5 : 15) * dt);
+    const recovery = Math.exp(-(this.timeSinceShot < 0.1 ? 6 : 18) * dt);
     this.recoilPitch *= recovery;
     this.recoilYaw *= recovery;
     this.dynamicSpread *= recovery;
@@ -1087,6 +1138,28 @@ export class DmEngine {
       if (this.killFeed[i].age >= KILL_FEED_TTL) {
         this.killFeed.splice(i, 1);
       }
+    }
+
+    // Public DM lobby is persistent — no bots, no relay, no match-end timer
+    if (this.mode === "public-dm") {
+      if (this.phase === "respawning") {
+        this.respawnTimer -= dt;
+        if (this.respawnTimer <= 0) {
+          this.respawnPlayer();
+          this.phase = "playing";
+          this.postLobbyEvent({ type: "respawn" });
+          this.emitHud();
+        }
+      } else if (this.phase === "playing") {
+        this.stepPlayer(dt);
+      }
+      this.stepRemotePlayers(dt);
+      this.lobbySyncAccum += dt;
+      if (this.lobbyConnected && !this.lobbySyncInFlight && this.lobbySyncAccum >= LOBBY_SYNC_INTERVAL) {
+        this.lobbySyncAccum = 0;
+        void this.syncPublicLobby();
+      }
+      return;
     }
 
     // Player respawn countdown
@@ -1169,35 +1242,40 @@ export class DmEngine {
 
     const crouchWanted =
       this.keys.has("ControlLeft") || this.keys.has("ControlRight") || this.keys.has("KeyC");
+    const wasCrouching = this.playerCrouching;
     const ceiling = this.playerCrouching && !crouchWanted && this.worldRaycast(
       { x: this.playerPos.x, y: this.playerPos.y + CROUCH_HEIGHT - 0.08, z: this.playerPos.z },
       { x: 0, y: 1, z: 0 },
       STANDING_HEIGHT - CROUCH_HEIGHT + 0.08,
     );
-    this.playerCrouching = crouchWanted || !!ceiling;
+    this.playerCrouching = crouchWanted || !!ceiling || this.slideTimer > 0;
 
+    // Momentum slide when pressing crouch while sprinting/moving fast on ground
+    const preHorizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
+    if (!wasCrouching && crouchWanted && this.playerGrounded && preHorizSpeed > 6.0 && this.dashCooldown <= 0) {
+      this.triggerDash(true);
+    }
+
+    const aiming = this.isAiming();
+    if (this.playerCrouching || aiming || this.dashTimer > 0 || this.stamina <= MIN_SPRINT_STAMINA) {
+      this.stopSprint();
+    }
     const moving = inFwd !== 0 || inRight !== 0;
-    const sprintWanted =
-      (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) &&
-      moving &&
-      !this.playerCrouching &&
-      !this.scoped &&
-      this.stamina > 0.08;
-
-    if (sprintWanted) {
-      this.stamina = Math.max(0, this.stamina - dt * 0.28);
+    this.activeSprint = moving && this.playerGrounded ? this.sprintMode : null;
+    if (this.activeSprint) {
+      this.stamina = Math.max(0, this.stamina - dt * SPRINT_DRAIN[this.activeSprint]);
     } else {
-      this.stamina = Math.min(1, this.stamina + dt * 0.22);
+      this.stamina = Math.min(1, this.stamina + dt * 0.28);
     }
 
     const def = WEAPONS[this.activeWeaponId];
     const baseSpeed = this.playerCrouching
-      ? 3.1
-      : sprintWanted
-        ? 7.8
-        : this.scoped
-          ? 3.2
-          : 5.7;
+      ? 3.15
+      : this.activeSprint
+        ? SPRINT_SPEED[this.activeSprint]
+        : aiming
+          ? 3.3
+          : 5.9;
     const maxSpeed = baseSpeed * def.moveSpeedMult;
 
     let wishX = fwdX * inFwd + rightX * inRight;
@@ -1208,9 +1286,22 @@ export class DmEngine {
       wishZ /= wishLen;
     }
 
-    updatePlanarVelocity(this.playerVel, wishX, wishZ, maxSpeed, this.playerGrounded, dt);
+    if (this.dashTimer > 0) {
+      this.dashTimer = Math.max(0, this.dashTimer - dt);
+      const speed = this.slideTimer > 0 ? SLIDE_SPEED : DASH_SPEED;
+      const t = this.slideTimer > 0 ? 0.65 + 0.35 * (this.slideTimer / SLIDE_DURATION_SEC) : 1;
+      this.playerVel.x = this.dashDirX * speed * t;
+      this.playerVel.z = this.dashDirZ * speed * t;
+    } else {
+      updatePlanarVelocity(this.playerVel, wishX, wishZ, maxSpeed, this.playerGrounded, dt);
+    }
+    if (this.slideTimer > 0) {
+      this.slideTimer = Math.max(0, this.slideTimer - dt);
+    }
 
     // Coyote time & jump buffer
+    const wasGrounded = this.playerGrounded;
+    const preLandingVelY = this.playerVel.y;
     if (this.playerGrounded) {
       this.coyoteTimer = COYOTE_TIME;
     } else {
@@ -1222,6 +1313,7 @@ export class DmEngine {
       this.playerGrounded = false;
       this.coyoteTimer = 0;
       this.jumpBufferTimer = 0;
+      this.slideTimer = 0;
     }
 
     this.playerVel.y -= GRAVITY * dt;
@@ -1252,16 +1344,29 @@ export class DmEngine {
       this.playerGrounded = false;
     }
 
-    const targetEye = this.playerCrouching ? CROUCH_EYE : STANDING_EYE;
-    this.eyeHeightCurrent += (targetEye - this.eyeHeightCurrent) * Math.min(1, dt * 14);
+    // Crisp landing dip spring
+    if (!wasGrounded && this.playerGrounded && preLandingVelY < -2.2) {
+      const impact = clamp((-preLandingVelY - 2.2) / 10, 0, 1);
+      this.landingDipVel -= 1.35 * (0.45 + impact * 0.85);
+      this.audio.playFootstep(gy > 0.15 ? "metal" : "stone", true);
+    }
+    this.landingDipVel += (-this.landingDip * 85 - this.landingDipVel * 14) * dt;
+    this.landingDip = clamp(this.landingDip + this.landingDipVel * dt, -0.18, 0.06);
 
-    // Footstep cadence
+    // Subtle camera roll when strafing / dashing
+    const targetRoll = clamp(-inRight * 0.022 * (this.dashTimer > 0 ? 1.8 : 1), -0.045, 0.045);
+    this.cameraRoll += (targetRoll - this.cameraRoll) * Math.min(1, dt * 12);
+
+    const targetEye = this.playerCrouching ? CROUCH_EYE : STANDING_EYE;
+    this.eyeHeightCurrent += (targetEye - this.eyeHeightCurrent) * Math.min(1, dt * 16);
+
+    // Footstep cadence (suppressed while sliding/dashing)
     const horizSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-    if (this.playerGrounded && horizSpeed > 1.2) {
+    if (this.playerGrounded && horizSpeed > 1.2 && this.slideTimer <= 0 && this.dashTimer <= 0) {
       this.stepAccum += horizSpeed * dt;
       if (this.stepAccum >= 2.25) {
         this.stepAccum = 0;
-        this.audio.playFootstep(gy > 0.15 ? "metal" : "stone", sprintWanted);
+        this.audio.playFootstep(gy > 0.15 ? "metal" : "stone", this.activeSprint !== null);
       }
     }
 
@@ -1289,6 +1394,41 @@ export class DmEngine {
     }
   }
 
+  private triggerDash(isSlide = false): void {
+    if (this.dashCooldown > 0 || this.phase !== "playing") return;
+    this.stopSprint();
+    const fwdX = -Math.sin(this.playerYaw);
+    const fwdZ = -Math.cos(this.playerYaw);
+    const rightX = Math.cos(this.playerYaw);
+    const rightZ = -Math.sin(this.playerYaw);
+    let inFwd = 0;
+    let inRight = 0;
+    if (this.keys.has("KeyW") || this.keys.has("ArrowUp")) inFwd += 1;
+    if (this.keys.has("KeyS") || this.keys.has("ArrowDown")) inFwd -= 1;
+    if (this.keys.has("KeyD") || this.keys.has("ArrowRight")) inRight += 1;
+    if (this.keys.has("KeyA") || this.keys.has("ArrowLeft")) inRight -= 1;
+    let dx = fwdX * inFwd + rightX * inRight;
+    let dz = fwdZ * inFwd + rightZ * inRight;
+    const len = Math.hypot(dx, dz);
+    if (len < 0.001) {
+      dx = fwdX;
+      dz = fwdZ;
+    } else {
+      dx /= len;
+      dz /= len;
+    }
+    this.dashDirX = dx;
+    this.dashDirZ = dz;
+    const slide = isSlide || (this.playerCrouching && this.playerGrounded);
+    this.dashTimer = slide ? SLIDE_DURATION_SEC : DASH_DURATION_SEC;
+    this.slideTimer = slide ? SLIDE_DURATION_SEC : 0;
+    this.dashCooldown = DASH_COOLDOWN_SEC;
+    this.setScoped(false);
+    this.fovPunch = Math.min(9, this.fovPunch + (slide ? 6.5 : 8));
+    this.audio.playFootstep("metal", true);
+    this.hudDirty = true;
+  }
+
   private unlockAudio(): void {
     this.audio.unlock();
     this.soundBank.useContext(this.audio.getContext());
@@ -1310,6 +1450,7 @@ export class DmEngine {
       this.playerCrouching,
       this.scoped,
       this.dynamicSpread,
+      this.isAiming() ? this.aimBlend : 0,
     );
   }
 
@@ -1323,6 +1464,7 @@ export class DmEngine {
     this.reloading = true;
     this.reloadDuration = def.reloadSec;
     this.reloadTimer = def.reloadSec;
+    this.stopSprint();
     this.setScoped(false);
     this.viewModels.triggerReload(def.reloadSec);
     if (!this.soundBank.playReload(def.id, "out")) this.audio.playReloadStart();
@@ -1363,17 +1505,17 @@ export class DmEngine {
     }
 
     this.fireCooldown = 60 / def.fireRateRpm;
+    this.stopSprint();
     this.spawnProtectTimer = 0; // Firing cancels spawn protection immediately
     this.viewModels.triggerFire();
     if (!this.soundBank.playWeaponShot(def.id, 0.78)) {
       this.audio.playShot(def.id, 0);
     }
 
-    const origin: Vec3 = {
-      x: this.playerPos.x,
-      y: this.playerPos.y + this.eyeHeightCurrent,
-      z: this.playerPos.z,
-    };
+    const origin = this.tmpOrigin;
+    origin.x = this.playerPos.x;
+    origin.y = this.playerPos.y + this.eyeHeightCurrent + this.landingDip;
+    origin.z = this.playerPos.z;
     this.camera.position.set(origin.x, origin.y, origin.z);
     this.setPlayerAimRotation(this.camera.rotation);
     const muzzleVec = this.viewModels.getMuzzleWorldPos(this.tmpVecB);
@@ -1395,6 +1537,7 @@ export class DmEngine {
     const killsBefore = this.playerKills;
     let anyHit = false;
     let anyHeadshot = false;
+    const tracerWidth = def.id === "awp" ? 0.032 : def.id === "deagle" ? 0.025 : 0.021;
     for (let p = 0; p < def.pellets; p++) {
       const radius = Math.sqrt(Math.random()) * baseSpread;
       const angle = Math.random() * Math.PI * 2;
@@ -1405,63 +1548,158 @@ export class DmEngine {
         .addScaledVector(this.tmpRight, rx)
         .addScaledVector(this.tmpUp, ry)
         .normalize();
-      const dir: Vec3 = { x: dirVec.x, y: dirVec.y, z: dirVec.z };
+      this.tmpDir.x = dirVec.x;
+      this.tmpDir.y = dirVec.y;
+      this.tmpDir.z = dirVec.z;
 
-      const wallHit = this.worldRaycast(origin, dir, def.range);
+      const wallHit = this.worldRaycast(origin, this.tmpDir, def.range);
       const maxHitDist = wallHit ? wallHit.dist : def.range;
 
-      // Closest alive bot hit
+      // Closest alive target hit (bots in bots mode, remote players in public-dm)
       let bestBot: BotEntity | null = null;
+      let bestRemote: RemotePlayerEntity | null = null;
       let bestDist = maxHitDist;
       let bestHeadshot = false;
       let bestPoint: Vec3 | null = null;
 
-      for (const bot of this.bots) {
-        if (!bot.alive) continue;
-        const hit = raycastZombieHit(
-          origin,
-          dir,
-          bestDist,
-          bot.pos,
-          BOT_RADIUS,
-          BOT_BODY_HEIGHT,
-          BOT_HEAD_Y,
-          BOT_HEAD_RADIUS,
-        );
-        if (hit && hit.dist < bestDist) {
-          bestDist = hit.dist;
-          bestBot = bot;
-          bestHeadshot = hit.headshot;
-          bestPoint = hit.point;
+      if (this.mode === "public-dm") {
+        for (const remote of this.remotePlayers.values()) {
+          if (!remote.alive) continue;
+          const hit = raycastZombieHit(
+            origin,
+            this.tmpDir,
+            bestDist,
+            remote.pos,
+            BOT_RADIUS,
+            BOT_BODY_HEIGHT,
+            BOT_HEAD_Y,
+            BOT_HEAD_RADIUS,
+          );
+          if (hit && hit.dist < bestDist) {
+            bestDist = hit.dist;
+            bestRemote = remote;
+            bestHeadshot = hit.headshot;
+            bestPoint = hit.point;
+          }
+        }
+      } else {
+        for (const bot of this.bots) {
+          if (!bot.alive) continue;
+          const hit = raycastZombieHit(
+            origin,
+            this.tmpDir,
+            bestDist,
+            bot.pos,
+            BOT_RADIUS,
+            BOT_BODY_HEIGHT,
+            BOT_HEAD_Y,
+            BOT_HEAD_RADIUS,
+          );
+          if (hit && hit.dist < bestDist) {
+            bestDist = hit.dist;
+            bestBot = bot;
+            bestHeadshot = hit.headshot;
+            bestPoint = hit.point;
+          }
         }
       }
 
-      if (bestBot && bestPoint) {
+      if (bestRemote && bestPoint) {
         anyHit = true;
         if (bestHeadshot) anyHeadshot = true;
         const dmg = Math.round(def.damage * (bestHeadshot ? def.headshotMult : 1));
-        this.applyDamageToBot(bestBot, dmg, "player", "YOU", def.id, bestHeadshot);
-        const endPt = new THREE.Vector3(bestPoint.x, bestPoint.y, bestPoint.z);
-        if (!def.isMelee) {
-          this.effects.spawnTracer(muzzleVec, endPt, bestHeadshot ? 0xfacc15 : 0xffe49e, 0.022);
+        const wasAlive = bestRemote.alive;
+        bestRemote.hp = Math.max(0, bestRemote.hp - dmg);
+        bestRemote.hitFlash = 1.0;
+        const killedThis = wasAlive && bestRemote.hp <= 0;
+        this.localFiringFlag = true;
+        this.postLobbyEvent({
+          type: "hit",
+          targetId: bestRemote.id,
+          damage: dmg,
+          headshot: bestHeadshot,
+          weaponId: def.id,
+        });
+        if (killedThis) {
+          bestRemote.alive = false;
+          bestRemote.deathTimer = RESPAWN_DELAY_SEC;
+          bestRemote.deathTiltDir = Math.random() < 0.5 ? 1 : -1;
+          this.playerKills++;
+          this.streak++;
+          if (bestHeadshot) {
+            this.playerHeadshots++;
+            this.hitstopTimer = 0.024;
+            this.fovPunch = Math.min(8, this.fovPunch + 3.6);
+          } else {
+            this.fovPunch = Math.min(6, this.fovPunch + 2.0);
+          }
+          this.audio.playKillConfirm(this.streak);
+          if (this.streak >= 2) {
+            this.streakBannerTimer = STREAK_BANNER_TTL;
+            this.audio.playKillStreak(this.streak);
+          }
+          this.hp = Math.min(this.maxHp, this.hp + KILL_HEAL);
+          this.armor = Math.min(this.maxArmor, this.armor + 15);
+          this.pushKillFeed("YOU", true, bestRemote.name, false, def.id, bestHeadshot);
+          this.postLobbyEvent({
+            type: "kill",
+            victimId: bestRemote.id,
+            weaponId: def.id,
+            headshot: bestHeadshot,
+          });
         }
-        this.effects.spawnImpact(
-          endPt,
-          new THREE.Vector3(-dir.x, -dir.y + 0.3, -dir.z).normalize(),
-          true,
-          bestHeadshot,
-        );
-      } else if (wallHit) {
-        const endPt = new THREE.Vector3(wallHit.point.x, wallHit.point.y, wallHit.point.z);
-        const norm = new THREE.Vector3(wallHit.normal.x, wallHit.normal.y, wallHit.normal.z);
+        const endPt = this.tmpVecE.set(bestPoint.x, bestPoint.y, bestPoint.z);
         if (!def.isMelee) {
-          this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, 0.02);
+          const color = bestHeadshot ? 0xfacc15 : killedThis ? 0xff6b6b : 0xffe49e;
+          this.effects.spawnTracer(muzzleVec, endPt, color, tracerWidth);
+          this.postLobbyEvent({
+            type: "shot",
+            origin: { x: origin.x, y: origin.y, z: origin.z },
+            dir: { x: this.tmpDir.x, y: this.tmpDir.y, z: this.tmpDir.z },
+            end: { x: bestPoint.x, y: bestPoint.y, z: bestPoint.z },
+            weaponId: def.id,
+          });
+        }
+        const norm = this.tmpVecF.set(-this.tmpDir.x, -this.tmpDir.y + 0.3, -this.tmpDir.z).normalize();
+        this.effects.spawnImpact(endPt, norm, true, bestHeadshot);
+      } else if (bestBot && bestPoint) {
+        anyHit = true;
+        if (bestHeadshot) anyHeadshot = true;
+        const dmg = Math.round(def.damage * (bestHeadshot ? def.headshotMult : 1));
+        const wasAlive = bestBot.alive;
+        this.applyDamageToBot(bestBot, dmg, "player", "YOU", def.id, bestHeadshot);
+        const killedThis = wasAlive && !bestBot.alive;
+        const endPt = this.tmpVecE.set(bestPoint.x, bestPoint.y, bestPoint.z);
+        if (!def.isMelee) {
+          const color = bestHeadshot ? 0xfacc15 : killedThis ? 0xff6b6b : 0xffe49e;
+          this.effects.spawnTracer(muzzleVec, endPt, color, tracerWidth);
+        }
+        const norm = this.tmpVecF.set(-this.tmpDir.x, -this.tmpDir.y + 0.3, -this.tmpDir.z).normalize();
+        this.effects.spawnImpact(endPt, norm, true, bestHeadshot);
+        if (killedThis && bestHeadshot) {
+          this.effects.spawnImpact(endPt, norm, false, true);
+        }
+      } else if (wallHit) {
+        const endPt = this.tmpVecE.set(wallHit.point.x, wallHit.point.y, wallHit.point.z);
+        const norm = this.tmpVecF.set(wallHit.normal.x, wallHit.normal.y, wallHit.normal.z);
+        if (!def.isMelee) {
+          this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, tracerWidth * 0.9);
           this.effects.spawnBulletDecal(endPt, norm);
+          if (this.mode === "public-dm") {
+            this.localFiringFlag = true;
+            this.postLobbyEvent({
+              type: "shot",
+              origin: { x: origin.x, y: origin.y, z: origin.z },
+              dir: { x: this.tmpDir.x, y: this.tmpDir.y, z: this.tmpDir.z },
+              end: { x: wallHit.point.x, y: wallHit.point.y, z: wallHit.point.z },
+              weaponId: def.id,
+            });
+          }
         }
         this.effects.spawnImpact(endPt, norm, false, false);
       } else if (!def.isMelee) {
         const endPt = this.tmpVecA.set(origin.x, origin.y, origin.z).addScaledVector(dirVec, maxHitDist);
-        this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, 0.018);
+        this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, tracerWidth * 0.85);
       }
       if (this.phase !== "playing") break;
     }
@@ -1510,6 +1748,16 @@ export class DmEngine {
     bot.hp -= dmg;
     bot.hitFlash = 1.0;
 
+    // Reactive bot AI: flip strafe & acquire attacker if hit while alive
+    if (bot.hp > 0 && attackerId !== bot.targetId) {
+      const attackerPos = attackerId === "player" ? this.playerPos : this.botById.get(attackerId)?.pos;
+      if (attackerPos && Math.hypot(attackerPos.x - bot.pos.x, attackerPos.z - bot.pos.z) < BOT_DETECT_RANGE) {
+        bot.targetId = attackerId;
+        bot.reactionTimer = Math.min(bot.reactionTimer, 0.16);
+        bot.strafeDir = bot.strafeDir === 0 ? (Math.random() < 0.5 ? -1 : 1) : -bot.strafeDir;
+      }
+    }
+
     if (bot.hp <= 0) {
       bot.alive = false;
       bot.hp = 0;
@@ -1527,10 +1775,22 @@ export class DmEngine {
           this.streakBannerTimer = STREAK_BANNER_TTL;
           this.audio.playKillStreak(this.streak);
         }
-        if (headshot) this.playerHeadshots++;
-        // Classic CS:GO DM regen on kill
+        if (headshot) {
+          this.playerHeadshots++;
+          this.hitstopTimer = 0.024; // Crisp headshot kill hitstop
+          this.fovPunch = Math.min(8, this.fovPunch + 3.6);
+        } else {
+          this.fovPunch = Math.min(6, this.fovPunch + 2.0);
+        }
+        // DM kill reward: heal + armor + ammo top-off for seamless streaks
         this.hp = Math.min(this.maxHp, this.hp + KILL_HEAL);
         this.armor = Math.min(this.maxArmor, this.armor + 15);
+        const owned = this.inventory.get(this.activeWeaponId);
+        const def = WEAPONS[this.activeWeaponId];
+        if (owned && !def.isMelee) {
+          const refund = def.id === "awp" ? 2 : 6;
+          owned.mag = Math.min(def.magSize, owned.mag + refund);
+        }
       } else {
         const killerBot = this.botById.get(attackerId);
         if (killerBot) {
@@ -1649,18 +1909,15 @@ export class DmEngine {
       if (!bot.alive) {
         bot.respawnTimer -= dt;
         const progress = 1 - Math.max(0, bot.respawnTimer / RESPAWN_DELAY_SEC);
-        const fallT = Math.min(1, progress * 2.2);
+        const fallT = Math.min(1, progress * 2.5);
         const eased = 1 - (1 - fallT) * (1 - fallT);
-        bot.root.rotation.set(bot.deathTiltDir * eased * (Math.PI * 0.48), bot.yaw, 0);
-        bot.root.position.y = bot.pos.y - Math.max(0, progress - 0.45) * 2.1;
-
-        const alpha = progress > 0.55 ? Math.max(0, 1 - (progress - 0.55) / 0.45) : 1;
-        if (alpha < 1 && bot.lastAlpha === 1) {
-          for (const m of bot.clonedMats) m.transparent = true;
-        }
-        if (alpha !== bot.lastAlpha) {
-          for (const m of bot.clonedMats) m.opacity = alpha;
-          bot.lastAlpha = alpha;
+        bot.root.rotation.set(bot.deathTiltDir * eased * (Math.PI * 0.49), bot.yaw, 0);
+        bot.root.position.y = bot.pos.y - Math.max(0, progress - 0.5) * 1.1;
+        const sinkScale = progress > 0.7 ? Math.max(0.01, 1 - (progress - 0.7) / 0.3) : 1;
+        bot.root.scale.setScalar(sinkScale);
+        if (bot.lastFlashOn) {
+          for (const entry of bot.rig.flashMeshes) entry.mesh.material = entry.baseMat;
+          bot.lastFlashOn = false;
         }
 
         if (bot.respawnTimer <= 0) {
@@ -1674,12 +1931,20 @@ export class DmEngine {
       bot.losTimer -= dt;
       if (bot.losTimer <= 0) {
         bot.losTimer = 0.16 + Math.random() * 0.08;
-        const eye = { x: bot.pos.x, y: bot.pos.y + BOT_EYE_Y, z: bot.pos.z };
+        this.tmpBotEye.x = bot.pos.x;
+        this.tmpBotEye.y = bot.pos.y + BOT_EYE_Y;
+        this.tmpBotEye.z = bot.pos.z;
         const current = bot.targetId ? this.getTargetInfo(bot.targetId) : null;
-        if (!current || Math.hypot(current.pos.x - eye.x, current.pos.z - eye.z) > BOT_DETECT_RANGE + 3 ||
-          !this.worldHasLos(eye, { ...current.pos, y: current.pos.y + current.eyeY })) {
+        let keepTarget = false;
+        if (current && Math.hypot(current.pos.x - this.tmpBotEye.x, current.pos.z - this.tmpBotEye.z) <= BOT_DETECT_RANGE + 3) {
+          this.tmpAim.x = current.pos.x;
+          this.tmpAim.y = current.pos.y + current.eyeY;
+          this.tmpAim.z = current.pos.z;
+          keepTarget = this.worldHasLos(this.tmpBotEye, this.tmpAim);
+        }
+        if (!keepTarget) {
           bot.targetId = this.findNearestVisibleEnemy(bot);
-          bot.reactionTimer = 0.32 + Math.random() * 0.16;
+          bot.reactionTimer = 0.3 + Math.random() * 0.15;
           bot.burstRemaining = 0;
           bot.burstPauseTimer = 0;
         }
@@ -1837,20 +2102,13 @@ export class DmEngine {
       bot.poseSpeed = moveSpeed;
       bot.animPhase += dt * (moveSpeed > 0.25 ? 1.8 + moveSpeed * 1.65 : 1.5);
 
-      // Hit flash visual feedback
-      if (bot.hitFlash > 0.02) {
-        this.tmpFlashColor.setHex(0xd94828).lerp(this.tmpWhite, bot.hitFlash * 0.15);
-        for (const m of bot.clonedMats) {
-          m.emissive.copy(this.tmpFlashColor);
-          m.emissiveIntensity = bot.hitFlash * 0.28;
+      // Shared-material hit flash swap (zero per-bot cloning)
+      const flashOn = bot.hitFlash > 0.28;
+      if (flashOn !== bot.lastFlashOn) {
+        for (const entry of bot.rig.flashMeshes) {
+          entry.mesh.material = flashOn ? this.botHitFlashMat : entry.baseMat;
         }
-        bot.lastFlashOn = true;
-      } else if (bot.lastFlashOn) {
-        for (const m of bot.clonedMats) {
-          m.emissive.copy(this.tmpBlack);
-          m.emissiveIntensity = 0;
-        }
-        bot.lastFlashOn = false;
+        bot.lastFlashOn = flashOn;
       }
     }
   }
@@ -1864,78 +2122,36 @@ export class DmEngine {
       this.botPoseBounds.center.copy(bot.root.position);
       this.botPoseBounds.center.y += 0.5;
       bot.root.visible = this.frustum.intersectsSphere(this.botPoseBounds);
-      if (bot.root.visible && bot.alive && bot.bones) this.applyBotBonePose(bot, bot.poseSpeed, true);
+      if (bot.root.visible && bot.alive) this.applyBotBonePose(bot, bot.poseSpeed, true);
     }
   }
 
   private applyBotBonePose(bot: BotEntity, moveSpeed: number, animate: boolean): void {
-    const bones = bot.bones;
-    if (!bones || !bot.glbWrapper) return;
-
+    const { hipPivot, torsoPivot, headPivot, lLegPivot, rLegPivot, lKnee, rKnee, lAnkle, rAnkle, weaponRig } = bot.rig;
     const stride = animate ? clamp(moveSpeed / BOT_MOVE_SPEED, 0, 1) : 0;
-    const swing = Math.sin(bot.animPhase) * 0.68 * stride;
-    const lean = 0.08 + stride * 0.09;
-    const recoil = bot.firingFlashTimer > 0 ? 0.14 : 0;
+    const breath = animate ? Math.sin(bot.animPhase * 0.6) : 0;
+    const swing = Math.sin(bot.animPhase) * 0.64 * stride;
+    const lift = Math.cos(bot.animPhase) * stride;
+    const bounce = Math.abs(lift) * 0.021;
+    const recoil = bot.firingFlashTimer > 0 ? 1 : 0;
 
-    bot.glbWrapper.position.y = Math.abs(Math.sin(bot.animPhase)) * 0.045 * stride;
-    const q = this.tmpQuat;
-    const e = this.tmpEuler;
+    // Slight combat crouch/bounce on hip
+    hipPivot.position.y = 0.5 + bounce - stride * 0.015 + breath * 0.005;
+    lLegPivot.rotation.x = swing;
+    rLegPivot.rotation.x = -swing;
+    lKnee.rotation.x = 0.08 + Math.max(0, lift) * 0.66;
+    rKnee.rotation.x = 0.08 + Math.max(0, -lift) * 0.66;
+    lAnkle.rotation.x = -0.08 - swing * 0.28 - lKnee.rotation.x * 0.24;
+    rAnkle.rotation.x = -0.08 + swing * 0.28 - rKnee.rotation.x * 0.24;
 
-    if (bones.kind === "terrorist") {
-      // Tactical rifle-holding pose (lowered arms forward, NO T-pose!)
-      if (bones.lArm && bones.restLArm) {
-        e.set(-1.12 - recoil, 0.38, 0.72);
-        q.setFromEuler(e);
-        bones.lArm.quaternion.copy(bones.restLArm).multiply(q);
-      }
-      if (bones.rArm && bones.restRArm) {
-        e.set(-1.08 - recoil, -0.28, -0.78);
-        q.setFromEuler(e);
-        bones.rArm.quaternion.copy(bones.restRArm).multiply(q);
-      }
-      if (bones.lLeg && bones.restLLeg) {
-        e.set(swing, 0, 0);
-        q.setFromEuler(e);
-        bones.lLeg.quaternion.copy(bones.restLLeg).multiply(q);
-      }
-      if (bones.rLeg && bones.restRLeg) {
-        e.set(-swing, 0, 0);
-        q.setFromEuler(e);
-        bones.rLeg.quaternion.copy(bones.restRLeg).multiply(q);
-      }
-      if (bones.spine && bones.restSpine) {
-        e.set(lean, 0, 0);
-        q.setFromEuler(e);
-        bones.spine.quaternion.copy(bones.restSpine).multiply(q);
-      }
-    } else {
-      // ValveBiped.Bip01 rifle-holding stance
-      if (bones.lArm && bones.restLArm) {
-        e.set(0.32, -0.92 - recoil, -0.58);
-        q.setFromEuler(e);
-        bones.lArm.quaternion.copy(bones.restLArm).multiply(q);
-      }
-      if (bones.rArm && bones.restRArm) {
-        e.set(-0.32, -0.95 - recoil, 0.62);
-        q.setFromEuler(e);
-        bones.rArm.quaternion.copy(bones.restRArm).multiply(q);
-      }
-      if (bones.lLeg && bones.restLLeg) {
-        e.set(0, 0, swing * 0.72);
-        q.setFromEuler(e);
-        bones.lLeg.quaternion.copy(bones.restLLeg).multiply(q);
-      }
-      if (bones.rLeg && bones.restRLeg) {
-        e.set(0, 0, -swing * 0.72);
-        q.setFromEuler(e);
-        bones.rLeg.quaternion.copy(bones.restRLeg).multiply(q);
-      }
-      if (bones.spine && bones.restSpine) {
-        e.set(0, 0, lean * 0.85);
-        q.setFromEuler(e);
-        bones.spine.quaternion.copy(bones.restSpine).multiply(q);
-      }
-    }
+    // Forward combat lean + idle breathing
+    torsoPivot.rotation.x = 0.07 + stride * 0.09 + breath * 0.015 - recoil * 0.04;
+    torsoPivot.rotation.y = Math.sin(bot.animPhase) * 0.06 * stride;
+    headPivot.rotation.x = -0.05 - stride * 0.05 + recoil * 0.04;
+
+    // Crisp weapon recoil kickback
+    weaponRig.position.z = 0.095 - recoil * 0.045;
+    weaponRig.rotation.x = -recoil * 0.14;
   }
 
   private findNearestVisibleEnemy(bot: BotEntity): string | null {
@@ -1981,10 +2197,19 @@ export class DmEngine {
   private fireBotWeapon(bot: BotEntity, targetPos: Vec3, targetEyeY: number): boolean {
     bot.root.rotation.y = bot.yaw;
     const muzzleWorld = bot.gunMuzzle.getWorldPosition(this.tmpVecA);
-    const origin: Vec3 = { x: muzzleWorld.x, y: muzzleWorld.y, z: muzzleWorld.z };
-    const aimPoint: Vec3 = { x: targetPos.x, y: targetPos.y + targetEyeY, z: targetPos.z };
+    const origin = this.tmpOrigin;
+    origin.x = muzzleWorld.x;
+    origin.y = muzzleWorld.y;
+    origin.z = muzzleWorld.z;
+    const aimPoint = this.tmpAim;
+    aimPoint.x = targetPos.x;
+    aimPoint.y = targetPos.y + targetEyeY;
+    aimPoint.z = targetPos.z;
     const def = WEAPONS[bot.weapon];
-    const eye = { x: bot.pos.x, y: bot.pos.y + BOT_EYE_Y, z: bot.pos.z };
+    const eye = this.tmpBotEye;
+    eye.x = bot.pos.x;
+    eye.y = bot.pos.y + BOT_EYE_Y;
+    eye.z = bot.pos.z;
     if (Math.hypot(aimPoint.x - origin.x, aimPoint.y - origin.y, aimPoint.z - origin.z) > Math.min(48, def.range) ||
       !this.worldHasLos(eye, origin) || !this.worldHasLos(origin, aimPoint)) {
       bot.fireCooldown = 0.1;
@@ -2097,7 +2322,7 @@ export class DmEngine {
           (hitHeadshot ? 1.45 : 1),
       );
       this.applyDamageToPlayer(botDmg, bot, hitHeadshot);
-      const endPt = new THREE.Vector3(hitPoint.x, hitPoint.y, hitPoint.z);
+      const endPt = this.tmpVecE.set(hitPoint.x, hitPoint.y, hitPoint.z);
       this.effects.spawnTracer(muzzleWorld, endPt, 0xffaa66, 0.02);
     } else if (hitBot && hitPoint) {
       const botDmg = Math.round(
@@ -2105,20 +2330,20 @@ export class DmEngine {
           (hitHeadshot ? 1.65 : 1),
       );
       this.applyDamageToBot(hitBot, botDmg, bot.id, bot.name, bot.weapon, hitHeadshot);
-      const endPt = new THREE.Vector3(hitPoint.x, hitPoint.y, hitPoint.z);
+      const endPt = this.tmpVecE.set(hitPoint.x, hitPoint.y, hitPoint.z);
       this.effects.spawnTracer(muzzleWorld, endPt, 0xffd27a, 0.018);
       this.effects.spawnImpact(
         endPt,
-        new THREE.Vector3(-dir.x, 0.25, -dir.z).normalize(),
+        this.tmpVecF.set(-dir.x, 0.25, -dir.z).normalize(),
         true,
         hitHeadshot,
       );
     } else if (wallHit) {
-      const endPt = new THREE.Vector3(wallHit.point.x, wallHit.point.y, wallHit.point.z);
+      const endPt = this.tmpVecE.set(wallHit.point.x, wallHit.point.y, wallHit.point.z);
       this.effects.spawnTracer(muzzleWorld, endPt, 0xffd27a, 0.018);
       this.effects.spawnImpact(
         endPt,
-        new THREE.Vector3(wallHit.normal.x, wallHit.normal.y, wallHit.normal.z),
+        this.tmpVecF.set(wallHit.normal.x, wallHit.normal.y, wallHit.normal.z),
         false,
         false,
       );
@@ -2137,13 +2362,47 @@ export class DmEngine {
   // Camera, Scope & ViewModel Sync
   // ---------------------------------------------------------------------------
 
+  private isAiming(): boolean {
+    return this.scoped || (this.aimHeld && !this.reloading && this.dashTimer <= 0);
+  }
+
+  private stopSprint(): void {
+    this.activeSprint = null;
+    if (!this.sprintMode) return;
+    this.sprintMode = null;
+    this.hudDirty = true;
+  }
+
+  private toggleSprint(mode: DmSprintMode): void {
+    if (this.sprintMode === mode) {
+      this.stopSprint();
+    } else if (!this.playerCrouching && !this.isAiming() && !this.reloading &&
+      this.dashTimer <= 0 && this.stamina > MIN_SPRINT_STAMINA) {
+      this.sprintMode = mode;
+      this.hudDirty = true;
+    }
+  }
+
   private setScoped(scoped: boolean): void {
-    const canScope = scoped && this.activeWeaponId === "awp" && !this.reloading;
+    const canScope = scoped && this.activeWeaponId === "awp" && !this.reloading && this.dashTimer <= 0;
+    if (this.scoped === canScope) return;
     this.scoped = canScope;
     this.viewModels.setScoped(canScope);
-    const targetFov = canScope ? WEAPONS.awp.zoomFov ?? 26 : BASE_FOV;
-    if (this.camera.fov !== targetFov) {
-      this.camera.fov = targetFov;
+    this.updateCameraFov(0);
+  }
+
+  private updateCameraFov(dt: number): void {
+    const sprintFov = this.activeSprint === "tactical" ? 4 : this.activeSprint ? 2 : 0;
+    const targetFov = this.scoped
+      ? (WEAPONS.awp.zoomFov ?? 26)
+      : this.baseFov * (1 - this.aimBlend * 0.22) + (this.fovPunch + sprintFov) * (1 - this.aimBlend);
+    if (dt > 0) {
+      this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 16);
+    } else {
+      this.currentFov = targetFov;
+    }
+    if (Math.abs(this.camera.fov - this.currentFov) > 0.05) {
+      this.camera.fov = this.currentFov;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -2151,28 +2410,32 @@ export class DmEngine {
   private setPlayerAimRotation(rotation: THREE.Euler): void {
     const pitch = clamp(this.playerPitch + this.recoilPitch * 0.55, -1.48, 1.48);
     const yaw = this.playerYaw + this.recoilYaw * 0.5;
-    rotation.set(pitch, yaw, 0, "YXZ");
+    rotation.set(pitch, yaw, this.cameraRoll, "YXZ");
   }
 
   private syncCameraAndViewModel(dt: number): void {
+    const aimTarget = this.isAiming() && !this.scoped ? 1 : 0;
+    const step = dt / (aimTarget > this.aimBlend ? 0.16 : 0.12);
+    const nextBlend = dt > 0 ? this.aimBlend + clamp(aimTarget - this.aimBlend, -step, step) : aimTarget;
+    if ((nextBlend >= ADS_CROSSHAIR_THRESHOLD) !== (this.aimBlend >= ADS_CROSSHAIR_THRESHOLD)) {
+      this.hudDirty = true;
+    }
+    this.aimBlend = nextBlend;
+    this.updateCameraFov(dt);
     this.camera.position.set(
       this.playerPos.x,
-      this.playerPos.y + this.eyeHeightCurrent,
+      this.playerPos.y + this.eyeHeightCurrent + this.landingDip,
       this.playerPos.z,
     );
     this.setPlayerAimRotation(this.camera.rotation);
 
     const moveSpeed = Math.hypot(this.playerVel.x, this.playerVel.z);
-    const sprinting =
-      (this.keys.has("ShiftLeft") || this.keys.has("ShiftRight")) &&
-      moveSpeed > 5.8 &&
-      !this.playerCrouching &&
-      !this.scoped;
-
     this.viewModels.update(dt, {
       moveSpeed: this.phase === "playing" ? moveSpeed : 0,
-      sprinting,
+      sprinting: this.activeSprint !== null,
+      tacticalSprint: this.activeSprint === "tactical",
       grounded: this.playerGrounded,
+      aimBlend: this.aimBlend,
       recoilPitch: this.recoilPitch,
       recoilYaw: this.recoilYaw,
       swayX: this.swayX,
@@ -2202,19 +2465,36 @@ export class DmEngine {
         model: "idf",
       },
     ];
-    for (const bot of this.bots) {
-      rows.push({
-        id: bot.id,
-        name: bot.name,
-        isPlayer: false,
-        score: this.scoreOf(bot.id),
-        kills: bot.kills,
-        deaths: bot.deaths,
-        headshots: bot.headshots,
-        weapon: bot.weapon,
-        alive: bot.alive,
-        model: bot.model,
-      });
+    if (this.mode === "public-dm") {
+      for (const remote of this.remotePlayers.values()) {
+        rows.push({
+          id: remote.id,
+          name: remote.name,
+          isPlayer: false,
+          score: remote.kills,
+          kills: remote.kills,
+          deaths: remote.deaths,
+          headshots: 0,
+          weapon: remote.weaponId,
+          alive: remote.alive,
+          model: remote.model,
+        });
+      }
+    } else {
+      for (const bot of this.bots) {
+        rows.push({
+          id: bot.id,
+          name: bot.name,
+          isPlayer: false,
+          score: this.scoreOf(bot.id),
+          kills: bot.kills,
+          deaths: bot.deaths,
+          headshots: bot.headshots,
+          weapon: bot.weapon,
+          alive: bot.alive,
+          model: bot.model,
+        });
+      }
     }
     rows.sort((a, b) => {
       if (b.score !== a.score) return b.score - a.score;
@@ -2231,14 +2511,26 @@ export class DmEngine {
     const playerRank = Math.max(1, scoreboard.findIndex((r) => r.isPlayer) + 1);
     const owned = this.inventory.get(this.activeWeaponId);
     const radarBlips: DmRadarBlip[] = [];
-    for (const bot of this.bots) {
-      if (!bot.alive) continue;
-      radarBlips.push({
-        x: bot.pos.x,
-        z: bot.pos.z,
-        firing: bot.firingFlashTimer > 0,
-        isBrute: bot.model === "brute",
-      });
+    if (this.mode === "public-dm") {
+      for (const remote of this.remotePlayers.values()) {
+        if (!remote.alive) continue;
+        radarBlips.push({
+          x: remote.pos.x,
+          z: remote.pos.z,
+          firing: remote.firingFlashTimer > 0,
+          isBrute: false,
+        });
+      }
+    } else {
+      for (const bot of this.bots) {
+        if (!bot.alive) continue;
+        radarBlips.push({
+          x: bot.pos.x,
+          z: bot.pos.z,
+          firing: bot.firingFlashTimer > 0,
+          isBrute: bot.model === "brute",
+        });
+      }
     }
 
     this.hudDirty = false;
@@ -2251,12 +2543,14 @@ export class DmEngine {
       armor: Math.round(this.armor),
       maxArmor: this.maxArmor,
       stamina: this.stamina,
+      sprintMode: this.sprintMode,
       weaponId: this.activeWeaponId,
       mag: owned?.mag ?? 0,
       reserve: owned?.reserve ?? 0,
       reloading: this.reloading,
       reloadProgress: this.reloading && this.reloadDuration > 0 ? 1 - this.reloadTimer / this.reloadDuration : 0,
       scoped: this.scoped,
+      aimingDownSights: this.aimBlend >= ADS_CROSSHAIR_THRESHOLD,
       crosshairSpread: this.getShotSpread(),
       spawnProtected: this.spawnProtectTimer > 0,
       hitMarkerKill: this.hitMarkerKill,
@@ -2300,7 +2594,369 @@ export class DmEngine {
       lastKillerDamageDealt: this.lastKillerDamageDealt,
       lastKillerHits: this.lastKillerHits,
       difficulty: this.difficulty,
+      dashReady: clamp(1 - this.dashCooldown / DASH_COOLDOWN_SEC, 0, 1),
+      dashing: this.dashTimer > 0,
+      crouching: this.playerCrouching,
+      speed: Math.round(Math.hypot(this.playerVel.x, this.playerVel.z) * 10) / 10,
+      fov: this.baseFov,
+      activeRelayName: RELAYS[this.relayIndex]?.name,
+      mode: this.mode,
+      lobbyConnected: this.lobbyConnected,
+      lobbyPlayerCount: this.mode === "public-dm" ? Math.max(this.lobbyPlayerCount, this.remotePlayers.size + (this.lobbyConnected ? 1 : 0)) : this.lobbyPlayerCount,
+      lobbyMaxPlayers: this.lobbyMaxPlayers,
+      lobbyError: this.lobbyError,
     });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Public Deathmatch Lobby (HTTP JSON sync, zero WebSockets)
+  // ---------------------------------------------------------------------------
+
+  private readonly onPageHide = (): void => {
+    this.leaveLobby(true);
+  };
+
+  private leaveLobby(keepalive: boolean): void {
+    if (this.lobbyAbort) {
+      this.lobbyAbort.abort();
+      this.lobbyAbort = null;
+    }
+    const playerId = this.lobbyPlayerId;
+    const token = this.lobbyToken;
+    this.lobbyConnected = false;
+    this.lobbyPlayerId = null;
+    this.lobbyToken = null;
+    this.lobbySyncInFlight = false;
+    this.clearRemotePlayers();
+    if (playerId && token) {
+      try {
+        void fetch("/api/dm/lobby/leave", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ playerId, token }),
+          keepalive,
+        }).catch(() => {});
+      } catch {
+        // Ignore unload leave errors
+      }
+    }
+  }
+
+  private postLobbyEvent(event: DmLobbyEventPayload): void {
+    if (!this.lobbyConnected || !this.lobbyPlayerId || !this.lobbyToken) return;
+    try {
+      void fetch("/api/dm/lobby/event", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: this.lobbyPlayerId,
+          token: this.lobbyToken,
+          event,
+        }),
+      }).catch(() => {});
+    } catch {
+      // Non-fatal
+    }
+  }
+
+  private async syncPublicLobby(): Promise<void> {
+    if (this.disposed || !this.lobbyConnected || !this.lobbyPlayerId || !this.lobbyToken) return;
+    if (this.lobbySyncInFlight) return;
+    this.lobbySyncInFlight = true;
+    const firing = this.localFiringFlag;
+    this.localFiringFlag = false;
+    try {
+      const res = await fetch("/api/dm/lobby/sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          playerId: this.lobbyPlayerId,
+          token: this.lobbyToken,
+          lastEventId: this.lobbyLastEventId,
+          pose: {
+            x: this.playerPos.x,
+            y: this.playerPos.y,
+            z: this.playerPos.z,
+            yaw: this.playerYaw,
+            pitch: this.playerPitch,
+            weaponId: this.activeWeaponId,
+            crouch: this.playerCrouching,
+            alive: this.phase !== "respawning",
+            hp: Math.round(this.hp),
+            firing,
+            pingTs: Date.now(),
+          },
+        }),
+        signal: this.lobbyAbort?.signal,
+      });
+      if (!res.ok) return;
+      const data = await res.json() as DmLobbySyncResult;
+      if (this.disposed || this.mode !== "public-dm" || !data?.ok) return;
+      if (data.me) {
+        if (data.me.kills > this.playerKills) this.playerKills = data.me.kills;
+        if (data.me.deaths > this.playerDeaths) this.playerDeaths = data.me.deaths;
+      }
+
+      const activeIds = new Set<string>();
+      const list = data.players ?? [];
+      this.lobbyPlayerCount = data.playerCount;
+      this.lobbyMaxPlayers = data.maxPlayers;
+      for (const p of list) {
+        if (!p.id || p.id === this.lobbyPlayerId) continue;
+        activeIds.add(p.id);
+        let remote = this.remotePlayers.get(p.id);
+        const model: DmBotModelKind = p.colorIndex % 3 === 0 ? "terrorist" : p.colorIndex % 3 === 1 ? "idf" : "brute";
+        const weaponId = (p.weaponId in WEAPONS ? p.weaponId : "ak47") as WeaponId;
+        if (!remote) {
+          remote = this.createRemotePlayer(p.id, p.name || "Player", model, weaponId);
+          remote.pos.x = p.x;
+          remote.pos.y = p.y;
+          remote.pos.z = p.z;
+          remote.yaw = p.yaw + Math.PI;
+        }
+        remote.name = p.name || remote.name;
+        remote.kills = p.kills;
+        remote.deaths = p.deaths;
+        remote.weaponId = weaponId;
+        remote.crouch = p.crouch;
+        remote.alive = p.alive;
+        remote.hp = p.hp;
+        remote.targetPos.x = p.x;
+        remote.targetPos.y = p.y;
+        remote.targetPos.z = p.z;
+        remote.targetYaw = p.yaw + Math.PI;
+        if (p.firing) {
+          remote.firingFlashTimer = 0.06;
+          remote.muzzleFlash.visible = true;
+          remote.muzzleMat.opacity = 0.95;
+        }
+      }
+      for (const [id, remote] of Array.from(this.remotePlayers.entries())) {
+        if (!activeIds.has(id)) {
+          this.disposeRemotePlayer(remote);
+          this.remotePlayers.delete(id);
+        }
+      }
+
+      for (const ev of data.events ?? []) {
+        if (ev.id > this.lobbyLastEventId) this.lobbyLastEventId = ev.id;
+        if (ev.actorId === this.lobbyPlayerId) continue;
+        const payload = ev.payload;
+        if (payload.type === "shot" && payload.end) {
+          const from = this.tmpVecA.set(payload.origin.x, payload.origin.y, payload.origin.z);
+          const to = this.tmpVecB.set(payload.end.x, payload.end.y, payload.end.z);
+          this.effects.spawnTracer(from, to, 0xffd27a, 0.018);
+          const attacker = this.remotePlayers.get(ev.actorId);
+          if (attacker) {
+            attacker.firingFlashTimer = 0.06;
+            attacker.muzzleFlash.visible = true;
+            attacker.muzzleMat.opacity = 0.95;
+          }
+        } else if (payload.type === "hit" && payload.targetId === this.lobbyPlayerId && this.phase === "playing") {
+          const dmg = Math.max(1, Math.round(payload.damage));
+          const armorAbsorb = Math.min(this.armor, Math.round(dmg * 0.45));
+          this.armor -= armorAbsorb;
+          const hpDmg = Math.max(1, dmg - Math.round(armorAbsorb * 0.65));
+          this.hp = Math.max(0, this.hp - hpDmg);
+          this.damageFlash = Math.min(1, this.damageFlash + 0.72);
+          const attacker = this.remotePlayers.get(ev.actorId);
+          if (attacker) {
+            const dx = attacker.pos.x - this.playerPos.x;
+            const dz = attacker.pos.z - this.playerPos.z;
+            this.damageDirAngle = normalizeAngle(Math.atan2(dx, -dz) + this.playerYaw);
+          }
+          const weaponId = (payload.weaponId in WEAPONS ? payload.weaponId : "ak47") as WeaponId;
+          if (this.hp <= 0) {
+            if (!this.soundBank.playDeath()) this.audio.playPlayerDeath();
+            this.playerDeaths++;
+            this.killedBy = attacker?.name ?? ev.actorName ?? "Enemy";
+            this.streak = 0;
+            this.streakBannerTimer = 0;
+            this.respawnTimer = RESPAWN_DELAY_SEC;
+            this.phase = "respawning";
+            this.clearInput();
+            this.setScoped(false);
+            this.pushKillFeed(this.killedBy, false, "YOU", true, weaponId, payload.headshot);
+            this.emitHud();
+          } else if (!this.soundBank.playDamage()) {
+            this.audio.playPlayerHurt();
+          }
+          this.hudDirty = true;
+        } else if (payload.type === "kill" && payload.victimId !== this.lobbyPlayerId) {
+          const victim = this.remotePlayers.get(payload.victimId);
+          const weaponId = (payload.weaponId in WEAPONS ? payload.weaponId : "ak47") as WeaponId;
+          this.pushKillFeed(
+            ev.actorName || "Player",
+            false,
+            victim?.name ?? "Player",
+            false,
+            weaponId,
+            payload.headshot,
+          );
+          this.hudDirty = true;
+        }
+      }
+    } catch {
+      // Ignore transient network hiccups or aborts
+    } finally {
+      this.lobbySyncInFlight = false;
+    }
+  }
+
+  private createRemotePlayer(id: string, name: string, model: DmBotModelKind, weaponId: WeaponId): RemotePlayerEntity {
+    const { root, rig } = this.operatorModels.create(model);
+    root.name = `dm_remote_${id}`;
+    const flashMeshes: BotRig["flashMeshes"] = [];
+    root.traverse((object) => {
+      if (object instanceof THREE.Mesh && object.material instanceof THREE.Material) {
+        flashMeshes.push({ mesh: object, baseMat: object.material });
+      }
+    });
+
+    const weaponRig = new THREE.Group();
+    weaponRig.position.set(0.115, 0.2, 0.095);
+    rig.torsoPivot.add(weaponRig);
+    this.makeBox(weaponRig, 0.046, 0.068, 0.28, 0, 0.012, 0.14, this.botGunMetalMat);
+    this.makeBox(weaponRig, 0.024, 0.026, 0.24, 0, 0.028, 0.34, this.botGunMetalMat);
+
+    const gunMuzzle = new THREE.Object3D();
+    gunMuzzle.position.set(0, 0.028, 0.46);
+    weaponRig.add(gunMuzzle);
+    const muzzleMat = new THREE.MeshBasicMaterial({
+      color: 0xffdc85,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    const muzzleFlash = new THREE.Mesh(this.botMuzzleGeo, muzzleMat);
+    muzzleFlash.position.copy(gunMuzzle.position);
+    muzzleFlash.visible = false;
+    weaponRig.add(muzzleFlash);
+
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "rgba(18, 22, 27, 0.82)";
+      ctx.fillRect(16, 12, 224, 40);
+      ctx.strokeStyle = "rgba(229, 169, 60, 0.85)";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(16, 12, 224, 40);
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 24px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(name.slice(0, 14), 128, 33);
+    }
+    const nameTex = new THREE.CanvasTexture(canvas);
+    nameTex.colorSpace = THREE.SRGBColorSpace;
+    const nameMat = new THREE.SpriteMaterial({ map: nameTex, depthTest: false, transparent: true });
+    const nameSprite = new THREE.Sprite(nameMat);
+    nameSprite.position.set(0, 1.32, 0);
+    nameSprite.scale.set(0.95, 0.24, 1);
+    root.add(nameSprite);
+
+    this.scene.add(root);
+
+    const entity: RemotePlayerEntity = {
+      id,
+      name,
+      model,
+      weaponId,
+      kills: 0,
+      deaths: 0,
+      alive: true,
+      hp: 100,
+      crouch: false,
+      pos: { x: 0, y: 0, z: 0 },
+      targetPos: { x: 0, y: 0, z: 0 },
+      yaw: 0,
+      targetYaw: 0,
+      poseSpeed: 0,
+      animPhase: Math.random() * Math.PI * 2,
+      firingFlashTimer: 0,
+      hitFlash: 0,
+      lastFlashOn: false,
+      deathTiltDir: 1,
+      deathTimer: 0,
+      root,
+      rig: { ...rig, weaponRig, flashMeshes },
+      gunMuzzle,
+      muzzleFlash,
+      muzzleMat,
+      nameSprite,
+      nameTex,
+      nameMat,
+    };
+    this.remotePlayers.set(id, entity);
+    return entity;
+  }
+
+  private disposeRemotePlayer(remote: RemotePlayerEntity): void {
+    this.scene.remove(remote.root);
+    remote.muzzleMat.dispose();
+    remote.nameMat.dispose();
+    remote.nameTex.dispose();
+  }
+
+  private clearRemotePlayers(): void {
+    for (const remote of this.remotePlayers.values()) {
+      this.disposeRemotePlayer(remote);
+    }
+    this.remotePlayers.clear();
+  }
+
+  private stepRemotePlayers(dt: number): void {
+    const lerp = Math.min(1, dt * 12);
+    for (const remote of this.remotePlayers.values()) {
+      if (remote.firingFlashTimer > 0) {
+        remote.firingFlashTimer -= dt;
+        if (remote.firingFlashTimer <= 0) {
+          remote.muzzleFlash.visible = false;
+          remote.muzzleMat.opacity = 0;
+        }
+      }
+      if (remote.hitFlash > 0) remote.hitFlash = Math.max(0, remote.hitFlash - dt * 6);
+      const flashOn = remote.hitFlash > 0.25;
+      if (flashOn !== remote.lastFlashOn) {
+        for (const entry of remote.rig.flashMeshes) {
+          entry.mesh.material = flashOn ? this.botHitFlashMat : entry.baseMat;
+        }
+        remote.lastFlashOn = flashOn;
+      }
+
+      if (!remote.alive) {
+        remote.deathTimer = Math.max(0, remote.deathTimer - dt);
+        remote.nameSprite.visible = false;
+        const progress = 1 - Math.max(0, remote.deathTimer / RESPAWN_DELAY_SEC);
+        const fallT = Math.min(1, progress * 2.5);
+        remote.root.rotation.set(remote.deathTiltDir * (1 - (1 - fallT) ** 2) * Math.PI * 0.48, remote.yaw, 0);
+        continue;
+      }
+
+      remote.nameSprite.visible = true;
+      const prevX = remote.pos.x;
+      const prevZ = remote.pos.z;
+      remote.pos.x += (remote.targetPos.x - remote.pos.x) * lerp;
+      remote.pos.y += (remote.targetPos.y - remote.pos.y) * lerp;
+      remote.pos.z += (remote.targetPos.z - remote.pos.z) * lerp;
+      remote.yaw = dampAngle(remote.yaw, remote.targetYaw, 14, dt);
+      remote.poseSpeed = Math.min(BOT_MOVE_SPEED, Math.hypot(remote.pos.x - prevX, remote.pos.z - prevZ) / Math.max(0.001, dt));
+      remote.animPhase += dt * (remote.poseSpeed > 0.25 ? 1.8 + remote.poseSpeed * 1.65 : 1.5);
+      remote.root.position.set(remote.pos.x, remote.pos.y, remote.pos.z);
+      remote.root.rotation.set(0, remote.yaw, 0);
+
+      const stride = clamp(remote.poseSpeed / BOT_MOVE_SPEED, 0, 1);
+      const swing = Math.sin(remote.animPhase) * 0.62 * stride;
+      const crouchOffset = remote.crouch ? -0.14 : 0;
+      remote.rig.hipPivot.position.y = 0.5 + crouchOffset + Math.abs(Math.sin(remote.animPhase)) * 0.032 * stride;
+      remote.rig.lLegPivot.rotation.x = swing;
+      remote.rig.rLegPivot.rotation.x = -swing;
+      remote.rig.torsoPivot.rotation.x = 0.07 + stride * 0.08 + (remote.crouch ? 0.14 : 0);
+    }
   }
 
   // ---------------------------------------------------------------------------
@@ -2313,7 +2969,7 @@ export class DmEngine {
     const h = Math.max(1, this.container.clientHeight);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
-    const ratio = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_RENDER_PIXELS / (w * h)));
+    const ratio = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(MAX_RENDER_PIXELS / (w * h)));
     if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
   }
@@ -2337,6 +2993,10 @@ export class DmEngine {
   }
 
   private clearInput(): void {
+    this.stopSprint();
+    this.aimHeld = false;
+    this.aimBlend = 0;
+    this.setScoped(false);
     this.fireHeld = false;
     this.fireBuffer = 0;
     this.keys.clear();
@@ -2371,7 +3031,7 @@ export class DmEngine {
 
   private readonly onMouseMove = (e: MouseEvent): void => {
     if (!this.pointerLocked || this.phase !== "playing" || this.weaponMenuOpen) return;
-    const mult = AIM_RADIANS_PER_PIXEL * (this.scoped ? 0.42 : 1);
+    const mult = AIM_RADIANS_PER_PIXEL * (this.scoped ? 0.42 : 1 - this.aimBlend * 0.3);
     this.playerYaw = normalizeAngle(this.playerYaw - e.movementX * this.sensitivity * mult);
     this.playerPitch = clamp(
       this.playerPitch - e.movementY * this.sensitivity * mult,
@@ -2391,12 +3051,17 @@ export class DmEngine {
     }
     if (this.phase !== "playing") return;
     if (e.button === 0) {
+      this.stopSprint();
       this.fireHeld = true;
       this.fireBuffer = FIRE_BUFFER_SEC;
     } else if (e.button === 2) {
       if (this.activeWeaponId === "awp") {
         this.setScoped(!this.scoped);
+        if (this.scoped) this.stopSprint();
         this.emitHud();
+      } else if (!WEAPONS[this.activeWeaponId].isMelee) {
+        this.stopSprint();
+        this.aimHeld = true;
       }
     }
   };
@@ -2404,6 +3069,8 @@ export class DmEngine {
   private readonly onMouseUp = (e: MouseEvent): void => {
     if (e.button === 0) {
       this.fireHeld = false;
+    } else if (e.button === 2) {
+      this.aimHeld = false;
     }
   };
 
@@ -2429,6 +3096,10 @@ export class DmEngine {
       if (e.code === "Space") {
         e.preventDefault();
         if (!e.repeat) this.jumpBufferTimer = JUMP_BUFFER_TIME;
+      } else if (e.code === "KeyE" && !e.repeat) {
+        this.triggerDash(false);
+      } else if (!e.repeat && (e.code === "ShiftLeft" || e.code === "ShiftRight" || e.code === "KeyX")) {
+        this.toggleSprint(e.code === "KeyX" ? "tactical" : "sprint");
       }
       this.keys.add(e.code);
     }
@@ -2486,6 +3157,7 @@ export class DmEngine {
     window.addEventListener("keydown", this.onKeyDown);
     window.addEventListener("keyup", this.onKeyUp);
     window.addEventListener("blur", this.onInputLost);
+    window.addEventListener("pagehide", this.onPageHide);
     document.addEventListener("visibilitychange", this.onVisibilityChange);
   }
 
@@ -2498,6 +3170,7 @@ export class DmEngine {
     window.removeEventListener("keydown", this.onKeyDown);
     window.removeEventListener("keyup", this.onKeyUp);
     window.removeEventListener("blur", this.onInputLost);
+    window.removeEventListener("pagehide", this.onPageHide);
     document.removeEventListener("visibilitychange", this.onVisibilityChange);
   }
 }

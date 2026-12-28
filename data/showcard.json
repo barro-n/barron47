@@ -1,0 +1,28 @@
+{
+  "slides": [
+    {
+      "id": "highcard",
+      "enabled": true,
+      "badge": "NEW GAME",
+      "title": "HIGHCARD",
+      "body": "Play hands, build Jokers, and collect all 69 pixel cards.",
+      "logoUrl": "/highcard-logo-v2.png",
+      "showBarronLogo": true,
+      "ctaLabel": "Play HIGHCARD →",
+      "appId": "highcard",
+      "theme": "default"
+    },
+    {
+      "id": "barrongpt",
+      "enabled": true,
+      "badge": "NEW RELEASE",
+      "title": "Meet barronGPT",
+      "body": "Now live on barron47.com.",
+      "logoUrl": "/docslogos/b-mark-white.png",
+      "ctaLabel": "Open barronGPT →",
+      "appId": "barrongpt",
+      "theme": "default"
+    }
+  ],
+  "updatedAt": "2026-12-28T23:02:16.727Z"
+}

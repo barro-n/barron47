@@ -2,9 +2,12 @@ import type { WeaponId } from "@/app/cs2/engine/types";
 
 export type DmPhase = "menu" | "playing" | "paused" | "respawning" | "ended";
 
+export type DmGameMode = "public-dm" | "bots";
+
 export type DmDifficulty = "easy" | "normal" | "hard" | "pro";
 
 export type DmBotModelKind = "terrorist" | "idf" | "brute";
+export type DmSprintMode = "sprint" | "tactical";
 
 export interface DmScoreboardRow {
   id: string;
@@ -45,12 +48,14 @@ export interface DmHudSnapshot {
   armor: number;
   maxArmor: number;
   stamina: number; // 0..1
+  sprintMode: DmSprintMode | null;
   weaponId: WeaponId;
   mag: number;
   reserve: number;
   reloading: boolean;
   reloadProgress: number;
   scoped: boolean;
+  aimingDownSights: boolean;
   crosshairSpread: number;
   hitMarker: number;
   hitMarkerHeadshot: boolean;
@@ -91,6 +96,17 @@ export interface DmHudSnapshot {
   lastKillerDamageDealt?: number;
   lastKillerHits?: number;
   difficulty?: DmDifficulty;
+  dashReady?: number; // 0..1 cooldown fill, 1 = ready
+  dashing?: boolean;
+  crouching?: boolean;
+  speed?: number; // planar m/s
+  fov?: number;
+  activeRelayName?: string;
+  mode?: DmGameMode;
+  lobbyConnected?: boolean;
+  lobbyPlayerCount?: number;
+  lobbyMaxPlayers?: number;
+  lobbyError?: string | null;
 }
 
 export const DM_WEAPON_ORDER: WeaponId[] = [

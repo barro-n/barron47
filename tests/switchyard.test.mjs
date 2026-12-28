@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { getGroundHeightAt, resolveHorizontalCollision } from "../app/cs2/engine/collision.ts";
+import { WeaponViewModelSystem } from "../app/cs2/engine/viewmodels.ts";
 import {
   RELAYS, RELAY_DURATION, SWITCHYARD, YARD_SPAWNS, createRelayNavigation, isOnRelay,
 } from "../app/dm/engine/switchyard.ts";
@@ -37,4 +39,27 @@ test("the raised deck only scores for players inside its ring at deck height", (
   assert.equal(isOnRelay(relay, relay), true);
   assert.equal(isOnRelay({ ...relay, y: 0 }, relay), false);
   assert.equal(isOnRelay({ ...relay, x: 3.6 }, relay), false);
+});
+
+test("holographic sights leave a clear view on both sides of the center dot", (t) => {
+  const view = new WeaponViewModelSystem(new PerspectiveCamera());
+  t.after(() => view.dispose());
+  view.setDepthClearMode(true);
+  const ray = new Raycaster();
+  const eye = new Vector3();
+  for (const id of ["m4a4", "p90"]) {
+    view.setWeapon(id);
+    for (let tick = 0; tick < 20; tick++) {
+      view.update(1 / 60, { moveSpeed: 0, sprinting: false, grounded: true, aimBlend: 1 });
+    }
+    view.viewScene.updateMatrixWorld(true);
+    const visibleMeshes = [];
+    view.viewScene.traverseVisible((object) => { if (object.isMesh) visibleMeshes.push(object); });
+    for (const side of [-1, 1]) {
+      ray.set(eye, new Vector3(side * 0.011, 0, -1).normalize());
+      const surfaces = ray.intersectObjects(visibleMeshes).map(({ object }) => object.material);
+      assert.ok(surfaces.length > 0, id + " ray should pass through the lens");
+      assert.ok(surfaces.every((mat) => mat.transparent && mat.opacity < 0.5), id + " sight picture is obstructed");
+    }
+  }
 });

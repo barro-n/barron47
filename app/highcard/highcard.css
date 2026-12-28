@@ -1686,13 +1686,25 @@
   .hc-score-box {
     padding: 5px 6px;
     gap: 3px;
+    overflow: hidden;
   }
   .hc-hand-name {
-    font-size: 14px;
+    font-size: 13px;
+    min-height: 0;
+  }
+  .hc-equation {
+    gap: 4px;
+    width: 100%;
+    min-width: 0;
   }
   .hc-pill {
-    padding: 2px 6px;
+    min-width: 0;
+    flex: 1 1 0;
+    padding: 2px 4px;
     font-size: 14px;
+    text-align: center;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
   .hc-stats-grid {
     gap: 4px;
@@ -1723,23 +1735,33 @@
     font-size: 10px;
   }
   .hc-jokers {
-    min-height: 62px;
-    gap: 5px;
+    min-height: 54px;
+    gap: 6px;
     padding-bottom: 2px;
+    align-items: stretch;
   }
   .hc-joker {
-    min-width: 72px;
-    padding: 4px;
+    min-width: 120px;
+    max-width: 160px;
+    padding: 5px 6px;
+    gap: 2px;
   }
   .hc-sprite-frame {
-    width: 30px;
-    height: 30px;
+    width: 28px;
+    height: 28px;
+    margin-bottom: 0;
   }
   .hc-joker-name {
-    font-size: 12px;
+    font-size: 11px;
+    line-height: 1.1;
   }
   .hc-joker-desc {
-    font-size: 11px;
+    font-size: 10px;
+    line-height: 1.15;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
   .hc-stage {
     gap: 4px;
@@ -1754,14 +1776,20 @@
     height: 80px;
   }
   .hc-root.hc-title-screen {
-    padding: 8px 12px;
-    place-items: center center;
+    padding: 6px 12px;
+    place-items: safe center center;
     overflow-y: auto;
+    height: 100%;
+    box-sizing: border-box;
   }
   .hc-title-card {
-    max-width: 520px;
-    padding: 10px 14px;
-    gap: 6px;
+    max-width: 560px;
+    width: 100%;
+    padding: 8px 12px;
+    gap: 4px;
+    max-height: 100%;
+    overflow-y: auto;
+    box-sizing: border-box;
   }
   .hc-title-logo {
     margin: 0;
@@ -1769,20 +1797,21 @@
     justify-content: center;
   }
   .hc-title-logo img {
-    max-height: 52px;
+    max-height: 38px;
     width: auto;
     max-width: 100%;
   }
   .hc-title-brand {
     margin-top: 0;
-    gap: 6px;
+    gap: 5px;
+    font-size: 11px;
   }
   .hc-title-brand-logo {
-    height: 12px;
+    height: 11px;
   }
   .hc-title-stats {
     gap: 4px;
-    padding: 5px 6px;
+    padding: 4px 6px;
   }
   .hc-title-stats span {
     font-size: 8px;
@@ -1791,13 +1820,27 @@
     font-size: 12px;
   }
   .hc-title-actions {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
   }
   .hc-title-btn {
-    padding: 7px 10px;
-    font-size: 13px;
+    padding: 5px 8px;
+    min-height: 32px;
+    font-size: 12px;
     text-align: center;
+  }
+  .hc-title-config {
+    gap: 4px;
+  }
+  .hc-title-select-label {
+    font-size: 10px;
+  }
+  .hc-title-select {
+    padding: 3px 6px;
+    font-size: 12px;
+  }
+  .hc-title-seed-row {
+    margin-top: 0;
   }
   .hc-float-card {
     display: none;
@@ -2234,6 +2277,10 @@
     padding-bottom: max(6px, env(safe-area-inset-bottom, 0px));
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+  }
+
+  .hc-title-btn {
+    min-height: 30px;
   }
 }
 

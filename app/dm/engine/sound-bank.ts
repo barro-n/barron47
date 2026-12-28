@@ -170,8 +170,12 @@ export class CsSoundBank {
   }
 
   public stop(): void {
-    for (const [source, release] of this.voices) {
-      source.stop();
+    for (const [source, release] of Array.from(this.voices)) {
+      try {
+        source.stop();
+      } catch {
+        // Ignore already-stopped sources.
+      }
       release();
     }
   }

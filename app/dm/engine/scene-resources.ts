@@ -23,7 +23,7 @@ export function disposeMeshResources(
   }
   const images = new Set<ImageBitmap>();
   for (const texture of textures) {
-    const source: unknown = texture.source.data;
+    const source: unknown = texture.source?.data;
     if (typeof ImageBitmap !== "undefined" && source instanceof ImageBitmap) images.add(source);
     texture.dispose();
   }

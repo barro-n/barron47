@@ -1,0 +1,322 @@
+.earth-stars-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+  background: #000000;
+}
+
+.earth-globe-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  background: transparent;
+  pointer-events: auto;
+}
+
+.earth-globe-wrap .maplibregl-map,
+.earth-globe-wrap .maplibregl-canvas-container,
+.earth-globe-wrap .maplibregl-canvas {
+  width: 100%;
+  height: 100%;
+  outline: none;
+}
+
+/* Hide default attribution clutter while keeping the canvas sleek */
+.earth-globe-wrap .maplibregl-ctrl-bottom-right,
+.earth-globe-wrap .maplibregl-ctrl-bottom-left {
+  display: none;
+}
+
+/* SVG Leader Line */
+.earth-news-leader-svg {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 1;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+
+.earth-news-leader-glow {
+  stroke: rgba(109, 26, 44, 0.55);
+  stroke-width: 4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.earth-news-leader-line {
+  stroke: #e4e4e7;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 4 3;
+}
+
+.earth-news-leader-dot {
+  fill: #ffffff;
+  stroke: #6d1a2c;
+  stroke-width: 2;
+}
+
+.earth-news-leader-dot.is-end {
+  fill: #6d1a2c;
+  stroke: #ffffff;
+  stroke-width: 1.2;
+}
+
+/* Dynamically anchored Callout Story Cards (up to 3 simultaneous) */
+.earth-news-card {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: min(268px, calc(100vw - 24px));
+  padding: 10px 12px 9px;
+  background: rgba(7, 7, 10, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-left: 3px solid #6d1a2c;
+  color: #f4f4f6;
+  pointer-events: auto;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.6);
+  transform-origin: center center;
+  will-change: transform, opacity;
+  transition: opacity 0.14s linear;
+}
+
+.earth-news-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  line-height: 1;
+}
+
+.earth-news-country {
+  padding: 3px 6px;
+  background: #6d1a2c;
+  color: #ffffff;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.earth-news-meta {
+  color: #a1a1aa;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.earth-news-counter {
+  margin-left: auto;
+  color: #d4d4d8;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.earth-news-title {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  line-height: 1.32;
+  color: #ffffff;
+}
+
+.earth-news-summary {
+  margin: 0 0 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #d4d4d8;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.earth-news-card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 7px;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.earth-news-nav {
+  display: flex;
+  gap: 4px;
+}
+
+.earth-news-nav-btn {
+  appearance: none;
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(24, 24, 28, 0.9);
+  color: #f4f4f6;
+  font-size: 9px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.earth-news-nav-btn:hover {
+  background: #6d1a2c;
+  border-color: #ffffff;
+}
+
+/* High-specificity override so .portal-root a defaults never bleed into news links */
+.portal-root a.earth-news-link,
+.portal-root a.earth-news-link:link,
+.portal-root a.earth-news-link:visited,
+a.earth-news-link,
+a.earth-news-link:link,
+a.earth-news-link:visited {
+  display: inline-flex;
+  align-items: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #f4f4f6;
+  text-decoration: none;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  background: rgba(109, 26, 44, 0.42);
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.portal-root a.earth-news-link:hover,
+.portal-root a.earth-news-link:focus-visible,
+.portal-root a.earth-news-link:active,
+a.earth-news-link:hover,
+a.earth-news-link:focus-visible,
+a.earth-news-link:active {
+  background: #6d1a2c;
+  border-color: #ffffff;
+  color: #ffffff;
+  text-decoration: none;
+  outline: none;
+}
+
+.portal-root .earth-news-card a:not(.earth-news-link),
+.portal-root .earth-news-card a:not(.earth-news-link):visited {
+  color: #f4f4f6;
+  text-decoration: none;
+}
+
+.portal-root .earth-news-card a:not(.earth-news-link):hover {
+  background: transparent;
+  color: #ffffff;
+  text-decoration: underline;
+}
+
+.earth-globe-controls {
+  z-index: 2;
+  justify-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  pointer-events: auto;
+}
+
+.earth-globe-btn {
+  appearance: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(8, 8, 10, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #ffffff;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 14px;
+  font-weight: 800;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.earth-globe-btn:hover {
+  background: #6d1a2c;
+  border-color: #ffffff;
+}
+
+.earth-globe-btn.is-reset {
+  font-size: 9px;
+  height: 24px;
+}
+
+.earth-globe-chip {
+  appearance: none;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(8, 8, 10, 0.85);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  color: #d4d4d8;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.earth-globe-chip.is-on {
+  border-color: #6d1a2c;
+  background: rgba(109, 26, 44, 0.85);
+  color: #ffffff;
+}
+
+.earth-globe-chip:hover {
+  background: #6d1a2c;
+  border-color: #ffffff;
+  color: #ffffff;
+}
+
+@media (max-width: 780px) {
+  .earth-globe-controls {
+    justify-self: end;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .earth-globe-btn,
+  .earth-globe-btn.is-reset {
+    width: 44px;
+    height: 44px;
+  }
+
+  .earth-globe-chip {
+    margin-top: 0;
+    height: 44px;
+    padding: 0 10px;
+    font-size: 10px;
+  }
+
+  .earth-news-card {
+    width: min(272px, calc(100vw - 24px));
+    padding: 9px 11px;
+  }
+}
