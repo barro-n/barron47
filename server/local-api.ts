@@ -64,7 +64,6 @@ import {
   findUserById,
   inferUserTier,
 } from "../app/lib/user-auth";
-import { isHttpsRequest, parseCookieValue } from "../app/lib/admin-auth";
 import { writeNonOverlappingChatBackup } from "../app/lib/chat-backup";
 import { listActivity, recordActivity } from "../app/lib/activity-store";
 import {

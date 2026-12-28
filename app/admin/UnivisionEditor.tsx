@@ -54,7 +54,7 @@ type QuickPick = {
 
 const QUICK_PICKS: QuickPick[] = [
   { label: "ESPN", query: "ESPN", match: /\bespn\s*(1|hd|fhd|us|usa)?\b/i, exclude: /\b(espn\s*2|espnu|espn\s*news|deportes|plus|\+)\b/i },
-  { label: "FOX", query: "FOX", match: /\bfox\b/i, exclude: /\b(fox news|fox business|fox sports|fox deportes|fox life|fox movie|fs1|fs2)\b/i },
+  { label: "Fox News", query: "Fox News", match: /\bfox news\b/i },
   { label: "CBS", query: "CBS", match: /\bcbs\b/i, exclude: /\b(cbs sports|cbs news)\b/i },
   { label: "NBC", query: "NBC", match: /\bnbc\b/i, exclude: /\b(msnbc|cnbc|nbc sports|nbc news)\b/i },
   { label: "ABC", query: "ABC", match: /\babc\b/i, exclude: /\babc news\b/i },
@@ -256,7 +256,7 @@ export function UnivisionEditor() {
     };
   }, [loadAll, stopPreview]);
 
-  const handleSelectChannel = async (channel: PublicChannel) => {
+  const handleSelectChannel = useCallback(async (channel: PublicChannel) => {
     setSavingId(channel.id);
     setStatusMessage(null);
     setCatalogError(null);
@@ -283,7 +283,7 @@ export function UnivisionEditor() {
     } finally {
       setSavingId(null);
     }
-  };
+  }, [loadPreview]);
 
   const handleClearChannel = async () => {
     setSavingId("__clear__");
