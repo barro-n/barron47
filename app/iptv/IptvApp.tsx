@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import "./iptv.css";
 
@@ -22,19 +22,72 @@ type HubState = {
   isAdmin?: boolean;
 };
 
-type LockReason = "signin_required" | "t2_required" | "passphrase_required";
+type LockReason = "signin_required" | "t2_required";
+
+const SPLASH_MIN_MS = 3000;
+const SPLASH_FADE_MS = 650;
+
+const SPARKLES = [
+  { top: "18%", left: "14%", size: 9, delay: "0.2s", duration: "2.9s" },
+  { top: "24%", left: "82%", size: 11, delay: "0.7s", duration: "3.1s" },
+  { top: "36%", left: "26%", size: 7, delay: "1.1s", duration: "2.6s" },
+  { top: "64%", left: "18%", size: 10, delay: "0.4s", duration: "3.3s" },
+  { top: "70%", left: "78%", size: 12, delay: "0.9s", duration: "2.7s" },
+  { top: "58%", left: "62%", size: 8, delay: "1.4s", duration: "3.0s" },
+  { top: "78%", left: "42%", size: 9, delay: "0.1s", duration: "2.8s" },
+  { top: "30%", left: "68%", size: 7, delay: "1.6s", duration: "3.2s" },
+];
+
+function UnivisionSplash({ fading }: { fading: boolean }) {
+  return (
+    <div className={`iptv-splash${fading ? " is-fading" : ""}`} aria-hidden={fading}>
+      <div className="iptv-splash-bg" />
+      <div className="iptv-splash-aurora" />
+      <div className="iptv-splash-vignette" />
+      <div className="iptv-splash-sparkles">
+        {SPARKLES.map((s, idx) => (
+          <span
+            key={idx}
+            className="iptv-sparkle"
+            style={{
+              top: s.top,
+              left: s.left,
+              width: `${s.size}px`,
+              height: `${s.size}px`,
+              animationDelay: s.delay,
+              animationDuration: s.duration,
+            }}
+          />
+        ))}
+      </div>
+      <div className="iptv-splash-logo-wrap">
+        <div className="iptv-splash-logo-glow">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/univision/univisiontext.png"
+            alt="Univision"
+            className="iptv-splash-logo"
+          />
+          <div className="iptv-splash-sheen" />
+        </div>
+      </div>
+      <div className="iptv-splash-bar">
+        <div className="iptv-splash-bar-fill" />
+      </div>
+    </div>
+  );
+}
 
 export default function IptvApp() {
   const [loading, setLoading] = useState(true);
+  const [minSplashDone, setMinSplashDone] = useState(false);
+  const [splashMounted, setSplashMounted] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [configured, setConfigured] = useState(true);
   const [pinnedChannel, setPinnedChannel] = useState<PublicIptvChannel | null>(null);
   const [viewers, setViewers] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [lockReason, setLockReason] = useState<LockReason | null>(null);
-  const [passphraseInput, setPassphraseInput] = useState("");
-  const [unlockBusy, setUnlockBusy] = useState(false);
-  const [unlockError, setUnlockError] = useState<string | null>(null);
   const [streamStatus, setStreamStatus] = useState<"idle" | "connecting" | "playing" | "error">("idle");
   const [streamError, setStreamError] = useState<string | null>(null);
 
@@ -209,40 +262,28 @@ export default function IptvApp() {
     };
   }, [destroyPlayer]);
 
-  const handleUnlock = useCallback(
-    async (e: FormEvent) => {
-      e.preventDefault();
-      setUnlockBusy(true);
-      setUnlockError(null);
-      try {
-        const res = await fetch("/api/iptv/unlock", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ passphrase: passphraseInput }),
-        });
-        const data = (await res.json().catch(() => ({}))) as { error?: string };
-        if (!res.ok) {
-          setUnlockError(data.error || "Invalid passphrase.");
-          return;
-        }
-        setPassphraseInput("");
-        setLockReason(null);
-        setLoading(true);
-        await loadState();
-      } catch {
-        setUnlockError("Network error while verifying passphrase.");
-      } finally {
-        setUnlockBusy(false);
-      }
-    },
-    [passphraseInput, loadState],
-  );
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      setMinSplashDone(true);
+    }, SPLASH_MIN_MS);
+    return () => window.clearTimeout(t);
+  }, []);
 
-  // Access gate (Sign in / T2 verification / 6-word hyphenated passphrase)
+  const splashFading = minSplashDone && !loading;
+
+  useEffect(() => {
+    if (!splashFading) return;
+    const t = window.setTimeout(() => {
+      setSplashMounted(false);
+    }, SPLASH_FADE_MS);
+    return () => window.clearTimeout(t);
+  }, [splashFading]);
+
+  // Access gate (Sign in / T2 verification)
   if (lockReason) {
     return (
       <div className="iptv-root">
+        {splashMounted ? <UnivisionSplash fading={splashFading} /> : null}
         <div className="iptv-topbar">
           <div className="iptv-topbar-left">
             <span className="iptv-brand-badge">UNIVISION</span>
@@ -263,57 +304,25 @@ export default function IptvApp() {
                 <h2>Sign in required</h2>
               </div>
               <p className="iptv-connect-sub">
-                Univision requires a verified Tier 2 account and a personal 6-word passphrase from the admin.
+                Univision requires a verified Tier 2 account.
               </p>
               <a className="iptv-primary-btn iptv-link-btn" href="/login?next=/iptv">
                 Sign In
               </a>
             </div>
-          ) : lockReason === "t2_required" ? (
+          ) : (
             <div className="iptv-connect-card">
               <div className="iptv-brand">
                 <span className="iptv-brand-badge">UNIVISION</span>
                 <h2>Tier 2 verification required</h2>
               </div>
               <p className="iptv-connect-sub">
-                Upgrade and verify your email on your Account page to receive access to Univision.
+                Upgrade and verify your email on your Account page to access Univision.
               </p>
               <a className="iptv-primary-btn iptv-link-btn" href="/account">
                 Go to Account
               </a>
             </div>
-          ) : (
-            <form className="iptv-connect-card" onSubmit={handleUnlock}>
-              <div className="iptv-brand">
-                <span className="iptv-brand-badge">UNIVISION</span>
-                <h2>Enter Passphrase</h2>
-              </div>
-              <p className="iptv-connect-sub">
-                Ask{" "}
-                <Link
-                  href="/u/barron"
-                  style={{ color: "#6d1a2c", fontWeight: 600, textDecoration: "underline" }}
-                >
-                  Barron
-                </Link>{" "}
-                for your unique passphrase.
-              </p>
-              <div className="iptv-field">
-                <label htmlFor="tv-passphrase">Passphrase</label>
-                <input
-                  id="tv-passphrase"
-                  type="text"
-                  placeholder="word-word-word-word-word-word"
-                  value={passphraseInput}
-                  onChange={(e) => setPassphraseInput(e.target.value)}
-                  autoComplete="off"
-                />
-              </div>
-              {unlockError ? <div className="iptv-error-box">{unlockError}</div> : null}
-              <button type="submit" className="iptv-primary-btn" disabled={unlockBusy}>
-                {unlockBusy ? "Verifying…" : "Unlock Univision"}
-              </button>
-            </form>
           )}
         </div>
       </div>
@@ -322,6 +331,7 @@ export default function IptvApp() {
 
   return (
     <div className="iptv-root">
+      {splashMounted ? <UnivisionSplash fading={splashFading} /> : null}
       <div className="iptv-topbar">
         <div className="iptv-topbar-left">
           <span className="iptv-brand-badge">UNIVISION</span>

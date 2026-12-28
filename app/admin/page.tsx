@@ -84,7 +84,6 @@ type ManagedUser = {
   flag?: string | null;
   createdAt?: string;
   lastSeenAt?: string | null;
-  tvPassphrase?: string | null;
 };
 
 type ManagedLeaderboardEntry = {
@@ -3009,43 +3008,6 @@ export default function AdminPage() {
                                   {isOnlineNow ? "● " : ""}Last online: {lastOnlineLabel}
                                 </span>
                               </div>
-                              {u.tvPassphrase ? (
-                                <div
-                                  style={{
-                                    display: "flex",
-                                    alignItems: "center",
-                                    gap: "6px",
-                                    marginTop: "4px",
-                                    fontSize: "11px",
-                                    flexWrap: "wrap",
-                                  }}
-                                >
-                                  <span style={{ opacity: 0.72, fontWeight: 600 }}>Univision Passphrase:</span>
-                                  <code
-                                    style={{
-                                      padding: "1px 6px",
-                                      background: "#f4f4f6",
-                                      border: "1px solid #d4d4d8",
-                                      fontSize: "11px",
-                                    }}
-                                  >
-                                    {u.tvPassphrase}
-                                  </code>
-                                  <button
-                                    type="button"
-                                    className="admin-btn-ghost"
-                                    style={{ padding: "1px 6px", fontSize: "10px" }}
-                                    onClick={() => {
-                                      if (u.tvPassphrase && navigator.clipboard) {
-                                        void navigator.clipboard.writeText(u.tvPassphrase);
-                                        setStatusMessage(`Copied Univision passphrase for ${u.username}.`);
-                                      }
-                                    }}
-                                  >
-                                    Copy
-                                  </button>
-                                </div>
-                              ) : null}
                             </div>
                           </div>
 

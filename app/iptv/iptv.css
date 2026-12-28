@@ -788,3 +788,269 @@
     order: 1;
   }
 }
+
+/* Cinematic Univision splash screen */
+.iptv-root {
+  position: relative;
+}
+
+.iptv-splash {
+  position: absolute;
+  inset: 0;
+  z-index: 50;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #0a0418;
+  opacity: 1;
+  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s ease;
+}
+
+.iptv-splash.is-fading {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.iptv-splash-bg {
+  position: absolute;
+  inset: -4%;
+  background-image: url("/univision/univisionbg.png");
+  background-size: cover;
+  background-position: center;
+  animation: iptv-bg-drift 9s ease-in-out infinite alternate;
+  will-change: transform;
+}
+
+.iptv-splash-aurora {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(ellipse 70% 45% at 35% 18%, rgba(20, 240, 175, 0.22), transparent 65%),
+    radial-gradient(ellipse 65% 42% at 62% 85%, rgba(255, 24, 150, 0.26), transparent 65%),
+    linear-gradient(180deg, rgba(6, 4, 22, 0.12) 0%, rgba(12, 5, 32, 0.26) 50%, rgba(18, 4, 28, 0.38) 100%);
+  mix-blend-mode: screen;
+  animation: iptv-aurora-pulse 5.5s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+.iptv-splash-vignette {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at center, transparent 42%, rgba(4, 2, 12, 0.58) 100%);
+  pointer-events: none;
+}
+
+.iptv-splash-sparkles {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.iptv-sparkle {
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  background: #ffffff;
+  clip-path: polygon(
+    50% 0%,
+    60% 40%,
+    100% 50%,
+    60% 60%,
+    50% 100%,
+    40% 60%,
+    0% 50%,
+    40% 40%
+  );
+  opacity: 0;
+  filter: drop-shadow(0 0 6px rgba(255, 90, 195, 0.95));
+  animation: iptv-sparkle-twinkle 2.8s ease-in-out infinite;
+}
+
+.iptv-splash-logo-wrap {
+  position: relative;
+  z-index: 2;
+  width: min(78%, 560px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  animation:
+    iptv-logo-enter 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards,
+    iptv-logo-float 3.6s ease-in-out 1.2s infinite;
+  will-change: transform, opacity, filter;
+}
+
+.iptv-splash-logo-glow {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  filter:
+    drop-shadow(0 0 18px rgba(255, 0, 150, 0.72))
+    drop-shadow(0 0 42px rgba(20, 240, 180, 0.45))
+    drop-shadow(0 12px 28px rgba(0, 0, 0, 0.65));
+  animation: iptv-glow-breathe 2.6s ease-in-out infinite alternate;
+}
+
+.iptv-splash-logo {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+  pointer-events: none;
+}
+
+.iptv-splash-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  -webkit-mask-image: url("/univision/univisiontext.png");
+  mask-image: url("/univision/univisiontext.png");
+  -webkit-mask-size: contain;
+  mask-size: contain;
+  -webkit-mask-repeat: no-repeat;
+  mask-repeat: no-repeat;
+  -webkit-mask-position: center;
+  mask-position: center;
+  background: linear-gradient(
+    115deg,
+    transparent 32%,
+    rgba(255, 255, 255, 0.78) 48%,
+    rgba(190, 255, 240, 0.55) 54%,
+    transparent 68%
+  );
+  background-size: 260% 100%;
+  background-position: 140% 0;
+  animation: iptv-logo-sheen 2.8s ease-in-out 0.35s infinite;
+}
+
+.iptv-splash-bar {
+  position: absolute;
+  left: 50%;
+  bottom: 34px;
+  transform: translateX(-50%);
+  width: min(56%, 280px);
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  overflow: hidden;
+  z-index: 2;
+}
+
+.iptv-splash-bar-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ff1ea1, #ffffff, #14f0b4);
+  transform-origin: left center;
+  animation: iptv-bar-progress 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes iptv-bg-drift {
+  0% {
+    transform: scale(1.02) translate3d(-1%, -0.8%, 0);
+  }
+  100% {
+    transform: scale(1.1) translate3d(1%, 0.8%, 0);
+  }
+}
+
+@keyframes iptv-aurora-pulse {
+  0% {
+    opacity: 0.6;
+    transform: translateY(-2%);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(2%);
+  }
+}
+
+@keyframes iptv-logo-enter {
+  0% {
+    opacity: 0;
+    transform: scale(0.84) translateY(20px);
+    filter: blur(8px);
+  }
+  65% {
+    opacity: 1;
+    filter: blur(0);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+    filter: blur(0);
+  }
+}
+
+@keyframes iptv-logo-float {
+  0%,
+  100% {
+    transform: scale(1) translateY(0);
+  }
+  50% {
+    transform: scale(1.022) translateY(-6px);
+  }
+}
+
+@keyframes iptv-glow-breathe {
+  0% {
+    filter:
+      drop-shadow(0 0 14px rgba(255, 0, 150, 0.62))
+      drop-shadow(0 0 32px rgba(20, 240, 180, 0.34))
+      drop-shadow(0 12px 28px rgba(0, 0, 0, 0.65));
+  }
+  100% {
+    filter:
+      drop-shadow(0 0 26px rgba(255, 30, 175, 0.92))
+      drop-shadow(0 0 56px rgba(20, 240, 180, 0.58))
+      drop-shadow(0 14px 32px rgba(0, 0, 0, 0.72));
+  }
+}
+
+@keyframes iptv-logo-sheen {
+  0% {
+    background-position: 140% 0;
+  }
+  60%,
+  100% {
+    background-position: -120% 0;
+  }
+}
+
+@keyframes iptv-sparkle-twinkle {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.4) rotate(0deg);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.15) rotate(45deg);
+  }
+}
+
+@keyframes iptv-bar-progress {
+  0% {
+    transform: scaleX(0);
+  }
+  100% {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .iptv-splash-bg,
+  .iptv-splash-aurora,
+  .iptv-splash-logo-wrap,
+  .iptv-splash-logo-glow,
+  .iptv-splash-sheen,
+  .iptv-sparkle,
+  .iptv-splash-bar-fill {
+    animation: none !important;
+  }
+}

@@ -60,15 +60,7 @@ import {
   tunePinnedHub,
 } from "../app/lib/iptv-hub";
 import {
-  TV_ACCESS_COOKIE,
-  buildTvAccessCookie,
-  createTvAccessToken,
-  verifyTvAccessToken,
-  verifyTvPassphrase,
-} from "../app/lib/tv-access";
-import {
   findUserById,
-  getUserSessionSecret,
   inferUserTier,
 } from "../app/lib/user-auth";
 import { isHttpsRequest, parseCookieValue } from "../app/lib/admin-auth";
@@ -2121,7 +2113,7 @@ export function handleLocalContentRequest(
     }
   }
 
-  // 4c. Univision single-upstream shared TV Hub (T2 verified + 6-word passphrase gated)
+  // 4c. Univision single-channel shared TV Hub (T2 verified gated, admin bypass)
   if (url.pathname.startsWith("/api/iptv/")) {
     if (!isSameOriginRequest(reqHeaders)) {
       sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
@@ -2154,67 +2146,12 @@ export function handleLocalContentRequest(
           liveUser.emailVerified,
       );
 
-    if (url.pathname === "/api/iptv/unlock" && req.method === "POST") {
-      if (!isAdmin && !isT2Verified) {
-        req.resume();
-        sendJson(res, 403, {
-          locked: true,
-          reason: "t2_required",
-          error: "A verified Tier 2 account is required to access Univision.",
-        });
-        return;
-      }
-      void readRequestBody(req)
-        .then((buf) => {
-          const body = JSON.parse(buf.toString("utf8")) as { passphrase?: string };
-          const rawPhrase = String(body.passphrase ?? "");
-          if (!isAdmin && !localBypass) {
-            if (!liveUser || !verifyTvPassphrase(rawPhrase, liveUser.tvPassphrase)) {
-              sendJson(res, 403, {
-                locked: true,
-                reason: "passphrase_required",
-                error: "Passphrase does not match your account.",
-              });
-              return;
-            }
-          }
-          const secret = getUserSessionSecret();
-          const userId = liveUser?.id ?? sessionUser?.id ?? "local-dev";
-          if (!secret) {
-            sendJson(res, 503, { error: "SESSION_SECRET is not configured." });
-            return;
-          }
-          const token = createTvAccessToken(userId, secret);
-          const cookie = buildTvAccessCookie(token, isHttpsRequest(reqHeaders));
-          res.setHeader("Set-Cookie", cookie);
-          sendJson(res, 200, { ok: true, unlocked: true });
-        })
-        .catch(() => sendJson(res, 400, { error: "Invalid request body." }));
-      return;
-    }
-
     if (!isAdmin && !isT2Verified) {
       sendJson(res, 403, {
         locked: true,
         reason: "t2_required",
         isAdmin,
         error: "A verified Tier 2 account is required to access Univision.",
-      });
-      return;
-    }
-
-    const tvCookie = parseCookieValue(reqHeaders.cookie, TV_ACCESS_COOKIE);
-    const hasTvAccess =
-      isAdmin ||
-      localBypass ||
-      verifyTvAccessToken(tvCookie, liveUser?.id ?? sessionUser?.id ?? "", getUserSessionSecret());
-
-    if (!hasTvAccess) {
-      sendJson(res, 403, {
-        locked: true,
-        reason: "passphrase_required",
-        isAdmin,
-        error: "Enter your 6-word passphrase to unlock Univision.",
       });
       return;
     }
