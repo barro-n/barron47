@@ -2114,6 +2114,12 @@ export class DmEngine {
   }
 
   private updateVisibleBots(): void {
+    if (this.mode === "public-dm") {
+      for (const bot of this.bots) {
+        bot.root.visible = false;
+      }
+      return;
+    }
     this.camera.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(
       this.viewProjection.multiplyMatrices(this.camera.projectionMatrix, this.camera.matrixWorldInverse),

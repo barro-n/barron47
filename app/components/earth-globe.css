@@ -319,4 +319,8 @@ a.earth-news-link:active {
     width: min(272px, calc(100vw - 24px));
     padding: 9px 11px;
   }
+
+  .earth-news-summary {
+    -webkit-line-clamp: 1;
+  }
 }

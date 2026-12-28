@@ -79,7 +79,6 @@ function smoothOpacity(dot: number): number {
   return t * t * (3 - 2 * t);
 }
 
-const CARD_GAP = 14;
 const PORTAL_OBSTACLES = ".portal-header, .portal-rail, .earth-globe-controls, .portal-hc-toast, .win-chat, .portal-footer";
 
 function storySeed(id: string): number {
@@ -97,9 +96,12 @@ function positionCards(
 ): CardPlacement[] {
   const placed: CardPlacement[] = [];
   const padding = mobile ? 12 : 18;
+  const gap = mobile ? 8 : 14;
   const bounds = { left: padding, top: padding, right: width - padding, bottom: height - padding };
   // Assign one story to each side first, then give the third a position over the globe.
-  const ordered = [...cards].sort((a, b) => storySeed(a.id) - storySeed(b.id));
+  // Matching the outward cards to their side of the viewport reduces crossed leader lines.
+  const ordered = [...cards].sort((a, b) => a.ptX - b.ptX);
+  if (ordered.length === 3) [ordered[1], ordered[2]] = [ordered[2], ordered[1]];
   const lanes = [0.14, 0.86, 0.5];
 
   for (const [index, card] of ordered.entries()) {
@@ -120,8 +122,8 @@ function positionCards(
     const xs = [x, bounds.left, maxX];
     const ys = [y, bounds.top, maxY];
     for (const rect of blocked) {
-      xs.push(rect.left - CARD_GAP - card.w, rect.right + CARD_GAP);
-      ys.push(rect.top - CARD_GAP - card.h, rect.bottom + CARD_GAP);
+      xs.push(rect.left - gap - card.w, rect.right + gap);
+      ys.push(rect.top - gap - card.h, rect.bottom + gap);
     }
 
     let nearest: { x: number; y: number } | null = null;
@@ -132,8 +134,8 @@ function positionCards(
         const candidateY = clamp(rawY, bounds.top, maxY);
         const score = Math.abs(candidateX - x) * 2 + Math.abs(candidateY - y);
         if (score >= bestScore || blocked.some((rect) =>
-          candidateX < rect.right + CARD_GAP && candidateX + card.w > rect.left - CARD_GAP &&
-          candidateY < rect.bottom + CARD_GAP && candidateY + card.h > rect.top - CARD_GAP
+          candidateX < rect.right + gap && candidateX + card.w > rect.left - gap &&
+          candidateY < rect.bottom + gap && candidateY + card.h > rect.top - gap
         )) continue;
         nearest = { x: candidateX, y: candidateY };
         bestScore = score;
@@ -236,6 +238,7 @@ export default function EarthGlobe() {
       svg.style.opacity = "0";
       for (const el of cardRefsMap.current.values()) {
         el.style.opacity = "0";
+        el.style.visibility = "hidden";
         el.style.pointerEvents = "none";
       }
       for (const lr of leaderRefsMap.current.values()) {
@@ -292,22 +295,10 @@ export default function EarthGlobe() {
       if (!card) continue;
 
       const alpha = item.story.id === pinnedId ? Math.max(0.18, smoothOpacity(item.rawDot)) : smoothOpacity(item.rawDot);
-      if (alpha <= 0.01) {
-        card.style.opacity = "0";
-        card.style.pointerEvents = "none";
-        const lr = leaderRefsMap.current.get(item.story.id);
-        if (lr?.group) lr.group.style.opacity = "0";
-        continue;
-      }
+      if (alpha <= 0.01) continue;
 
       const pt = map.project(item.story.coords);
-      if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) {
-        card.style.opacity = "0";
-        card.style.pointerEvents = "none";
-        const lr = leaderRefsMap.current.get(item.story.id);
-        if (lr?.group) lr.group.style.opacity = "0";
-        continue;
-      }
+      if (pt.x < -30 || pt.x > w + 30 || pt.y < -30 || pt.y > h + 30) continue;
 
       cards.push({
         id: item.story.id,
@@ -328,6 +319,7 @@ export default function EarthGlobe() {
     for (const [id, card] of cardRefsMap.current.entries()) {
       if (!placedSet.has(id)) {
         card.style.opacity = "0";
+        card.style.visibility = "hidden";
         card.style.pointerEvents = "none";
       }
     }
@@ -345,6 +337,7 @@ export default function EarthGlobe() {
         const yDrift = (1 - p.alpha) * 10;
         card.style.transform = `translate3d(${p.x.toFixed(1)}px, ${(p.y + yDrift).toFixed(1)}px, 0) scale(${scale.toFixed(3)})`;
         card.style.opacity = p.alpha.toFixed(3);
+        card.style.visibility = "visible";
         card.style.pointerEvents = p.alpha > 0.14 ? "auto" : "none";
       }
 
@@ -797,7 +790,7 @@ export default function EarthGlobe() {
               ref={(el) => setCardRef(story.id, el)}
               className="earth-news-card"
               aria-label={`World news dispatch for ${story.country}`}
-              style={{ opacity: 0, pointerEvents: "none" }}
+              style={{ opacity: 0, visibility: "hidden", pointerEvents: "none" }}
             >
               <div className="earth-news-card-head">
                 <span className="earth-news-country">{story.country}</span>

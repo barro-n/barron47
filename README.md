@@ -1,48 +1,112 @@
 # barron47
 
-A self-hosted workspace built with React, TypeScript and vinext. The home page
-starts with no open apps. Small screens show one window at a
-time. The sidebar restores an open app or launches a closed one.
+Self-hosted multi-app web server built on React 19, TypeScript, Vite 8, and `vinext` (Next.js App Router conventions). Runs on a single Node/Ubuntu host behind Caddy and Cloudflare.
 
-## Using the workspace
+## Stack
 
-- Search apps with Command-K or Ctrl-K. Use the arrow keys and Enter to launch.
-- Drag a title bar to either side, a corner or the top. Double-click to maximize
-  or restore. Resize from any edge or corner.
-- Alt + 1 through 4 opens apps in sidebar order. Alt + arrow keys snap left or
-  right, maximize or restore (up), and minimize (down).
-- Direct links open a single maximized app. The Cartesian Intercept uses
-  `/intercept?item=…` and Shelf uses `/shelf?movie=…&play=1&t=90`. Admin remains a
-  separate page at `/admin`.
+- **Frontend:** React 19, TypeScript 5.9, CSS (no component library)
+- **Bundler / Router:** Vite 8, `vinext` (`@cloudflare/vite-plugin` target config in `vite.config.ts`)
+- **Runtime API:** `server/local-api.ts` (mounted by `vite.config.ts` in dev and preview/start)
+- **3D / Maps / Media:** `three`, `maplibre-gl`, `hls.js`
+- **Persistence:** JSON files on disk via `app/lib/json-store.ts` (atomic writes)
+- **Tests:** Node built-in test runner (`node --experimental-strip-types --test`)
 
-## Running locally
+## Requirements
 
-Use Node.js 22.13 or newer. Run `npm ci` followed by `npm run dev` and
-open the URL printed by vinext. Run `npm run build` for production output.
+- Node.js >= 22.13.0
+- npm
 
-The Vite development and preview middleware handles local media streaming,
-uploads and content indexing. It defaults to `media/`, `uploads/` and
-`data/content-index.json`. Set `MEDIA_DIR`, `UPLOADS_DIR` and `DATA_DIR`
-to use other locations. Catalog metadata and poster images are separate
-from the video files. A standalone Worker deployment needs its own storage
-and streaming endpoints for local media.
+## Local Development
 
-## Extending the desktop
+```sh
+npm ci
+npm run dev
+```
 
-Register each app in `app/workspace/apps.ts` and its icon in `Icon.tsx`.
-Add the component to the Content switch in `Workspace.tsx`. Use the
-`panel` CSS container for responsive styles. Keep global keyboard handlers
-scoped to the focused app. The Entry component handles incoming links,
-and `layout.ts` handles window geometry relative to the desktop.
+Open the local URL printed by `vinext`. Production build and start:
 
-## Checks
+```sh
+npm run build
+npm run start
+```
 
-Run `npm run typecheck`, `npm run lint` and `npm test`. The test command
-builds the site before testing the rendered routes, window geometry, deep
-links, admin security and app logic.
+## Checks & Tests
 
-After changing Worker runtime configuration, build and then regenerate types.
+```sh
+npm run typecheck
+npm run lint
+npm test
+```
+
+`npm test` runs `npm run build` followed by `node --experimental-strip-types --test tests/*.test.mjs`.
+
+If Worker runtime configuration changes, regenerate types after building:
 
 ```sh
 WRANGLER_LOG_PATH=.wrangler/types.log npx wrangler types worker-configuration.d.ts --config dist/server/wrangler.json --include-env false
 ```
+
+## Environment Variables
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `DATA_DIR` | `./data` | Directory for JSON stores (users, chat, content index, leaderboards, IPTV config, feature requests/bug reports) |
+| `MEDIA_DIR` | `./media` | Video files served by Shelf |
+| `UPLOADS_DIR` | `./uploads` | Chunked upload staging directory |
+| `SESSION_SECRET` | — | HMAC signing secret (16+ chars) for user/admin sessions |
+| `RESEND_API_KEY` | — | Optional email delivery for Tier 2 verification and feedback forms |
+| `IPTV_SERVER` | — | Optional fallback Xtream server URL if `data/iptv-config.json` is absent |
+| `IPTV_USERNAME` | — | Optional fallback Xtream username |
+| `IPTV_PASSWORD` | — | Optional fallback Xtream password |
+
+Runtime files under `data/` and `media/` are excluded from version control and should not be edited directly while the server is running.
+
+## Routes & Apps
+
+| Route | Directory | Notes |
+| --- | --- | --- |
+| `/` | `app/page.tsx`, `app/components/PortalWorkspace.tsx` | Main windowing shell, 3D MapLibre globe background (`EarthGlobe.tsx`), live world news overlay (`/api/globe-news`) |
+| `/intercept` | `app/reader/` | Articles/PDFs, Wordle, Spelling Bee, daily Crossword & Mini |
+| `/shelf` | `app/shelf/` | Video library, chunked uploads, subtitle import (SRT/ASS/SSA/VTT), custom player |
+| `/iptv` | `app/iptv/` | Univision single-channel HLS relay (verified Tier 2 / admin gated) |
+| `/dm` | `app/dm/` | Constant Strike 2 — procedural Three.js Switchyard map, procedural weapon viewmodels and bot rigs, public HTTP-polled Deathmatch lobby (`public-dm`) and bot mode (`bots`) |
+| `/highcard` | `app/highcard/` | Pure TS game engine under `app/highcard/engine/` (zero React/DOM imports) + React UI |
+| `/tetris` | `app/tetris/` | Tetris with SRS kicks, hold, 7-bag RNG, and leaderboard |
+| `/typesite` | `app/typesite/` | Typing test and leaderboard |
+| `/canvas` | `app/canvas/` | Shared stroke-based drawing board |
+| `/barrongpt` | `app/barrongpt/` | Chat client backed by configured Ollama endpoint |
+| `/docs` | `app/docs/` | Markdown/document viewer (plain `<a>` links inside `app/docs/*`) |
+| `/account`, `/login`, `/signup`, `/u/:username` | `app/account/`, `app/login/`, `app/signup/`, `app/u/` | Auth, Tier 2 email verification, user profiles |
+| `/admin` | `app/admin/` | User management, content index, Shelf uploads, Univision source/channel picker + preview, showcards, health |
+
+Deep links accept `?app=<id>` and app-specific parameters defined in `app/deep-link.ts` (for example `/shelf?movie=<id>&play=1&t=90` and `/intercept?item=<id>`).
+
+## API Structure
+
+Most endpoints live in `server/local-api.ts`. Static paths must be matched before prefix paths (e.g., `/api/users/search` before `/api/users/`). Mutations enforce `isSameOriginRequest`, and admin routes enforce `authorizeAdminRole` / `authorizeAdminMutation` from `app/lib/admin-http.ts`.
+
+Selected endpoint groups:
+
+- **Auth & users:** `/api/auth/{session,login,logout,register,profile,upgrade,verify-email}`, `/api/users/*`, `/api/admin/users/*`
+- **Content & media:** `/api/admin/index`, `/api/shelf/*`, `/api/admin/showcards`
+- **Globe news:** `GET /api/globe-news` (BBC World + NPR World RSS, 15 min cache, country coordinate matching)
+- **Daily games:** `/api/wordle/{today,guess}`, `/api/spelling-bee/{today,guess}`, `/api/crossword/{today,check}` (rolls daily at 12:00 PM CST / 18:00 UTC)
+- **Constant Strike 2 lobby:** `GET /api/dm/lobby/status`, `POST /api/dm/lobby/{join,sync,event,leave}` (single in-memory Deathmatch room, max 12 players, 8s idle prune, no WebSockets required)
+- **Univision HLS relay:** `/api/admin/iptv`, `/api/admin/iptv/{catalog,channel,epg}`, `/api/iptv/{state,tune,leave,quick-picks,switch,hub/manifest.m3u8,hub/seg}`
+- **Feedback:** `POST /api/feature-request` (`kind: "feature" | "bug"`, persisted to `data/feature-requests.json`)
+
+## Adding an App
+
+1. Create `app/<id>/` with `<Name>App.tsx`, `<id>.css`, and `page.tsx` returning `<PortalWorkspace initialApp="<id>" />`.
+2. Register metadata in `app/workspace/apps.ts` (use `devOnly: true` while in progress).
+3. Add the app ID and any aliases in `app/deep-link.ts`.
+4. Lazy-load and mount it inside `AppBody` in `app/components/PortalWorkspace.tsx`.
+5. Add an icon entry in `app/workspace/Icon.tsx` if needed.
+
+## Architecture Notes
+
+- `app/highcard/engine/` and `app/dm/engine/lobby-store.ts` contain zero React or DOM imports so Node can test them directly without a browser.
+- Switchyard (`app/dm/engine/switchyard.ts`, `app/dm/engine/switchyard-scene.ts`) and all CS2 weapon/operator models (`app/cs2/engine/viewmodels.ts`, `app/dm/engine/dm-game.ts`) are procedural Three.js geometry with no `.glb` assets. Audio files live under `public/audio/`.
+- `typesite/` is a nested git working tree; keep edits out of it unless working directly in that repository.
+- `worker/index.ts` is referenced by `@cloudflare/vite-plugin` in `vite.config.ts`.
+- Read `ARCHITECTURE.md` before changing server topology, storage paths, or reverse-proxy behavior.
