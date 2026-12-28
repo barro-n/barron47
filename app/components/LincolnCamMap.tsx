@@ -15,7 +15,7 @@ type TrafficCamera = {
 
 // Downtown Lincoln, NE
 const DEFAULT_CENTER = { lat: 40.8136, lng: -96.7026 };
-const DEFAULT_ZOOM = 12;
+const DEFAULT_ZOOM = 14;
 const MIN_ZOOM = 11;
 const MAX_ZOOM = 16;
 const TILE_SIZE = 256;
@@ -48,6 +48,8 @@ export default function LincolnCamMap() {
   const [winPos, setWinPos] = useState<{ x: number; y: number } | null>(null);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
+  const wheelAccumRef = useRef<number>(0);
+  const wheelResetRef = useRef<number | null>(null);
   const winDragRef = useRef<{
     startX: number;
     startY: number;
@@ -185,12 +187,34 @@ export default function LincolnCamMap() {
     }
   }, []);
 
-  const handleWheel = useCallback((e: React.WheelEvent<HTMLDivElement>) => {
-    if (e.deltaY === 0) return;
-    setZoom((z) => {
-      const next = e.deltaY < 0 ? z + 1 : z - 1;
-      return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, next));
-    });
+  // Native non-passive wheel listener so trackpad pinch-to-zoom (ctrlKey+wheel)
+  // zooms the map instead of zooming the entire browser page.
+  useEffect(() => {
+    const el = mapRef.current;
+    if (!el) return;
+    const onNativeWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.deltaY === 0) return;
+      const step = e.ctrlKey ? e.deltaY * 1.4 : e.deltaY;
+      wheelAccumRef.current += step;
+      if (wheelResetRef.current !== null) window.clearTimeout(wheelResetRef.current);
+      wheelResetRef.current = window.setTimeout(() => {
+        wheelAccumRef.current = 0;
+        wheelResetRef.current = null;
+      }, 140);
+
+      const threshold = 45;
+      if (Math.abs(wheelAccumRef.current) >= threshold) {
+        const dir = wheelAccumRef.current < 0 ? 1 : -1;
+        wheelAccumRef.current = 0;
+        setZoom((z) => Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z + dir)));
+      }
+    };
+    el.addEventListener("wheel", onNativeWheel, { passive: false });
+    return () => {
+      el.removeEventListener("wheel", onNativeWheel);
+      if (wheelResetRef.current !== null) window.clearTimeout(wheelResetRef.current);
+    };
   }, []);
 
   return (
@@ -203,7 +227,6 @@ export default function LincolnCamMap() {
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        onWheel={handleWheel}
       >
         {tiles.map((t) => (
           /* eslint-disable-next-line @next/next/no-img-element */
@@ -338,6 +361,22 @@ export default function LincolnCamMap() {
                     target="_blank"
                     rel="noopener noreferrer"
                     className="lcam-link-btn primary"
+                    onClick={(e) => {
+                      if (!selectedCamera.photoUrl) return;
+                      const w = 720;
+                      const h = 520;
+                      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
+                      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - h) / 2));
+                      const popup = window.open(
+                        selectedCamera.photoUrl,
+                        `lincoln_cam_${selectedCamera.id}`,
+                        `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
+                      );
+                      if (popup) {
+                        e.preventDefault();
+                        popup.focus();
+                      }
+                    }}
                   >
                     Open Live Snapshot ↗
                   </a>
@@ -348,9 +387,6 @@ export default function LincolnCamMap() {
         </div>
       ) : null}
 
-      <div className="lcam-badge">
-        Lincoln, NE · {cameras.length} cams · Esri Dark Gray Canvas
-      </div>
     </>
   );
 }
