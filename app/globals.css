@@ -43,7 +43,6 @@ button {
    ============================================================================ */
 .swiss-shell:not(.workspace) .shelf-app *,
 .swiss-shell:not(.workspace) .tci-paper *,
-.swiss-shell:not(.workspace) .news-deck *,
 .swiss-shell:not(.workspace) .tetris-app * {
   border-radius: 0 !important;
 }
@@ -282,86 +281,6 @@ button {
 .swiss-shell:not(.workspace) .tci-figure img,
 .swiss-shell:not(.workspace) .tci-lead-media img {
   border: 1px solid var(--rule-strong);
-}
-
-/* Wire (NewsApp) */
-.swiss-shell:not(.workspace) .news-deck {
-  --deck-accent: var(--accent);
-  --deck-ui-accent: var(--accent);
-  --deck-bg: var(--bg);
-  --deck-surface: var(--bg-alt);
-  --deck-surface-2: var(--bg-deep);
-  --deck-border: var(--rule);
-  --deck-text: var(--ink);
-  --deck-muted: var(--muted);
-  background: var(--bg);
-  color: var(--ink);
-  min-height: 0;
-}
-
-.swiss-shell:not(.workspace) .news-callsign,
-.swiss-shell:not(.workspace) .news-btn.active,
-.swiss-shell:not(.workspace) .news-tab.active,
-.swiss-shell:not(.workspace) .news-tab:hover,
-.swiss-shell:not(.workspace) .news-tuner button {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-}
-
-.swiss-shell:not(.workspace) .news-quote span,
-.swiss-shell:not(.workspace) .news-clock,
-.swiss-shell:not(.workspace) .news-hud-tag,
-.swiss-shell:not(.workspace) .news-wire-title strong,
-.swiss-shell:not(.workspace) .news-tuner label {
-  color: var(--ink);
-}
-
-.swiss-shell:not(.workspace) .news-quote,
-.swiss-shell:not(.workspace) .news-btn,
-.swiss-shell:not(.workspace) .news-mini-btn,
-.swiss-shell:not(.workspace) .news-tab,
-.swiss-shell:not(.workspace) .news-channel-btn {
-  background: transparent;
-  border-color: var(--rule);
-  color: var(--ink);
-}
-
-.swiss-shell:not(.workspace) .news-channel-btn.active {
-  background: var(--bg-deep);
-  border-color: var(--accent);
-  color: var(--ink);
-}
-
-.swiss-shell:not(.workspace) .news-tuner input {
-  background: var(--bg);
-  border-color: var(--rule-strong);
-  color: var(--ink);
-}
-
-.swiss-shell:not(.workspace) .news-wire-item {
-  background: var(--bg);
-  border-bottom: 1px solid var(--rule);
-  color: var(--ink);
-}
-
-.swiss-shell:not(.workspace) .news-wire-item:hover {
-  background: var(--bg-alt);
-}
-
-.swiss-shell:not(.workspace) .news-ticker {
-  background: var(--bg-deep);
-  border-color: var(--rule);
-  color: var(--ink);
-}
-
-.swiss-shell:not(.workspace) .news-ticker-badge {
-  background: var(--accent);
-  color: var(--accent-ink);
-}
-
-.swiss-shell:not(.workspace) .news-ticker-entry {
-  color: var(--ink);
 }
 
 /* Tetris */

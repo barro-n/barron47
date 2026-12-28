@@ -49,6 +49,7 @@ import {
   clearIptvConfig,
   clearPinnedChannel,
   getActiveHubState,
+  getAdminQuickPicks,
   getChannelEpg,
   getHubManifest,
   getHubSegment,
@@ -65,7 +66,6 @@ import {
   inferUserTier,
 } from "../app/lib/user-auth";
 import { writeNonOverlappingChatBackup } from "../app/lib/chat-backup";
-import { listActivity, recordActivity } from "../app/lib/activity-store";
 import {
   checkBarronGptAvailable,
   generateBarronReplyAsync,
@@ -1277,12 +1277,6 @@ export function handleLocalContentRequest(
           };
           const next = [...current, msg].slice(-200);
           writeChat(next);
-          recordActivity({
-            type: "chat",
-            text: `${username} posted in barron47 chat`,
-            dedupeKey: `chat:${username.toLowerCase()}`,
-            cooldownMs: 60 * 1000,
-          });
           const enriched = attachProfiles(next.slice(-100));
           sendJson(res, 201, { ok: true, message: enriched[enriched.length - 1], messages: enriched });
         })
@@ -1376,12 +1370,6 @@ export function handleLocalContentRequest(
             sendJson(res, result.status, { error: result.error });
             return;
           }
-          recordActivity({
-            type: "tetris",
-            text: `${username} scored ${result.entry.score.toLocaleString()} in Tetris`,
-            dedupeKey: `tetris:${userId}:${result.entry.score}`,
-            cooldownMs: 5 * 60 * 1000,
-          });
           sendJson(res, 201, {
             ok: true,
             entry: result.entry,
@@ -1434,14 +1422,6 @@ export function handleLocalContentRequest(
           if (!result.ok) {
             sendJson(res, result.status, { error: result.error });
             return;
-          }
-          if (userObj?.username) {
-            recordActivity({
-              type: "canvas",
-              text: `${userObj.username} drew on the canvas`,
-              dedupeKey: `canvas:${userObj.username.toLowerCase()}`,
-              cooldownMs: 60 * 1000,
-            });
           }
           sendJson(res, 201, { ok: true, stroke: result.stroke });
         })
@@ -1573,14 +1553,6 @@ export function handleLocalContentRequest(
             sendJson(res, result.status, { error: result.error });
             return;
           }
-          if (result.qualified && result.entry) {
-            recordActivity({
-              type: "typesite",
-              text: `${username} typed ${result.entry.wpm} wpm in TypeSite`,
-              dedupeKey: `typesite:${userId}:${result.entry.wpm}`,
-              cooldownMs: 5 * 60 * 1000,
-            });
-          }
           sendJson(res, 201, {
             ok: true,
             qualified: result.qualified,
@@ -1647,12 +1619,6 @@ export function handleLocalContentRequest(
           sendJson(res, result.status, { error: result.error });
           return;
         }
-        recordActivity({
-          type: "doc",
-          text: `Updated doc: ${result.doc.title}`,
-          dedupeKey: `doc:${result.doc.slug}`,
-          cooldownMs: 10 * 60 * 1000,
-        });
         sendJson(res, 200, { ok: true, doc: result.doc, docs: result.docs });
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
@@ -1837,61 +1803,6 @@ export function handleLocalContentRequest(
     return;
   }
 
-  // 5j. Site activity ticker feed (GET events, POST article read ping)
-  if (url.pathname === "/api/activity" && req.method === "GET") {
-    sendJson(res, 200, { events: listActivity() }, { "Cache-Control": "no-store" });
-    return;
-  }
-
-  if (url.pathname === "/api/activity/read" && req.method === "POST") {
-    if (!isSameOriginRequest(reqHeaders)) {
-      req.resume();
-      sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
-      return;
-    }
-    const sessionRes = getAuthSession(reqHeaders);
-    const readerName =
-      sessionRes.status === 200 && sessionRes.body.authenticated
-        ? ((sessionRes.body.user as { username?: string } | undefined)?.username || "Someone")
-        : "Someone";
-    void readRequestBody(req, 4 * 1024)
-      .then((buf) => {
-        const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
-        const id = typeof body.id === "string" ? body.id.trim().slice(0, 80) : "";
-        const title = typeof body.title === "string" ? body.title.trim().slice(0, 72) : "";
-        const kind = body.kind === "shelf" || body.kind === "doc" ? body.kind : "article";
-        if (!id || !title) {
-          sendJson(res, 400, { error: "Missing item info." });
-          return;
-        }
-        if (kind === "shelf") {
-          recordActivity({
-            type: "shelf",
-            text: `${readerName} watched "${title}" on Shelf`,
-            dedupeKey: `shelf:${readerName.toLowerCase()}:${id}`,
-            cooldownMs: 15 * 60 * 1000,
-          });
-        } else if (kind === "doc") {
-          recordActivity({
-            type: "doc_read",
-            text: `${readerName} read doc "${title}"`,
-            dedupeKey: `docread:${readerName.toLowerCase()}:${id}`,
-            cooldownMs: 10 * 60 * 1000,
-          });
-        } else {
-          recordActivity({
-            type: "article",
-            text: `${readerName} read "${title}"`,
-            dedupeKey: `article:${readerName.toLowerCase()}:${id}`,
-            cooldownMs: 10 * 60 * 1000,
-          });
-        }
-        sendJson(res, 200, { ok: true });
-      })
-      .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
-    return;
-  }
-
   // 5i. Feature request web form (persists to data/feature-requests.json + emails via Resend)
   if (url.pathname === "/api/feature-request" && req.method === "POST") {
     if (!isSameOriginRequest(reqHeaders)) {
@@ -1962,13 +1873,6 @@ export function handleLocalContentRequest(
           username: record.username,
           message: record.message,
         });
-        recordActivity({
-          type: "feature_request",
-          text: `${record.username} submitted a feature request`,
-          dedupeKey: `fr:${(record.username || "user").toLowerCase()}`,
-          cooldownMs: 5 * 60 * 1000,
-        });
-
         sendJson(res, 201, { ok: true, emailed: mailed.ok });
       })
       .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
@@ -2202,6 +2106,54 @@ export function handleLocalContentRequest(
 
     if (url.pathname === "/api/iptv/state" && req.method === "GET") {
       sendJson(res, 200, { ...getActiveHubState(), isAdmin }, { "Cache-Control": "no-store" });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/quick-picks" && req.method === "GET") {
+      if (!isAdmin) {
+        sendJson(res, 403, { error: "Admin access required." });
+        return;
+      }
+      void getAdminQuickPicks()
+        .then((picks) => {
+          sendJson(res, 200, { picks }, { "Cache-Control": "no-store" });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Unable to load quick picks.";
+          sendJson(res, 502, { error: msg });
+        });
+      return;
+    }
+
+    if (url.pathname === "/api/iptv/switch" && req.method === "POST") {
+      if (!isAdmin) {
+        req.resume();
+        sendJson(res, 403, { error: "Admin access required." });
+        return;
+      }
+      void readRequestBody(req)
+        .then(async (buf) => {
+          const body = buf.length
+            ? (JSON.parse(buf.toString("utf8")) as { channelId?: string; clientId?: string })
+            : {};
+          const channelId = String(body.channelId ?? "").trim();
+          const clientId = String(body.clientId ?? "").trim().slice(0, 64);
+          if (!channelId) {
+            sendJson(res, 400, { error: "Missing channelId." });
+            return;
+          }
+          const pinnedChannel = await setPinnedChannel(channelId);
+          const result = await tunePinnedHub(clientId);
+          sendJson(res, 200, {
+            ok: true,
+            pinnedChannel,
+            hub: result.ok ? result.hub : getActiveHubState(),
+          });
+        })
+        .catch((err: unknown) => {
+          const msg = err instanceof Error ? err.message : "Unable to switch channel.";
+          sendJson(res, 400, { error: msg });
+        });
       return;
     }
 

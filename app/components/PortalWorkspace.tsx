@@ -2,7 +2,6 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
-import { ActivityTicker } from "@/app/components/ActivityTicker";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { ChristmasSnow } from "@/app/components/ChristmasSnow";
 import { PortalBrand } from "@/app/components/PortalBrand";
@@ -17,7 +16,6 @@ import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persisten
 
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
-const NewsApp = lazy(() => import("@/app/news/NewsApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
 const HighcardApp = lazy(() => import("@/app/highcard/HighcardApp"));
 const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
@@ -112,16 +110,6 @@ function AppBody({
           initialLink={initialLink}
           onRouteChange={(r) =>
             onRoute({ app: "shelf", movie: r.movieId, t: r.currentTime, play: r.playing })
-          }
-        />
-      );
-    case "news":
-      return (
-        <NewsApp
-          visible={visible}
-          initialLink={initialLink}
-          onRouteChange={(r) =>
-            onRoute({ app: "news", channel: r.channelId, cat: r.category })
           }
         />
       );
@@ -635,8 +623,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         </div>
       </header>
 
-      <ActivityTicker />
-
       <div className="portal-page">
         <aside className="portal-rail" aria-label="Utility shortcuts">
           <h2>* Applications *</h2>
@@ -658,7 +644,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     >
                       {apps[id].name}
                     </button>
-                    {id === "news" && <span className="portal-tag">LIVE</span>}
                     {isDevOnlyApp(id) && <span className="portal-tag">DEV</span>}
                     {win && (
                       <span

@@ -45,26 +45,6 @@ const PAGE_SIZE = 400;
 
 const SECTIONS = ["All", "Sports", "Broadcast", "News", "Entertainment", "International", "Movies", "Other"] as const;
 
-type QuickPick = {
-  label: string;
-  query: string;
-  match: RegExp;
-  exclude?: RegExp;
-};
-
-const QUICK_PICKS: QuickPick[] = [
-  { label: "ESPN", query: "ESPN", match: /\bespn\s*(1|hd|fhd|us|usa)?\b/i, exclude: /\b(espn\s*2|espnu|espn\s*news|deportes|plus|\+)\b/i },
-  { label: "Fox News", query: "Fox News", match: /\bfox news\b/i },
-  { label: "CBS", query: "CBS", match: /\bcbs\b/i, exclude: /\b(cbs sports|cbs news)\b/i },
-  { label: "NBC", query: "NBC", match: /\bnbc\b/i, exclude: /\b(msnbc|cnbc|nbc sports|nbc news)\b/i },
-  { label: "ABC", query: "ABC", match: /\babc\b/i, exclude: /\babc news\b/i },
-  { label: "CNN", query: "CNN", match: /\bcnn\b/i },
-  { label: "FS1", query: "FS1", match: /\b(fs1|fox sports\s*1)\b/i },
-  { label: "TNT", query: "TNT", match: /\btnt\b/i, exclude: /\btnt sports\b/i },
-  { label: "HBO", query: "HBO", match: /\bhbo\b/i },
-  { label: "Cartoon Network", query: "Cartoon Network", match: /\b(cartoon network|adult swim)\b/i },
-];
-
 export function UnivisionEditor() {
   const [configStatus, setConfigStatus] = useState<IptvConfigStatus | null>(null);
   const [channels, setChannels] = useState<PublicChannel[]>([]);
@@ -357,30 +337,6 @@ export function UnivisionEditor() {
       .filter((c) => (!q ? true : c.name.toLowerCase().includes(q) || c.group.toLowerCase().includes(q)));
   }, [channels, search, section, hideNoEvent, epgById]);
 
-  const handleQuickPick = useCallback(
-    (pick: QuickPick) => {
-      setSection("All");
-      setSearch(pick.query);
-      setVisibleLimit(PAGE_SIZE);
-      const pool = channels.filter(
-        (c) =>
-          pick.match.test(c.name) &&
-          (!pick.exclude || !pick.exclude.test(c.name)) &&
-          (!hideNoEvent || (!NO_EVENT_RE.test(c.name) && !NO_EVENT_RE.test(c.group))),
-      );
-      const best =
-        pool.find((c) => /\b(fhd|hd)\b/i.test(c.name) && /\b(us|usa)\b/i.test(`${c.group} ${c.name}`)) ??
-        pool.find((c) => /\b(us|usa)\b/i.test(`${c.group} ${c.name}`)) ??
-        pool[0];
-      if (best) {
-        void handleSelectChannel(best);
-      } else {
-        setStatusMessage(`Filtered for "${pick.label}" — pick a feed below.`);
-      }
-    },
-    [channels, hideNoEvent, handleSelectChannel],
-  );
-
   const filteredChannels = useMemo(
     () => matchingChannels.slice(0, visibleLimit),
     [matchingChannels, visibleLimit],
@@ -640,32 +596,6 @@ export function UnivisionEditor() {
             gap: "10px",
           }}
         >
-          <div style={{ display: "grid", gap: "6px" }}>
-            <div style={{ fontSize: "11px", fontWeight: 700, textTransform: "uppercase", letterSpacing: "0.05em", color: "#6d1a2c" }}>
-              Quick Switch
-            </div>
-            <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-              {QUICK_PICKS.map((pick) => {
-                const isActive =
-                  pinnedChannel &&
-                  pick.match.test(pinnedChannel.name) &&
-                  (!pick.exclude || !pick.exclude.test(pinnedChannel.name));
-                return (
-                  <button
-                    key={pick.label}
-                    type="button"
-                    className={isActive ? "admin-btn-primary" : "admin-btn-ghost"}
-                    style={{ fontSize: "12px", padding: "6px 12px", fontWeight: 700 }}
-                    disabled={loading || channels.length === 0 || savingId !== null}
-                    onClick={() => handleQuickPick(pick)}
-                  >
-                    {pick.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
           <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", alignItems: "center" }}>
             <input
               type="search"

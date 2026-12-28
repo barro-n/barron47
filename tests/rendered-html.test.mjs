@@ -44,7 +44,7 @@ test("server-renders the barron47 portal home page with no initial windows", asy
   assert.equal((html.match(/class="win-app/g) ?? []).length, 0);
   assert.match(html, /The Cartesian Intercept/);
   assert.match(html, /Shelf/);
-  assert.match(html, /Wire/);
+  assert.doesNotMatch(html, />Wire<|portal-ticker|Recent site activity/);
   assert.match(html, /Tetris/);
   assert.match(html, /href="https:\/\/docs\.barron47\.com"/);
   assert.doesNotMatch(html, /Your data is safe\./);
@@ -60,7 +60,6 @@ test("server-renders dedicated routes inside the new PortalWorkspace", async () 
   const checks = [
     ["/intercept", /"initialApp\\":\\"reader\\"/],
     ["/shelf", /"initialApp\\":\\"shelf\\"/],
-    ["/wire", /"initialApp\\":\\"news\\"/],
     ["/tetris", /"initialApp\\":\\"tetris\\"/],
     ["/canvas", /"initialApp\\":\\"canvas\\"/],
     ["/typesite", /"initialApp\\":\\"typesite\\"/],
@@ -72,6 +71,13 @@ test("server-renders dedicated routes inside the new PortalWorkspace", async () 
     assert.match(html, /class="portal-root"/);
     assert.doesNotMatch(html, /class="pane focused/);
     assert.match(html, pattern);
+  }
+});
+
+test("retired Wire routes return 404", async () => {
+  for (const route of ["/wire", "/api/news", "/wire-map.svg"]) {
+    const response = await render(route);
+    assert.equal(response.status, 404, route);
   }
 });
 

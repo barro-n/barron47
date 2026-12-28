@@ -12,10 +12,8 @@ time. The sidebar restores an open app or launches a closed one.
 - Alt + 1 through 4 opens apps in sidebar order. Alt + arrow keys snap left or
   right, maximize or restore (up), and minimize (down).
 - Direct links open a single maximized app. The Cartesian Intercept uses
-  `/intercept?item=…`, Shelf uses `/shelf?movie=…&play=1&t=90`, and Wire uses
-  `/wire?channel=…&cat=world`. The original query links still work.
-- Wire starts video when you select
-  a channel or press play. Admin remains a separate page at `/admin`.
+  `/intercept?item=…` and Shelf uses `/shelf?movie=…&play=1&t=90`. Admin remains a
+  separate page at `/admin`.
 
 ## Running locally
 

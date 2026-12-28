@@ -3,7 +3,6 @@ import type { SnowMode } from "./snow-drift";
 export type DeepLinkAppId =
   | "shelf"
   | "reader"
-  | "news"
   | "tetris"
   | "highcard"
   | "typesite"
@@ -18,8 +17,6 @@ export type DeepLinkState = {
   play?: boolean;
   t?: number;
   item?: string;
-  channel?: string;
-  cat?: string;
   snow?: SnowMode;
 };
 
@@ -28,8 +25,6 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   shf: "shelf",
   reader: "reader",
   tci: "reader",
-  news: "news",
-  nws: "news",
   tetris: "tetris",
   tet: "tetris",
   highcard: "highcard",
@@ -91,8 +86,6 @@ export function parseDeepLink(search: string): DeepLinkState {
   const rawApp = params.get("app")?.trim().toLowerCase() ?? "";
   const movie = (params.get("movie") ?? params.get("m"))?.trim() || undefined;
   const item = (params.get("item") ?? params.get("article"))?.trim() || undefined;
-  const channel = (params.get("channel") ?? params.get("ch"))?.trim() || undefined;
-  const cat = (params.get("cat") ?? params.get("category"))?.trim().toLowerCase() || undefined;
   const t = parseTimestampParam(params.get("t"));
   const rawPlay = params.get("play")?.trim().toLowerCase();
   const play =
@@ -109,7 +102,6 @@ export function parseDeepLink(search: string): DeepLinkState {
   if (!app) {
     if (movie) app = "shelf";
     else if (item) app = "reader";
-    else if (channel || cat) app = "news";
   }
 
   return {
@@ -118,8 +110,6 @@ export function parseDeepLink(search: string): DeepLinkState {
     ...(play !== undefined ? { play } : {}),
     ...(t !== undefined ? { t } : {}),
     ...(item ? { item } : {}),
-    ...(channel ? { channel } : {}),
-    ...(cat ? { cat } : {}),
     ...(snow ? { snow } : {}),
   };
 }
@@ -146,9 +136,6 @@ export function buildDeepLinkSearch(
     }
   } else if (state.app === "reader" && state.item) {
     params.set("item", state.item);
-  } else if (state.app === "news") {
-    if (state.channel) params.set("channel", state.channel);
-    if (state.cat && state.cat !== "all") params.set("cat", state.cat);
   }
 
   const query = params.toString();

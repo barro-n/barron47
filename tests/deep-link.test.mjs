@@ -45,11 +45,9 @@ test("parseDeepLink resolves app aliases, implicit targets, playback flags, and 
     item: "barron47-architecture",
   });
 
-  assert.deepEqual(parseDeepLink("?app=news&channel=bloomberg&cat=markets"), {
-    app: "news",
-    channel: "bloomberg",
-    cat: "markets",
-  });
+  assert.deepEqual(parseDeepLink("?app=news&channel=bloomberg&cat=markets"), { app: null });
+  assert.deepEqual(parseDeepLink("?app=nws"), { app: null });
+  assert.deepEqual(parseDeepLink("?ch=bloomberg&category=markets"), { app: null });
 });
 
 test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs", () => {
@@ -72,14 +70,6 @@ test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs"
       t: 120,
     }),
     "?app=shelf&movie=surveillance-camera-man",
-  );
-  assert.equal(
-    buildDeepLinkSearch({
-      app: "news",
-      channel: "bloomberg",
-      cat: "all",
-    }),
-    "?app=news&channel=bloomberg",
   );
   assert.equal(
     buildDeepLinkUrl("https://barron47.com/", "/", {

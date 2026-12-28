@@ -48,7 +48,7 @@ flowchart TD
     C -->|Loopback port 3000| Node[Vinext and Vite middleware]
     Node --> Disk[JSON and files]
     Node --> AI[Local Ollama]
-    Node --> External[Resend and Wire sources]
+    Node --> External[Resend]
     Mac[Operator Mac] -->|Direct SSH| Host[Ubuntu]
     Host -->|Loopback port 19999| ND[Netdata]
 ~~~
@@ -88,7 +88,7 @@ barron47/
 ├── app/
 │   ├── layout.tsx                  # Root metadata, OG/Twitter image (?v=2), touch icon, themeColor (#000000)
 │   ├── globals.css                 # Base resets + shared .app-loading full-screen/in-app loader styles
-│   ├── portal.css                  # Home portal chrome, header/footer, ticker, window manager, chat/DMs, mobile layout
+│   ├── portal.css                  # Home portal chrome, header/footer, window manager, chat/DMs, mobile layout
 │   ├── page.tsx                    # Renders <PortalWorkspace />
 │   ├── deep-link.ts                # URL query/alias parsing & deep-link builder (DeepLinkAppId)
 │   ├── workspace/
@@ -96,7 +96,6 @@ barron47/
 │   ├── components/
 │   │   ├── PortalWorkspace.tsx     # Main desktop shell, header, footer, floating window manager, profile popout, promo & Get in Touch modals
 │   │   ├── PortalBrand.tsx         # Top-left white wordmark logo
-│   │   ├── ActivityTicker.tsx      # Permanent top bar one-shot scrolling global activity ticker
 │   │   ├── AppLoadingBar.tsx       # Clean B-mark + sweeping maroon progress bar (no extra status text)
 │   │   └── SiteChat.tsx            # "barron47 chat" window (public Chat tab + private Messages/DM tab + unread badge)
 │   ├── lib/
@@ -104,7 +103,6 @@ barron47/
 │   │   ├── user-auth-http.ts       # Auth HTTP handlers, sanitizeUser(), public profile, admin user CRUD, View As
 │   │   ├── admin-auth.ts           # Same-origin checks, client IP extraction, cookie parsing, admin role auth
 │   │   ├── admin-http.ts           # Admin API authorization helpers
-│   │   ├── activity-store.ts       # Global 2-min TTL activity feed (${DATA_DIR}/activity.json)
 │   │   ├── barrongpt.ts            # Ollama config persistence (${DATA_DIR}/barrongpt-config.json) + chat call + availability check
 │   │   ├── canvas-store.ts         # Bounded 6000x4000 vector strokes (${DATA_DIR}/canvas.json)
 │   │   ├── chat-backup.ts          # Non-overlapping auto/manual chat backup writer
@@ -122,7 +120,6 @@ barron47/
 │   ├── docs/                       # docs.barron47.com viewer (black/white editorial design, plain <a> links for Caddy rewrites)
 │   ├── intercept/ & reader/        # The Cartesian Intercept (Front Page, White Papers, Documents)
 │   ├── shelf/                      # Media/movie player reading from MEDIA_DIR
-│   ├── news/ & wire/               # Live news wire deck
 │   ├── tetris/                     # Tetris app + localStorage pending-score preservation for guests
 │   ├── typesite/                   # TypeSite typing test + localStorage pending-score preservation for guests
 │   ├── u/[username]/               # Public profile page + embeddable ProfileView (movable popout window inside portal)
@@ -146,20 +143,19 @@ barron47/
 1. [app/layout.tsx](app/layout.tsx) supplies global CSS, metadata and viewport. [app/page.tsx](app/page.tsx) and each dedicated application page import the portal stylesheet and render [PortalWorkspace](app/components/PortalWorkspace.tsx). Dedicated routes pass `initialApp`.
 2. [apps.ts](app/workspace/apps.ts) defines IDs, names, paths and sections. [deep-link.ts](app/deep-link.ts) has its own ID union and aliases. A valid query selection can override the dedicated route. The focused window's selection updates the address through `history.replaceState`. Replacing focus does not create a browser history entry per click.
 3. `AppBody` dispatches lazy client components. Array order controls stacking. Opening an existing ID restores it. Minimizing skips rendering and unmounts its body, so volatile playback, editors and timers may reset. Closing also discards initial links and selections. Store durable state explicitly. [window-state.ts](app/window-state.ts) has separately tested utilities. The active shell maintains its own window state.
-4. [vite.config.ts](vite.config.ts) installs `handleLocalContentRequest` through both `configureServer` and `configurePreviewServer` before framework routing. On no match it calls `next()`. Check this handler before editing lookalike `app/api` routes. The Wire feed at [app/api/news/route.ts](app/api/news/route.ts) is an important framework-handled exception.
+4. [vite.config.ts](vite.config.ts) installs `handleLocalContentRequest` through both `configureServer` and `configurePreviewServer` before framework routing. On no match it calls `next()`. Check this handler before editing lookalike `app/api` routes.
 5. [worker/index.ts](worker/index.ts), Cloudflare Vite integration, D1/R2 bindings, Drizzle and `db/` come from the build and hosting scaffold. The edge maintenance script is a separate dashboard deployment. A local build neither publishes that script nor migrates production into D1 or R2.
 
 | Portal route · ID | Data path and state to preserve |
 |---|---|
 | `/intercept` · `reader` | [Reader](app/reader/ReaderApp.tsx) reads the shared public content index. [Content schema](app/lib/content-index.ts) covers seeded material, rich article blocks, extracted HTML and document metadata. Preserve `item` in links. Admin editing is in [ArticleEditor](app/admin/ArticleEditor.tsx). |
 | `/shelf` · `shelf` | [Shelf](app/shelf/ShelfApp.tsx) combines [catalog metadata](app/shelf/catalog.ts), the shared index and the server file list. Playback progress is browser-local. Preserve `movie`, `play` and `t`. Time parsing supports seconds, colon notation and unit strings. |
-| `/wire` · `news` | [Wire](app/news/NewsApp.tsx) stores channel order and preferences locally. `channel` and `cat` select views. The API assembles feeds, quotes and broadcast status, caches results for two minutes and accepts a forced refresh. Check external providers separately from site health. |
 | `/canvas` · `canvas` | [Canvas](app/canvas/CanvasApp.tsx) retrieves sequenced strokes, reacts to resets and can fetch a full snapshot. [Store](app/lib/canvas-store.ts) bounds coordinates, validates brushes, samples long paths using a 600-point target and keeps 5,000 strokes. A delta response still loads the JSON file. |
 | `/tetris` · `tetris` | [Game](app/tetris/TetrisApp.tsx) opens paused. [Engine](app/tetris/engine.ts) runs locally. Server scores feed public profiles. Local high score and pending account submission have separate lifecycles. |
 | `/typesite` · `typesite` | [Typing test](app/typesite/TypesiteApp.tsx) uses local word generation and server ranking. Edit `app/typesite/` for the portal. The top-level `typesite` Git link is a separate working tree. |
 | `/barrongpt` · `barrongpt` | [Chat UI](app/barrongpt/BarronGptApp.tsx) retrieves availability and session independently. Conversation history is local to the browser. Admin model configuration is server-side. |
 
-The admin content registry `APP_REGISTRY` describes content destinations including planned categories. It is separate from the launcher. Adding a utility does not automatically make it an upload destination. Profiles, account screens, login, signup, docs and the admin console have standalone routes. Public chat, private messages, activity, contact, promotional dialogs and profile popouts belong to the shell.
+The admin content registry `APP_REGISTRY` describes content destinations including planned categories. It is separate from the launcher. Adding a utility does not automatically make it an upload destination. Profiles, account screens, login, signup, docs and the admin console have standalone routes. Public chat, private messages, contact, promotional dialogs and profile popouts belong to the shell.
 
 ### barronGPT rendering and inference
 
@@ -178,7 +174,7 @@ The site uses **two account tiers** (`t1` / `t2`) plus an orthogonal **admin rol
 
 | Level | How Created | Email Stored? | Key Permissions |
 |---|---|---|---|
-| **Guest** (signed out) | — | No | View home portal, read Intercept/Docs/Wire, view Shelf, view Canvas (cannot draw), play **Tetris** & **TypeSite** (runs saved in `localStorage` until account created), read public `barron47 chat`, view public profiles. |
+| **Guest** (signed out) | — | No | View home portal, read Intercept/Docs, view Shelf, view Canvas (cannot draw), play **Tetris** & **TypeSite** (runs saved in `localStorage` until account created), read public `barron47 chat`, view public profiles. |
 | **T1 Account** (`tier: "t1"`) | `/signup` (username + password, no email) | No | Everything Guest can do **plus**: post in `barron47 chat`, send/receive DMs, draw on **Canvas**, submit **Get in Touch** form, use **barronGPT**, auto-save **Tetris** & **TypeSite** leaderboard scores, customize avatar/flag/bio/color, per-user browser-local 24h barronGPT chat history. |
 | **T2 Account** (`tier: "t2"`) | `/signup` with email, or upgrade on `/account` | Yes (`emailVerified: boolean`) | Everything T1 can do **plus**: eligible for email verification and future email notifications/announcements (only verified T2 accounts should receive outbound broadcasts). |
 | **Admin** (`role: "admin"`) | Manually set `role: "admin"` in `${DATA_DIR}/users.json` | Optional | Everything T1/T2 can do **plus**: access `/admin` console, manage content/articles/docs/users/leaderboards/chat backups, clear Canvas (typed `"CLEAR"` confirmation), toggle **View As T1/T2** preview cookie, toggle **Development Mode** (`barron47_dev_mode=1` cookie), configure **barronGPT** (Ollama model, system prompt, temperature, top-p, max tokens, on/off). Receives email notifications on incoming DMs. |
@@ -261,7 +257,6 @@ Use long independent production signing keys. Changing the effective user secret
 | `typesite-leaderboard.json` | `app/lib/typesite-leaderboard.ts` | Top 100, **1 best run per user** (`>=75%` accuracy). Survives restarts. |
 | `canvas.json` | `app/lib/canvas-store.ts` | Shared `6000×4000` vector strokes with sequence numbers for delta polling. |
 | `docs.json` | `app/lib/docs-store.ts` | Live-editable Markdown docs served at `/docs` and `docs.barron47.com`. |
-| `activity.json` | `app/lib/activity-store.ts` | Global ticker events. **2-minute TTL**, max 12 events. |
 | `barrongpt-config.json` | `app/lib/barrongpt.ts` | Ollama URL, model, enabled flag, system prompt, temperature, topP, maxTokens. |
 | `feature-requests.json` | `vite.config.ts` | Get in Touch submissions (max 500). Local write attempted even without `RESEND_API_KEY`. |
 | `content-index.json` | `vite.config.ts` | Shared Intercept content index (articles, whitepapers, documents). |
@@ -285,8 +280,6 @@ Live state is outside the checkout. Locally `data/chat.json`, `data/content-inde
 | `/api/users/:username` | `GET` | Public | Public profile + Tetris/TypeSite bests + `lastSeenAt`. |
 | `/api/chat` | `GET`, `POST` | Public GET / T1+ POST | Public `barron47 chat` with profanity filter and profile enrichment. |
 | `/api/messages` | `GET`, `POST` | T1+ | DM inbox (`GET`), thread (`GET ?with=<userId>`, marks read), send (`POST`). Emails admin on incoming DM. |
-| `/api/activity` | `GET` | Public | Active global ticker events (2-min TTL). |
-| `/api/activity/read` | `POST` | Same-origin | Records `article` / `shelf` / `doc` read/watch event with cooldown. |
 | `/api/feature-request` | `POST` | T1+ | Get in Touch form. Uses session `username` as name; optional reply `email`. Persists + emails via Resend. |
 | `/api/tetris/leaderboard` | `GET`, `POST` | Public GET / T1+ POST | Persistent Top 100 Tetris scores. |
 | `/api/typesite/leaderboard` | `GET`, `POST` | Public GET / T1+ POST | Persistent Top 100 TypeSite runs (`>=75%` acc). |
@@ -309,9 +302,8 @@ Live state is outside the checkout. Locally `data/chat.json`, `data/content-inde
 | `/api/admin/uploads/:filename` | GET, HEAD | Public | Read an allowed upload. The admin prefix does not restrict downloads. |
 | `/api/shelf/files` | GET | Public | Lists filenames, sizes and MIME types. The UI joins this list with the catalog. |
 | `/api/shelf/media/:filename` | GET, HEAD | Public | Production main host redirects to DNS-only media. Single byte ranges supported. |
-| `/api/news` | GET | Public | Framework route. Feed and market aggregation with external dependencies. |
 
-The default buffered JSON reader in `vite.config.ts` caps requests at 10 MiB. Selected smaller limits include 4 KiB for activity reads, 16 KiB for sending DMs and score submissions, 24 KiB for inference, 32 KiB for Get in Touch, 64 KiB for extraction, 128 KiB for Canvas strokes and 512 KiB for admin documentation. Raw upload streaming uses a different path. The smallest applicable limit wins.
+The default buffered JSON reader in `vite.config.ts` caps requests at 10 MiB. Selected smaller limits include 16 KiB for sending DMs and score submissions, 24 KiB for inference, 32 KiB for Get in Touch, 64 KiB for extraction, 128 KiB for Canvas strokes and 512 KiB for admin documentation. Raw upload streaming uses a different path. The smallest applicable limit wins.
 
 To trace a failed request, capture the method, hostname, path without sensitive query values, response status, timestamp and Cloudflare Ray ID if present. Match hostname and edge route first, then Caddy handler, middleware branch and backing store. Avoid copying full access logs into tickets. They can include user identifiers, query tokens and other private information.
 
@@ -342,10 +334,6 @@ To trace a failed request, capture the method, hostname, path without sensitive 
   - T1-locked (both server & UI). Shows `barronGPT is temporarily unavailable` when disabled in Admin or Ollama is offline.
   - Per-user chat history in `localStorage` (`barron47-barrongpt-chats-v2:user:<id>` or `:guest`), **24-hour TTL**, hover/active trash-can delete.
   - Render Markdown, copyable code and KaTeX through [MarkdownMessage](app/barrongpt/MarkdownMessage.tsx). Preserve the exact reply whitespace.
-- **Activity Ticker (`ActivityTicker.tsx`):**
-  - Permanent thin dark strip (`min-height: 21px`) below the header's maroon bar.
-  - Global events expire after 2 minutes; each event scrolls across **once** per viewer and clears out.
-  - Events: `signup`, `tetris`, `typesite`, `canvas`, `chat`, `article`, `shelf`, `doc_read`, `profile`, `feature_request`, `doc`.
 - **Canvas (`CanvasApp.tsx`):**
   - Bounded `6000×4000` pure white drawable space; `getMinZoom()` uses **cover** fit (`Math.max(vw/WORLD_WIDTH, vh/WORLD_HEIGHT)`) so no uneditable margins ever appear.
   - `ResizeObserver` always re-clamps `zoom` and `pan` via `applyView()`.
@@ -371,7 +359,6 @@ To trace a failed request, capture the method, hostname, path without sensitive 
    - Always check `isSameOriginRequest(reqHeaders)` on mutating requests.
    - Check `getAuthSession(reqHeaders)` for T1+ features or `authorizeAdminRole(reqHeaders)` for admin features.
    - Persist state under `resolveStorageDirs().dataDir` (`process.env.DATA_DIR || "./data"`).
-   - Optionally call `recordActivity(...)` from [`activity-store.ts`](app/lib/activity-store.ts) for the global ticker.
 6. **Keep loading smooth:** Use `<AppLoadingBar name="<App>" />` before initial data resolves (no unnecessary status text).
 7. Run the [development checks](#development). Test direct links, launcher visibility, mobile, minimization, browser history, guest and user access and admin restrictions. Review edge route patterns for new assets and polling.
 
@@ -595,11 +582,9 @@ The Free Workers budget at review time is **100,000 requests per account per UTC
 |---|---|---:|---:|
 | [Public chat](app/components/SiteChat.tsx) | Expanded on Chat | 3 s | 1,200 |
 | [DM poll](app/components/SiteChat.tsx) | Signed in, inbox even when minimized or selected thread | 3 s | 1,200 |
-| [Activity](app/components/ActivityTicker.tsx) | Visible portal | 10 s | 360 |
 | [Canvas](app/canvas/CanvasApp.tsx) | Mounted, visible and between local strokes | 1.2 s | 3,000 |
-| [Wire](app/news/NewsApp.tsx) | Mounted and visible | 180 s | 20 |
 
-Ignoring startup and user actions, a visible guest with public chat and ticker generates about 1,560 polls/hour. A signed-in visitor with both plus Canvas can reach about 5,760/hour, or 1.6 requests/s. Fifty such tabs imply about 80 requests/s, excluding other features. These are calculations from timer intervals, not observed user counts, benchmark results or supported capacity.
+Ignoring startup and user actions, a visible guest with public chat expanded generates about 1,200 polls/hour. A signed-in visitor with public chat, DMs and Canvas active can reach about 5,400/hour, or 1.5 requests/s. Fifty such tabs imply about 75 requests/s, excluding other features. These are calculations from timer intervals, not observed user counts, benchmark results or supported capacity.
 
 Each Canvas delta currently reads and parses the full document synchronously before filtering by sequence. At a historical 2.8 MB and 50 idle viewers that is about 117 MB/s of JSON input. The OS may cache the bytes, but parsing still occupies Node. Large synchronous JSON reads and writes, repeated user lookups, password hashing and application timers can all compete for response time. Measure before moving hot state into memory, adding push updates or adopting a transactional store.
 
@@ -782,7 +767,7 @@ git status --short
 - **Production vs. repo `data/` directory:** Live runtime state is in `/srv/barron47/data` (set via `DATA_DIR` in `/etc/systemd/system/barron47.service`), **not** `/barron47/data`. Avoid committing local `data/chat.json` or touching the `typesite` submodule unintentionally.
 - **No cream (`#ece9d8`) on chrome/pages:** Home, Admin, Login, Signup, Account, and Profiles use jet black `#000000`, maroon `#6d1a2c`, neutral grays (`#f4f4f6`, `#f8f8fa`, `#e8e8ec`, `#d4d4d8`), and white `#ffffff`.
 - **No unnecessary UI text:** Keep loading screens (`<AppLoadingBar />`) and modals clean — do not add helper/status strings unless explicitly requested.
-- **Blue link leak inside apps:** `.portal-root a` sets `#0000ee`; `.portal-root .win-app-body a` resets `color: inherit; text-decoration: none;` so links inside apps (Wire, TypeSite, etc.) remain legible.
+- **Blue link leak inside apps:** `.portal-root a` sets `#0000ee`; `.portal-root .win-app-body a` resets `color: inherit; text-decoration: none;` so links inside apps such as TypeSite remain legible.
 - **Docs subdomain links:** Always use plain `<a>` tags (not Next.js `<Link>`) inside `app/docs/*` so Caddy's `docs.barron47.com` rewrites resolve properly.
 - **Docs flash prevention:** Both `DocsHome.tsx` and `DocsViewer.tsx` initialize client state to `null` until `/api/docs` completes so edited content never flashes old defaults.
 - **Cartesian Docs placement:** Linked Docs appear exclusively under Documents, never Front Page or White Papers. `normalizeContentItem()` normalizes legacy article/PDF links on load and admin save; `matchesReaderSection()` enforces placement even for unnormalized records. Admin Docs listings use the document kind and show a fixed Documents section in the listing editor.
@@ -1000,7 +985,7 @@ Admin's Health tab polls `/api/admin/health` once per minute while visible. The 
 ### Hardening updates (25 December 2026)
 
 - **API modularization:** Extracted the middleware router from `vite.config.ts` into [`server/local-api.ts`](server/local-api.ts). Keep `vite.config.ts` focused on Vite/vinext/Cloudflare plugin config.
-- **Hot store caching & atomic writes:** Added [`app/lib/json-store.ts`](app/lib/json-store.ts) (`writeJsonAtomic`, `statJsonFile`, `readJsonSafe`). Updated [`app/lib/canvas-store.ts`](app/lib/canvas-store.ts) and [`app/lib/activity-store.ts`](app/lib/activity-store.ts) to cache reads in memory (invalidated on `mtimeMs`/`size` changes) and write atomically via temp file + rename. Canvas mutating writes refuse to overwrite an unreadable/corrupt file. `saveUsers()` in [`app/lib/user-auth.ts`](app/lib/user-auth.ts) now also writes atomically.
+- **Hot store caching & atomic writes:** Added [`app/lib/json-store.ts`](app/lib/json-store.ts) (`writeJsonAtomic`, `statJsonFile`, `readJsonSafe`). Updated [`app/lib/canvas-store.ts`](app/lib/canvas-store.ts) to cache reads in memory (invalidated on `mtimeMs`/`size` changes) and write atomically via temp file + rename. Canvas mutating writes refuse to overwrite an unreadable/corrupt file. `saveUsers()` in [`app/lib/user-auth.ts`](app/lib/user-auth.ts) now also writes atomically.
 - **Live admin role check & legacy passcode retirement:** `hasAdminRole()` in [`app/lib/admin-http.ts`](app/lib/admin-http.ts) now checks the live `users.json` record for non-preview accounts so demoting or deleting an admin takes effect immediately instead of waiting for token expiry. `authorizeAdminMutation()` now delegates directly to `authorizeAdminRole()`, and `/api/admin/login` returns `410 Gone` so the legacy `barron47_admin_session` passcode path can no longer grant admin access.
 - **Safer deploys & backup script:** [`deploy.sh`](deploy.sh) no longer blindly runs `git add -A` (commits already-staged files, or refuses if uncommitted tracked/untracked files exist unless `AUTO_COMMIT=1` is passed) and verifies `200` on `/` (with retries) plus `401`/`403` on `/api/admin/users`. Added [`scripts/backup-data.sh`](scripts/backup-data.sh) for verified `tar.gz` snapshots of `DATA_DIR` with retention pruning and optional `RSYNC_DEST` off-host sync.
 - **Maintenance Worker reference:** Updated the reference script above to use visibility-aware exponential backoff with a retry ceiling (8 attempts) instead of a fixed 30s meta-refresh. Also consider adding a Cloudflare route exclusion for `docs.barron47.com/api/*` in the dashboard to save Worker invocations.

@@ -1094,3 +1094,68 @@
     transform: scale(0.85);
   }
 }
+
+/* Admin-only Quick Switch logo bar inside Univision top bar */
+.iptv-quick-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  padding: 2px 0;
+  min-width: 0;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.iptv-quick-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.iptv-quick-btn {
+  appearance: none;
+  flex: 0 0 auto;
+  height: 28px;
+  min-width: 44px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f4f4f6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.iptv-quick-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.2);
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.iptv-quick-btn.is-active {
+  background: #6d1a2c;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.35);
+}
+
+.iptv-quick-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.iptv-quick-logo {
+  height: 18px;
+  max-width: 48px;
+  width: auto;
+  object-fit: contain;
+  display: block;
+}
+
+.iptv-quick-label {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}

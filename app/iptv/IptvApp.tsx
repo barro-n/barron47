@@ -23,6 +23,14 @@ type HubState = {
   isAdmin?: boolean;
 };
 
+type AdminQuickPick = {
+  key: string;
+  label: string;
+  channelId: string | null;
+  name: string | null;
+  logo: string | null;
+};
+
 type LockReason = "signin_required" | "t2_required";
 
 const SPLASH_MIN_MS = 3000;
@@ -84,6 +92,9 @@ export default function IptvApp() {
   const [minSplashDone, setMinSplashDone] = useState(false);
   const [splashMounted, setSplashMounted] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
+  const [quickPicks, setQuickPicks] = useState<AdminQuickPick[]>([]);
+  const [brokenLogos, setBrokenLogos] = useState<Record<string, boolean>>({});
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [configured, setConfigured] = useState(true);
   const [pinnedChannel, setPinnedChannel] = useState<PublicIptvChannel | null>(null);
   const [viewers, setViewers] = useState(0);
@@ -319,6 +330,49 @@ export default function IptvApp() {
     return () => window.clearTimeout(t);
   }, []);
 
+  useEffect(() => {
+    if (!isAdmin || lockReason) return;
+    let cancelled = false;
+    void fetch("/api/iptv/quick-picks", { credentials: "same-origin", cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        if (cancelled || !raw) return;
+        const data = raw as { picks?: AdminQuickPick[] };
+        if (Array.isArray(data.picks)) setQuickPicks(data.picks);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, lockReason]);
+
+  const handleAdminSwitch = useCallback(
+    async (pick: AdminQuickPick) => {
+      if (!pick.channelId) return;
+      setSwitchingId(pick.channelId);
+      try {
+        const res = await fetch("/api/iptv/switch", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channelId: pick.channelId, clientId: clientIdRef.current }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          pinnedChannel?: PublicIptvChannel | null;
+          hub?: HubState;
+        };
+        if (res.ok && data.pinnedChannel) {
+          setPinnedChannel(data.pinnedChannel);
+          if (data.hub) setViewers(data.hub.viewers);
+          void tunePinned(data.pinnedChannel);
+        }
+      } finally {
+        setSwitchingId(null);
+      }
+    },
+    [tunePinned],
+  );
+
   const scheduleHideControls = useCallback(() => {
     setControlsVisible(true);
     if (hideTimerRef.current !== null) {
@@ -475,6 +529,40 @@ export default function IptvApp() {
                   : "Off Air"}
           </span>
         </div>
+        {isAdmin && quickPicks.length > 0 ? (
+          <div className="iptv-quick-bar" aria-label="Quick switch channels">
+            {quickPicks.map((pick) => {
+              const isActive = Boolean(pick.channelId && pinnedChannel?.id === pick.channelId);
+              const showImg = Boolean(pick.logo && !brokenLogos[pick.key]);
+              return (
+                <button
+                  key={pick.key}
+                  type="button"
+                  className={`iptv-quick-btn${isActive ? " is-active" : ""}`}
+                  title={pick.name ? `${pick.label} — ${pick.name}` : `${pick.label} (not found)`}
+                  aria-label={pick.label}
+                  disabled={!pick.channelId || switchingId !== null}
+                  onClick={() => void handleAdminSwitch(pick)}
+                >
+                  {showImg ? (
+                    /* eslint-disable-next-line @next/next/no-img-element */
+                    <img
+                      src={pick.logo ?? ""}
+                      alt={pick.label}
+                      className="iptv-quick-logo"
+                      referrerPolicy="no-referrer"
+                      onError={() =>
+                        setBrokenLogos((prev) => ({ ...prev, [pick.key]: true }))
+                      }
+                    />
+                  ) : (
+                    <span className="iptv-quick-label">{pick.label}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        ) : null}
         <div className="iptv-topbar-actions">
           {pinnedChannel ? (
             <button

@@ -15,7 +15,6 @@ export const apps = {
     path: "/intercept",
   },
   shelf: { section: "Applications", name: "Shelf", group: "Media", path: "/shelf" },
-  news: { section: "Applications", name: "Wire", group: "Live", path: "/wire" },
   tetris: { section: "Utilities", name: "Tetris", group: "Play", path: "/tetris" },
   highcard: {
     section: "Utilities",

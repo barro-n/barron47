@@ -142,13 +142,6 @@ export default function ReaderApp({
     (id: string | null) => {
       if (id) {
         const target = items.find((item) => item.id === id);
-        if (target) {
-          void fetch("/api/activity/read", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ id: target.id, title: target.title }),
-          }).catch(() => {});
-        }
         if (target && linkedDoc(target)) {
           window.open(target.sourceUrl, "_blank", "noopener,noreferrer");
           return;

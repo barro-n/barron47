@@ -10,7 +10,6 @@ const APP_OPTIONS = [
   "canvas",
   "reader",
   "shelf",
-  "news",
   "tetris",
   "typesite",
 ];

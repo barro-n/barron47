@@ -582,6 +582,71 @@ export async function getPublicCatalog(forceRefresh = false): Promise<{
   };
 }
 
+export type AdminQuickPick = {
+  key: string;
+  label: string;
+  channelId: string | null;
+  name: string | null;
+  logo: string | null;
+};
+
+const QUICK_PICK_SPECS: Array<{
+  key: string;
+  label: string;
+  match: RegExp;
+  exclude?: RegExp;
+}> = [
+  { key: "espn", label: "ESPN", match: /\bespn\s*(1|hd|fhd|us|usa)?\b/i, exclude: /\b(espn\s*2|espnu|espn\s*news|deportes|plus|\+)\b/i },
+  { key: "fox-news", label: "Fox News", match: /\bfox news\b/i },
+  { key: "cbs", label: "CBS", match: /\bcbs\b/i, exclude: /\b(cbs sports|cbs news)\b/i },
+  { key: "nbc", label: "NBC", match: /\bnbc\b/i, exclude: /\b(msnbc|cnbc|nbc sports|nbc news)\b/i },
+  { key: "abc", label: "ABC", match: /\babc\b/i, exclude: /\babc news\b/i },
+  { key: "cnn", label: "CNN", match: /\bcnn\b/i },
+  { key: "fs1", label: "FS1", match: /\b(fs1|fox sports\s*1)\b/i },
+  { key: "tnt", label: "TNT", match: /\btnt\b/i, exclude: /\btnt sports\b/i },
+  { key: "hbo", label: "HBO", match: /\bhbo\b/i },
+  { key: "cartoon-network", label: "Cartoon Network", match: /\b(cartoon network|adult swim)\b/i },
+];
+
+export async function getAdminQuickPicks(): Promise<AdminQuickPick[]> {
+  const { config } = loadIptvConfig();
+  if (!config) {
+    return QUICK_PICK_SPECS.map((s) => ({
+      key: s.key,
+      label: s.label,
+      channelId: null,
+      name: null,
+      logo: null,
+    }));
+  }
+  const cat = await loadCatalogInternal(false);
+  const live = cat.liveChannels.filter(
+    (c) => !isJunkChannelName(c.name) && !isNoEventText(c.name) && !isNoEventText(c.group),
+  );
+  return QUICK_PICK_SPECS.map((spec) => {
+    const pool = live.filter(
+      (c) => spec.match.test(c.name) && (!spec.exclude || !spec.exclude.test(c.name)),
+    );
+    const best =
+      pool.find(
+        (c) =>
+          Boolean(c.logo) &&
+          /\b(fhd|hd)\b/i.test(c.name) &&
+          /\b(us|usa)\b/i.test(`${c.group} ${c.name}`),
+      ) ??
+      pool.find((c) => /\b(fhd|hd)\b/i.test(c.name) && /\b(us|usa)\b/i.test(`${c.group} ${c.name}`)) ??
+      pool.find((c) => /\b(us|usa)\b/i.test(`${c.group} ${c.name}`)) ??
+      pool[0];
+    return {
+      key: spec.key,
+      label: spec.label,
+      channelId: best?.id ?? null,
+      name: best?.name ?? null,
+      logo: best?.logo ?? null,
+    };
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Single-upstream HLS Hub (deduplicated manifest + segment fan-out)
 // ---------------------------------------------------------------------------

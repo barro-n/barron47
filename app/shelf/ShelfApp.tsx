@@ -81,6 +81,40 @@ function parsePersistedShelf(raw: string | null): PersistedShelf {
   }
 }
 
+function PlayIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      style={{ display: "inline-block", verticalAlign: "-0.1em", flexShrink: 0 }}
+    >
+      <path d="M8 5v14l11-7z" />
+    </svg>
+  );
+}
+
+function CheckIcon({ size = 12 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      style={{ display: "inline-block", verticalAlign: "-0.12em", flexShrink: 0 }}
+    >
+      <path d="M5 13l4 4L19 7" />
+    </svg>
+  );
+}
+
 export default function ShelfApp({
   active = true,
   visible = true,
@@ -259,11 +293,6 @@ export default function ShelfApp({
       setSelectedMovie(null);
       lastSavedSecRef.current = 0;
       setPlayingMovie(movie);
-      void fetch("/api/activity/read", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind: "shelf", id: movie.id, title: movie.title }),
-      }).catch(() => {});
     },
     [isOnServer],
   );
@@ -634,12 +663,14 @@ export default function ShelfApp({
                   disabled={!featuredOnServer}
                   onClick={() => openPlayer(featuredMovie)}
                 >
-                  ▶{" "}
-                  {!featuredOnServer
-                    ? "Unavailable"
-                    : featuredPct > 1 && featuredPct < 95 && featuredProgress
-                      ? `Resume ${formatTimestamp(featuredProgress.currentTime)}`
-                      : "Play"}
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <PlayIcon size={13} />
+                    {!featuredOnServer
+                      ? "Unavailable"
+                      : featuredPct > 1 && featuredPct < 95 && featuredProgress
+                        ? `Resume ${formatTimestamp(featuredProgress.currentTime)}`
+                        : "Play"}
+                  </span>
                 </button>
                 <button
                   type="button"
@@ -653,7 +684,14 @@ export default function ShelfApp({
                   className="shelf-btn-ghost"
                   onClick={() => toggleWatchlist(featuredMovie.id)}
                 >
-                  {watchlist.includes(featuredMovie.id) ? "✓ In My List" : "+ My List"}
+                  {watchlist.includes(featuredMovie.id) ? (
+                    <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                      <CheckIcon size={13} />
+                      In My List
+                    </span>
+                  ) : (
+                    "+ My List"
+                  )}
                 </button>
               </div>
             </div>
@@ -766,11 +804,13 @@ export default function ShelfApp({
                         className="shelf-btn-primary"
                         onClick={() => openPlayer(selectedMovie)}
                       >
-                        ▶{" "}
-                        {progressPercent(progressMap[selectedMovie.id]) > 1 &&
-                        progressPercent(progressMap[selectedMovie.id]) < 95
-                          ? `Resume ${formatTimestamp(progressMap[selectedMovie.id].currentTime)}`
-                          : "Play"}
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                          <PlayIcon size={13} />
+                          {progressPercent(progressMap[selectedMovie.id]) > 1 &&
+                          progressPercent(progressMap[selectedMovie.id]) < 95
+                            ? `Resume ${formatTimestamp(progressMap[selectedMovie.id].currentTime)}`
+                            : "Play"}
+                        </span>
                       </button>
                       <a
                         className="shelf-btn-secondary"
@@ -790,7 +830,14 @@ export default function ShelfApp({
                     className="shelf-btn-ghost"
                     onClick={() => toggleWatchlist(selectedMovie.id)}
                   >
-                    {watchlist.includes(selectedMovie.id) ? "✓ In My List" : "+ My List"}
+                    {watchlist.includes(selectedMovie.id) ? (
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: "5px" }}>
+                        <CheckIcon size={13} />
+                        In My List
+                      </span>
+                    ) : (
+                      "+ My List"
+                    )}
                   </button>
                   <button
                     type="button"
@@ -880,7 +927,7 @@ function PosterCard({
                 onQuickPlay(movie);
               }}
             >
-              ▶
+              <PlayIcon size={16} />
             </button>
           ) : (
             <span className="shelf-quick-info">Details</span>

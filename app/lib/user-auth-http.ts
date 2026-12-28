@@ -1,6 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { recordActivity } from "./activity-store";
 import {
   extractClientIp,
   isHttpsRequest,
@@ -245,12 +244,6 @@ export function handleUserRegister(
   };
   users.push(user);
   saveUsers(users);
-  recordActivity({
-    type: "signup",
-    text: `${user.username} joined barron47`,
-    dedupeKey: `signup:${user.id}`,
-    cooldownMs: 60 * 60 * 1000,
-  });
 
   const token = createUserSessionToken(user);
   if (!token) {
@@ -468,12 +461,6 @@ export function handleUpdateProfile(
 
   users[idx] = { ...users[idx], ...updates };
   saveUsers(users);
-  recordActivity({
-    type: "profile",
-    text: `${users[idx].username} updated their profile`,
-    dedupeKey: `profile:${users[idx].id}`,
-    cooldownMs: 5 * 60 * 1000,
-  });
 
   return {
     status: 200,
@@ -723,12 +710,6 @@ export function handleAdminCreateUser(body: {
   };
   users.push(user);
   saveUsers(users);
-  recordActivity({
-    type: "signup",
-    text: `${user.username} joined barron47`,
-    dedupeKey: `signup:${user.id}`,
-    cooldownMs: 60 * 60 * 1000,
-  });
 
   return {
     status: 201,
