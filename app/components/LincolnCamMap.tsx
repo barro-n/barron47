@@ -19,7 +19,6 @@ const DEFAULT_ZOOM = 12;
 const MIN_ZOOM = 11;
 const MAX_ZOOM = 16;
 const TILE_SIZE = 256;
-const SUBDOMAINS = ["a", "b", "c"] as const;
 
 function latLngToWorld(lat: number, lng: number, zoom: number): { x: number; y: number } {
   const scale = TILE_SIZE * Math.pow(2, zoom);
@@ -46,8 +45,15 @@ export default function LincolnCamMap() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [hoveredId, setHoveredId] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
+  const [winPos, setWinPos] = useState<{ x: number; y: number } | null>(null);
 
   const mapRef = useRef<HTMLDivElement | null>(null);
+  const winDragRef = useRef<{
+    startX: number;
+    startY: number;
+    origX: number;
+    origY: number;
+  } | null>(null);
   const dragRef = useRef<{
     startX: number;
     startY: number;
@@ -107,10 +113,9 @@ export default function LincolnCamMap() {
     for (let tx = startX; tx <= endX; tx++) {
       const wrappedX = ((tx % maxTile) + maxTile) % maxTile;
       for (let ty = startY; ty <= endY; ty++) {
-        const sub = SUBDOMAINS[(Math.abs(wrappedX + ty)) % SUBDOMAINS.length];
         out.push({
           key: `${zoom}-${tx}-${ty}`,
-          url: `https://${sub}.basemaps.cartocdn.com/light_all/${zoom}/${wrappedX}/${ty}.png`,
+          url: `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Base/MapServer/tile/${zoom}/${ty}/${wrappedX}`,
           left: Math.round(tx * TILE_SIZE - left),
           top: Math.round(ty * TILE_SIZE - top),
         });
@@ -273,64 +278,82 @@ export default function LincolnCamMap() {
       </div>
 
       {selectedCamera ? (
-        <aside className="lcam-card" aria-label="Selected traffic camera">
-          <div className="lcam-card-head">
-            <span>LINCOLN CAM · {selectedCamera.id}</span>
+        <div
+          className="lcam-window"
+          role="dialog"
+          aria-label={`Traffic camera: ${selectedCamera.name}`}
+          style={winPos ? { left: `${winPos.x}px`, top: `${winPos.y}px`, bottom: "auto" } : undefined}
+        >
+          <div
+            className="lcam-window-bar"
+            onPointerDown={(e) => {
+              if ((e.target as HTMLElement).closest("button")) return;
+              const rect = e.currentTarget.parentElement?.getBoundingClientRect();
+              if (!rect) return;
+              e.currentTarget.setPointerCapture(e.pointerId);
+              winDragRef.current = {
+                startX: e.clientX,
+                startY: e.clientY,
+                origX: rect.left,
+                origY: rect.top,
+              };
+            }}
+            onPointerMove={(e) => {
+              const d = winDragRef.current;
+              if (!d) return;
+              const x = Math.max(8, Math.min(window.innerWidth - 200, d.origX + (e.clientX - d.startX)));
+              const y = Math.max(48, Math.min(window.innerHeight - 100, d.origY + (e.clientY - d.startY)));
+              setWinPos({ x, y });
+            }}
+            onPointerUp={() => {
+              winDragRef.current = null;
+            }}
+            onPointerCancel={() => {
+              winDragRef.current = null;
+            }}
+          >
+            <span className="lcam-window-title">
+              LINCOLN CAM · {selectedCamera.id}
+            </span>
             <button
               type="button"
               className="lcam-card-close"
-              aria-label="Close camera card"
+              aria-label="Close camera window"
               onClick={() => setSelectedId(null)}
             >
               ×
             </button>
           </div>
-          <div className="lcam-card-body">
+          <div className="lcam-window-body">
             <h3 className="lcam-card-title">{selectedCamera.name}</h3>
             <div className="lcam-card-meta">
               {selectedCamera.lat.toFixed(5)}, {selectedCamera.lng.toFixed(5)}
             </div>
-            <div className="lcam-card-links">
-              {selectedCamera.liveHdUrl ? (
-                <a
-                  href={selectedCamera.liveHdUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="lcam-link-btn primary"
-                >
-                  Open Live HD ↗
-                </a>
-              ) : null}
-              {selectedCamera.liveSdUrl ? (
-                <a
-                  href={selectedCamera.liveSdUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="lcam-link-btn"
-                >
-                  Live SD ↗
-                </a>
-              ) : null}
-              {selectedCamera.photoUrl ? (
-                <a
-                  href={selectedCamera.photoUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="lcam-link-btn"
-                >
-                  Snapshot ↗
-                </a>
-              ) : null}
+            <div className="lcam-window-preview">
+              <div className="lcam-window-preview-grid" aria-hidden="true" />
+              <div className="lcam-window-preview-content">
+                <div className="lcam-window-cam-id">{selectedCamera.id}</div>
+                <div className="lcam-card-note">
+                  Official City of Lincoln camera feed opens directly in a new tab (city host blocks in-page embeds).
+                </div>
+                {selectedCamera.photoUrl ? (
+                  <a
+                    href={selectedCamera.photoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="lcam-link-btn primary"
+                  >
+                    Open Live Snapshot ↗
+                  </a>
+                ) : null}
+              </div>
             </div>
-            <p className="lcam-card-note">
-              Direct links to official City of Lincoln Transportation &amp; Utilities camera feeds.
-            </p>
           </div>
-        </aside>
+        </div>
       ) : null}
 
       <div className="lcam-badge">
-        Lincoln, NE · {cameras.length} cams · © OpenStreetMap · © CARTO
+        Lincoln, NE · {cameras.length} cams · Esri Dark Gray Canvas
       </div>
     </>
   );
