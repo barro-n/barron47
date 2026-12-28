@@ -330,12 +330,8 @@ export default function LincolnCamMap() {
               {selectedCamera.lat.toFixed(5)}, {selectedCamera.lng.toFixed(5)}
             </div>
             <div className="lcam-window-preview">
-              <div className="lcam-window-preview-grid" aria-hidden="true" />
               <div className="lcam-window-preview-content">
                 <div className="lcam-window-cam-id">{selectedCamera.id}</div>
-                <div className="lcam-card-note">
-                  Official City of Lincoln camera feed opens directly in a new tab (city host blocks in-page embeds).
-                </div>
                 {selectedCamera.photoUrl ? (
                   <a
                     href={selectedCamera.photoUrl}
