@@ -15,7 +15,6 @@ type AccountUser = {
   color?: string | null;
   flag?: string | null;
   bio?: string | null;
-  tvPassphrase?: string | null;
   visibleScores?: { tetris?: boolean; typesite?: boolean; highcard?: boolean };
   createdAt?: string;
 };
@@ -393,59 +392,6 @@ export default function AccountPage() {
                   <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
                     <b>Created:</b>
                     <span>{new Date(user.createdAt).toLocaleDateString()}</span>
-                  </div>
-                )}
-
-                {user.tvPassphrase && (
-                  <div
-                    style={{
-                      display: "grid",
-                      gap: "4px",
-                      paddingTop: "8px",
-                      marginTop: "4px",
-                      borderTop: "1px solid #e8e8ec",
-                    }}
-                  >
-                    <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
-                      <b>Univision Passphrase:</b>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (user.tvPassphrase && navigator.clipboard) {
-                            void navigator.clipboard.writeText(user.tvPassphrase);
-                            setStatus("Univision passphrase copied.");
-                          }
-                        }}
-                        style={{
-                          padding: "2px 8px",
-                          fontSize: "10px",
-                          fontWeight: "bold",
-                          cursor: "pointer",
-                          border: "1px solid #4a0f1c",
-                          background: "#ffffff",
-                          color: "#4a0f1c",
-                        }}
-                      >
-                        Copy
-                      </button>
-                    </div>
-                    <code
-                      style={{
-                        display: "block",
-                        padding: "6px 8px",
-                        background: "#f4f4f6",
-                        border: "1px solid #d4d4d8",
-                        fontSize: "12px",
-                        wordBreak: "break-word",
-                      }}
-                    >
-                      {user.tvPassphrase}
-                    </code>
-                    {!user.emailVerified && (
-                      <span style={{ fontSize: "10px", color: "#52525b" }}>
-                        Requires a verified Tier 2 email to unlock Univision.
-                      </span>
-                    )}
                   </div>
                 )}
               </div>

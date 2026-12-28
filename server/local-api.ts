@@ -2077,7 +2077,7 @@ export function handleLocalContentRequest(
       );
 
     if (url.pathname === "/api/iptv/unlock" && req.method === "POST") {
-      if (!isT2Verified) {
+      if (!isAdmin && !isT2Verified) {
         req.resume();
         sendJson(res, 403, {
           locked: true,
@@ -2090,7 +2090,7 @@ export function handleLocalContentRequest(
         .then((buf) => {
           const body = JSON.parse(buf.toString("utf8")) as { passphrase?: string };
           const rawPhrase = String(body.passphrase ?? "");
-          if (!localBypass) {
+          if (!isAdmin && !localBypass) {
             if (!liveUser || !verifyTvPassphrase(rawPhrase, liveUser.tvPassphrase)) {
               sendJson(res, 403, {
                 locked: true,
@@ -2115,7 +2115,7 @@ export function handleLocalContentRequest(
       return;
     }
 
-    if (!isT2Verified) {
+    if (!isAdmin && !isT2Verified) {
       sendJson(res, 403, {
         locked: true,
         reason: "t2_required",
@@ -2127,6 +2127,7 @@ export function handleLocalContentRequest(
 
     const tvCookie = parseCookieValue(reqHeaders.cookie, TV_ACCESS_COOKIE);
     const hasTvAccess =
+      isAdmin ||
       localBypass ||
       verifyTvAccessToken(tvCookie, liveUser?.id ?? sessionUser?.id ?? "", getUserSessionSecret());
 

@@ -99,7 +99,7 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
     body: {
       authenticated: true,
       user: user
-        ? sanitizeUser(user, true)
+        ? sanitizeUser(user, false)
         : {
             id: session.sub,
             tier: session.tier || "t1",
@@ -167,7 +167,7 @@ export function handleUserLogin(
   const secure = isHttpsRequest(headers);
   return {
     status: 200,
-    body: { ok: true, user: sanitizeUser(user, true) },
+    body: { ok: true, user: sanitizeUser(user, false) },
     setCookies: [buildUserSessionCookie(token, secure)],
   };
 }
@@ -269,7 +269,7 @@ export function handleUserRegister(
   const secure = isHttpsRequest(headers);
   return {
     status: 201,
-    body: { ok: true, user: sanitizeUser(user, true) },
+    body: { ok: true, user: sanitizeUser(user, false) },
     setCookies: [buildUserSessionCookie(token, secure)],
   };
 }

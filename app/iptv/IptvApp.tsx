@@ -480,7 +480,7 @@ export default function IptvApp() {
                 <h2>Sign in required</h2>
               </div>
               <p className="iptv-connect-sub">
-                Univision requires a verified Tier 2 account and your personal 6-word passphrase.
+                Univision requires a verified Tier 2 account and a personal 6-word passphrase from the admin.
               </p>
               <a className="iptv-primary-btn iptv-link-btn" href="/login?next=/iptv">
                 Sign In
@@ -506,11 +506,7 @@ export default function IptvApp() {
                 <h2>Enter Passphrase</h2>
               </div>
               <p className="iptv-connect-sub">
-                Enter your unique 6-word hyphenated passphrase from your{" "}
-                <a href="/account" style={{ color: "#6d1a2c", fontWeight: 600 }}>
-                  Account page
-                </a>
-                .
+                Ask the admin personally for your unique 6-word hyphenated passphrase to unlock Univision.
               </p>
               <div className="iptv-field">
                 <label htmlFor="tv-passphrase">Passphrase</label>
