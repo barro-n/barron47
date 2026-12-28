@@ -166,14 +166,32 @@ export default function IptvApp() {
           const hls = new Hls({
             enableWorker: true,
             lowLatencyMode: false,
-            maxBufferLength: 20,
+            maxBufferLength: 45,
+            maxMaxBufferLength: 90,
+            backBufferLength: 30,
+            liveSyncDurationCount: 4,
           });
+          let networkRetries = 0;
+          let mediaRetries = 0;
           hlsRef.current = hls;
           hls.on(Hls.Events.ERROR, (_evt, errData) => {
-            if (errData.fatal) {
-              setStreamStatus("error");
-              setStreamError(errData.details || "Playback interrupted.");
+            if (!errData.fatal) return;
+            if (errData.type === Hls.ErrorTypes.NETWORK_ERROR && networkRetries < 3) {
+              networkRetries += 1;
+              setBuffering(true);
+              hls.startLoad();
+              return;
             }
+            if (errData.type === Hls.ErrorTypes.MEDIA_ERROR && mediaRetries < 2) {
+              mediaRetries += 1;
+              hls.recoverMediaError();
+              return;
+            }
+            setStreamStatus("error");
+            setStreamError(errData.details || "Playback interrupted.");
+          });
+          hls.on(Hls.Events.FRAG_LOADED, () => {
+            networkRetries = 0;
           });
           hls.loadSource(manifestUrl);
           hls.attachMedia(video);
@@ -295,12 +313,22 @@ export default function IptvApp() {
     const onFsChange = () => {
       setFullscreen(Boolean(document.fullscreenElement));
     };
+    const onVisibility = () => {
+      if (document.visibilityState === "visible" && pinnedChannel) {
+        const video = videoRef.current;
+        if (video && (video.error || video.readyState === 0)) {
+          void tunePinned(pinnedChannel);
+        }
+      }
+    };
     document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("visibilitychange", onVisibility);
     return () => {
       document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("visibilitychange", onVisibility);
       if (hideTimerRef.current !== null) window.clearTimeout(hideTimerRef.current);
     };
-  }, []);
+  }, [pinnedChannel, tunePinned]);
 
   const togglePlay = useCallback(() => {
     const video = videoRef.current;
@@ -458,6 +486,13 @@ export default function IptvApp() {
             if (playing) setControlsVisible(false);
           }}
           onClick={() => {
+            const isTouch =
+              typeof window !== "undefined" &&
+              window.matchMedia?.("(pointer: coarse)").matches;
+            if (isTouch && !controlsVisible && playing) {
+              scheduleHideControls();
+              return;
+            }
             scheduleHideControls();
             togglePlay();
           }}
@@ -479,6 +514,7 @@ export default function IptvApp() {
               setPlaying(true);
             }}
             onCanPlay={() => setBuffering(false)}
+            onStalled={() => setBuffering(true)}
           />
 
           {(buffering || streamStatus === "connecting") && streamStatus !== "error" ? (
