@@ -239,7 +239,6 @@ export default function LincolnCamMap() {
             draggable={false}
           />
         ))}
-        <div className="lcam-grid-overlay" aria-hidden="true" />
         <div className="lcam-vignette" aria-hidden="true" />
 
         {markers.map(({ cam, x, y }) => {
@@ -355,32 +354,24 @@ export default function LincolnCamMap() {
             <div className="lcam-window-preview">
               <div className="lcam-window-preview-content">
                 <div className="lcam-window-cam-id">{selectedCamera.id}</div>
-                {selectedCamera.photoUrl ? (
+                <div style={{ display: "flex", gap: "8px", flexWrap: "wrap", justifyContent: "center" }}>
                   <a
-                    href={selectedCamera.photoUrl}
+                    href="https://lincolnne.maps.arcgis.com/apps/experiencebuilder/experience/?id=ed99e0d27fed48c4a0f1a0cf0dbcb7ed"
                     target="_blank"
-                    rel="noopener noreferrer"
+                    rel="noopener"
                     className="lcam-link-btn primary"
-                    onClick={(e) => {
-                      if (!selectedCamera.photoUrl) return;
-                      const w = 720;
-                      const h = 520;
-                      const left = Math.max(0, Math.round(window.screenX + (window.outerWidth - w) / 2));
-                      const top = Math.max(0, Math.round(window.screenY + (window.outerHeight - h) / 2));
-                      const popup = window.open(
-                        selectedCamera.photoUrl,
-                        `lincoln_cam_${selectedCamera.id}`,
-                        `popup=yes,width=${w},height=${h},left=${left},top=${top},resizable=yes,scrollbars=yes`,
-                      );
-                      if (popup) {
-                        e.preventDefault();
-                        popup.focus();
-                      }
-                    }}
                   >
-                    Open Live Snapshot ↗
+                    City Cam Map ↗
                   </a>
-                ) : null}
+                  <a
+                    href="https://511.nebraska.gov/"
+                    target="_blank"
+                    rel="noopener"
+                    className="lcam-link-btn"
+                  >
+                    Nebraska 511 ↗
+                  </a>
+                </div>
               </div>
             </div>
           </div>
