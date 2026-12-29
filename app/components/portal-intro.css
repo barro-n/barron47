@@ -5,19 +5,24 @@
   display: grid;
   place-items: center;
   background: #000000;
-  cursor: pointer;
   opacity: 1;
   transition: opacity 250ms ease-out;
 }
 
 .pintro-root.is-fading {
   opacity: 0;
-  pointer-events: none;
+}
+
+.pintro-lockup {
+  width: min(58vw, 240px);
+  display: grid;
+  justify-items: center;
+  gap: 18px;
 }
 
 .pintro-wordmark {
   position: relative;
-  width: min(58vw, 240px);
+  width: 100%;
   animation: pintro-wordmark-in 300ms ease-out both;
 }
 
@@ -38,6 +43,44 @@
   height: auto;
   user-select: none;
   animation: pintro-word-brighten 200ms ease-out 680ms both;
+}
+
+.pintro-track {
+  width: 62%;
+  height: 2px;
+  overflow: hidden;
+  background: #303030;
+}
+
+.pintro-track span {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: linear-gradient(90deg, #777, #fff);
+  animation: pintro-line-in 1400ms cubic-bezier(.2,.65,.25,1) both;
+}
+
+.pintro-track::after {
+  content: "";
+  display: block;
+  height: 100%;
+  margin-top: -2px;
+  background: linear-gradient(90deg, transparent, #fff, transparent);
+  animation: pintro-line-sweep 1500ms ease-in-out 1400ms infinite;
+}
+
+.pintro-root.is-fading .pintro-track span {
+  animation: none;
+}
+
+@keyframes pintro-line-in {
+  from { transform: scaleX(0); }
+  to { transform: scaleX(.88); }
+}
+
+@keyframes pintro-line-sweep {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
 }
 
 @keyframes pintro-wordmark-in {
@@ -61,7 +104,9 @@
   }
 
   .pintro-wordmark,
-  .pintro-word {
+  .pintro-word,
+  .pintro-track span,
+  .pintro-track::after {
     animation: none;
   }
 

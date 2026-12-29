@@ -587,7 +587,7 @@ export type AdminQuickPick = {
   label: string;
   channelId: string | null;
   name: string | null;
-  logo: string | null;
+  logo: string;
 };
 
 const QUICK_PICK_SPECS: Array<{
@@ -616,7 +616,7 @@ export async function getAdminQuickPicks(): Promise<AdminQuickPick[]> {
       label: s.label,
       channelId: null,
       name: null,
-      logo: null,
+      logo: `/univision/channels/${s.key}.png`,
     }));
   }
   const cat = await loadCatalogInternal(false);
@@ -642,7 +642,7 @@ export async function getAdminQuickPicks(): Promise<AdminQuickPick[]> {
       label: spec.label,
       channelId: best?.id ?? null,
       name: best?.name ?? null,
-      logo: best?.logo ?? null,
+      logo: `/univision/channels/${spec.key}.png`,
     };
   });
 }

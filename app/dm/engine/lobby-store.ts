@@ -1,12 +1,18 @@
 // Pure in-memory store for the single persistent Constant Strike 2 Public Deathmatch Lobby.
-// Zero React/DOM/Node-only imports so Node tests can run it directly with --experimental-strip-types.
+// No browser state. Combat and presence are shared by every client in the lobby.
+
+import { WEAPONS } from "../../cs2/engine/weapons.ts";
+import type { WeaponId } from "../../cs2/engine/types.ts";
 
 export const LOBBY_ID = "public";
 export const LOBBY_MAP = "Switchyard";
 export const LOBBY_MODE = "deathmatch";
 export const LOBBY_MAX_PLAYERS = 12;
-export const LOBBY_STALE_MS = 8000;
-export const LOBBY_EVENT_BUFFER = 100;
+export const LOBBY_STALE_MS = 30000;
+export const LOBBY_EVENT_BUFFER = 512;
+export const LOBBY_BATCH_LIMIT = 32;
+export const LOBBY_RESPAWN_MS = 1350;
+const SPAWN_PROTECTION_MS = 1100;
 
 export interface DmLobbyVec3 {
   x: number;
@@ -38,45 +44,57 @@ export interface DmLobbyPose {
   pitch: number;
   weaponId: string;
   crouch: boolean;
+}
+
+type Shot = {
+  type: "shot";
+  origin: DmLobbyVec3;
+  dir: DmLobbyVec3;
+  weaponId: string;
+  end?: DmLobbyVec3;
+};
+
+type Hit = {
+  type: "hit";
+  targetId: string;
+  targetLife: number;
+  headshot: boolean;
+  weaponId: string;
+};
+
+type Kill = {
+  type: "kill";
+  victimId: string;
+  victimName: string;
+  weaponId: string;
+  headshot: boolean;
+};
+
+export type DmLobbyAction = Shot | Hit;
+export type DmLobbyEventPayload = DmLobbyAction | Kill;
+
+export interface DmLobbyRemotePlayer extends DmLobbyPose, DmLobbyPlayerSummary {
   alive: boolean;
   hp: number;
-  firing: boolean;
-  pingTs?: number;
+  life: number;
+  respawnMs: number;
 }
 
-export interface DmLobbyRemotePlayer extends DmLobbyPose {
-  id: string;
-  name: string;
-  kills: number;
-  deaths: number;
-  colorIndex: number;
-  lastSeenMs: number;
+export interface DmLobbySelf extends DmLobbyRemotePlayer {
+  armor: number;
+  protectedMs: number;
+  lastDeath: { killerName: string; weaponId: string; headshot: boolean } | null;
 }
 
-export type DmLobbyEventPayload =
-  | {
-      type: "shot";
-      origin: DmLobbyVec3;
-      dir: DmLobbyVec3;
-      weaponId: string;
-      end?: DmLobbyVec3;
-    }
-  | {
-      type: "hit";
-      targetId: string;
-      damage: number;
-      headshot: boolean;
-      weaponId: string;
-    }
-  | {
-      type: "kill";
-      victimId: string;
-      weaponId: string;
-      headshot: boolean;
-    }
-  | {
-      type: "respawn";
-    };
+export interface DmLobbySyncInput {
+  playerId?: string;
+  token?: string;
+  pose?: Partial<DmLobbyPose>;
+  lastEventId?: number;
+  life?: number;
+  spawn?: Partial<DmLobbyPose>;
+  batch?: { id: number; actions: DmLobbyAction[] };
+}
 
 export interface DmLobbyEvent {
   id: number;
@@ -93,6 +111,8 @@ export interface DmLobbyJoinResult {
   token: string;
   status: DmLobbyStatus;
   serverTime: number;
+  lastEventId: number;
+  me: DmLobbySelf;
 }
 
 export interface DmLobbyErrorResult {
@@ -106,13 +126,8 @@ export interface DmLobbySyncResult {
   serverTime: number;
   players: DmLobbyRemotePlayer[];
   events: DmLobbyEvent[];
-  me: {
-    id: string;
-    name: string;
-    kills: number;
-    deaths: number;
-    colorIndex: number;
-  };
+  me: DmLobbySelf;
+  lastEventId: number;
   playerCount: number;
   maxPlayers: number;
 }
@@ -138,6 +153,13 @@ interface LobbyPlayerRecord {
   colorIndex: number;
   lastSeenMs: number;
   pose: DmLobbyPose;
+  hp: number;
+  armor: number;
+  life: number;
+  respawnAt: number;
+  protectedUntil: number;
+  lastDeath: DmLobbySelf["lastDeath"];
+  lastBatchId: number;
 }
 
 const players = new Map<string, LobbyPlayerRecord>();
@@ -196,10 +218,6 @@ function sanitizePose(raw: unknown, prev: DmLobbyPose): DmLobbyPose {
     pitch: finiteOr(r.pitch, prev.pitch, -1.6, 1.6),
     weaponId: sanitizeWeaponId(r.weaponId ?? prev.weaponId),
     crouch: typeof r.crouch === "boolean" ? r.crouch : prev.crouch,
-    alive: typeof r.alive === "boolean" ? r.alive : prev.alive,
-    hp: Math.round(finiteOr(r.hp, prev.hp, 0, 100)),
-    firing: typeof r.firing === "boolean" ? r.firing : false,
-    pingTs: typeof r.pingTs === "number" && Number.isFinite(r.pingTs) ? r.pingTs : prev.pingTs,
   };
 }
 
@@ -212,9 +230,6 @@ function defaultPose(): DmLobbyPose {
     pitch: 0,
     weaponId: "m4a4",
     crouch: false,
-    alive: true,
-    hp: 100,
-    firing: false,
   };
 }
 
@@ -272,8 +287,32 @@ export function getLobbyStatus(nowMs = Date.now()): DmLobbyStatus {
   return buildStatus();
 }
 
+function playerSnapshot(player: LobbyPlayerRecord, nowMs: number): DmLobbyRemotePlayer {
+  return {
+    ...player.pose,
+    id: player.id,
+    name: player.name,
+    kills: player.kills,
+    deaths: player.deaths,
+    colorIndex: player.colorIndex,
+    alive: player.hp > 0,
+    hp: player.hp,
+    life: player.life,
+    respawnMs: Math.max(0, player.respawnAt - nowMs),
+  };
+}
+
+function ownSnapshot(player: LobbyPlayerRecord, nowMs: number): DmLobbySelf {
+  return {
+    ...playerSnapshot(player, nowMs),
+    armor: player.armor,
+    protectedMs: Math.max(0, player.protectedUntil - nowMs),
+    lastDeath: player.lastDeath,
+  };
+}
+
 export function joinLobby(
-  input: { name?: string; existingId?: string; existingToken?: string } = {},
+  input: { name?: string; existingId?: string; existingToken?: string; pose?: Partial<DmLobbyPose> } = {},
   nowMs = Date.now(),
 ): DmLobbyJoinResult | DmLobbyErrorResult {
   pruneStale(nowMs);
@@ -281,7 +320,7 @@ export function joinLobby(
 
   if (typeof input.existingId === "string" && input.existingId.length > 0) {
     const existing = players.get(input.existingId);
-    if (existing && (!input.existingToken || existing.token === input.existingToken)) {
+    if (existing && existing.token === input.existingToken) {
       existing.name = name;
       existing.lastSeenMs = nowMs;
       return {
@@ -290,6 +329,8 @@ export function joinLobby(
         token: existing.token,
         status: buildStatus(),
         serverTime: nowMs,
+        lastEventId: nextEventId - 1,
+        me: ownSnapshot(existing, nowMs),
       };
     }
   }
@@ -313,7 +354,14 @@ export function joinLobby(
     deaths: 0,
     colorIndex,
     lastSeenMs: nowMs,
-    pose: defaultPose(),
+    pose: sanitizePose(input.pose, defaultPose()),
+    hp: 100,
+    armor: 100,
+    life: 1,
+    respawnAt: 0,
+    protectedUntil: nowMs + SPAWN_PROTECTION_MS,
+    lastDeath: null,
+    lastBatchId: 0,
   };
   players.set(id, rec);
 
@@ -323,152 +371,103 @@ export function joinLobby(
     token,
     status: buildStatus(),
     serverTime: nowMs,
+    lastEventId: nextEventId - 1,
+    me: ownSnapshot(rec, nowMs),
   };
 }
 
-export function syncLobby(
-  input: {
-    playerId?: string;
-    token?: string;
-    pose?: Partial<DmLobbyPose>;
-    lastEventId?: number;
-  },
-  nowMs = Date.now(),
-): DmLobbySyncResult | DmLobbyErrorResult {
+export function syncLobby(input: DmLobbySyncInput, nowMs = Date.now()): DmLobbySyncResult | DmLobbyErrorResult {
   pruneStale(nowMs);
-  const playerId = typeof input.playerId === "string" ? input.playerId : "";
-  const token = typeof input.token === "string" ? input.token : "";
-  const me = players.get(playerId);
-  if (!me || me.token !== token) {
-    return { ok: false, error: "Invalid lobby session." };
-  }
+  const me = players.get(input.playerId ?? "");
+  if (!me || me.token !== input.token) return { ok: false, error: "Invalid lobby session." };
 
   me.lastSeenMs = nowMs;
-  if (input.pose) {
-    me.pose = sanitizePose(input.pose, me.pose);
-  }
-
-  const lastEventId =
-    typeof input.lastEventId === "number" && Number.isFinite(input.lastEventId)
-      ? Math.max(0, Math.floor(input.lastEventId))
-      : 0;
-
-  const others: DmLobbyRemotePlayer[] = [];
-  for (const rec of players.values()) {
-    if (rec.id === me.id) continue;
-    others.push({
-      id: rec.id,
-      name: rec.name,
-      kills: rec.kills,
-      deaths: rec.deaths,
-      colorIndex: rec.colorIndex,
-      lastSeenMs: rec.lastSeenMs,
-      ...rec.pose,
-    });
-  }
-
-  const events: DmLobbyEvent[] = [];
-  for (const evt of eventRing) {
-    if (evt.id > lastEventId && evt.actorId !== me.id) {
-      events.push(evt);
+  if (input.life === me.life) {
+    if (me.hp > 0) {
+      if (input.pose) me.pose = sanitizePose(input.pose, me.pose);
+      const batch = input.batch;
+      if (batch && Number.isSafeInteger(batch.id) && batch.id > me.lastBatchId && Array.isArray(batch.actions)) {
+        me.lastBatchId = batch.id;
+        for (const action of batch.actions.slice(0, LOBBY_BATCH_LIMIT)) {
+          applyAction(me, action, nowMs);
+        }
+      }
+    } else if (input.spawn && nowMs >= me.respawnAt) {
+      me.pose = sanitizePose(input.spawn, me.pose);
+      me.hp = 100;
+      me.armor = 100;
+      me.life++;
+      me.respawnAt = 0;
+      me.protectedUntil = nowMs + SPAWN_PROTECTION_MS;
+      me.lastDeath = null;
     }
   }
 
+  const lastEventId = typeof input.lastEventId === "number" && Number.isSafeInteger(input.lastEventId) ? input.lastEventId : 0;
   return {
     ok: true,
     serverTime: nowMs,
-    players: others,
-    events,
-    me: {
-      id: me.id,
-      name: me.name,
-      kills: me.kills,
-      deaths: me.deaths,
-      colorIndex: me.colorIndex,
-    },
+    players: Array.from(players.values())
+      .filter((player) => player !== me)
+      .map((player) => playerSnapshot(player, nowMs)),
+    events: eventRing.filter((event) => event.id > lastEventId && (event.actorId !== me.id || event.type !== "shot")),
+    lastEventId: nextEventId - 1,
+    me: ownSnapshot(me, nowMs),
     playerCount: players.size,
     maxPlayers: LOBBY_MAX_PLAYERS,
   };
 }
 
+function applyAction(actor: LobbyPlayerRecord, event: unknown, nowMs: number): DmLobbyEvent | null {
+  if (actor.hp <= 0 || !event || typeof event !== "object") return null;
+  const raw = event as Record<string, unknown>;
+  const weaponId = sanitizeWeaponId(raw.weaponId);
+  if (!Object.hasOwn(WEAPONS, weaponId)) return null;
+
+  if (raw.type === "shot") {
+    const origin = sanitizeVec3(raw.origin);
+    const dir = sanitizeVec3(raw.dir);
+    if (!origin || !dir) return null;
+    actor.protectedUntil = 0;
+    return pushEvent(actor, { type: "shot", origin, dir, weaponId, end: sanitizeVec3(raw.end) ?? undefined }, nowMs);
+  }
+  if (raw.type !== "hit" || typeof raw.targetId !== "string") return null;
+
+  const target = players.get(raw.targetId);
+  if (!target || target === actor || target.life !== raw.targetLife) return null;
+  actor.protectedUntil = 0;
+  if (target.hp <= 0 || target.protectedUntil > nowMs) return null;
+
+  const headshot = raw.headshot === true;
+  const weapon = WEAPONS[weaponId as WeaponId];
+  const damage = Math.round(weapon.damage * (headshot ? weapon.headshotMult : 1));
+  const absorbed = Math.min(target.armor, Math.round(damage * 0.45));
+  target.armor -= absorbed;
+  target.hp = Math.max(0, target.hp - Math.max(1, damage - Math.round(absorbed * 0.65)));
+  const hit = pushEvent(actor, { type: "hit", targetId: target.id, targetLife: target.life, weaponId, headshot }, nowMs);
+  if (target.hp === 0) {
+    target.deaths++;
+    target.respawnAt = nowMs + LOBBY_RESPAWN_MS;
+    target.lastDeath = { killerName: actor.name, weaponId, headshot };
+    actor.kills++;
+    actor.hp = Math.min(100, actor.hp + 25);
+    actor.armor = Math.min(100, actor.armor + 15);
+    pushEvent(actor, { type: "kill", victimId: target.id, victimName: target.name, weaponId, headshot }, nowMs);
+  }
+  return hit;
+}
+
 export function postLobbyEvent(
-  input: {
-    playerId?: string;
-    token?: string;
-    event?: unknown;
-  },
+  input: { playerId?: string; token?: string; event?: unknown },
   nowMs = Date.now(),
 ): DmLobbyEventResult | DmLobbyErrorResult {
   pruneStale(nowMs);
-  const playerId = typeof input.playerId === "string" ? input.playerId : "";
-  const token = typeof input.token === "string" ? input.token : "";
-  const actor = players.get(playerId);
-  if (!actor || actor.token !== token) {
-    return { ok: false, error: "Invalid lobby session." };
-  }
+  const actor = players.get(input.playerId ?? "");
+  if (!actor || actor.token !== input.token) return { ok: false, error: "Invalid lobby session." };
   actor.lastSeenMs = nowMs;
-
-  if (!input.event || typeof input.event !== "object") {
-    return { ok: false, error: "Invalid event payload." };
-  }
-  const raw = input.event as Record<string, unknown>;
-  const type = raw.type;
-
-  let payload: DmLobbyEventPayload | null = null;
-  if (type === "shot") {
-    const origin = sanitizeVec3(raw.origin);
-    const dir = sanitizeVec3(raw.dir);
-    if (!origin || !dir) return { ok: false, error: "Invalid shot event." };
-    const end = sanitizeVec3(raw.end) ?? undefined;
-    payload = {
-      type: "shot",
-      origin,
-      dir,
-      weaponId: sanitizeWeaponId(raw.weaponId),
-      end,
-    };
-  } else if (type === "hit") {
-    const targetId = typeof raw.targetId === "string" ? raw.targetId : "";
-    if (!targetId || targetId === actor.id || !players.has(targetId)) {
-      return { ok: false, error: "Invalid hit target." };
-    }
-    payload = {
-      type: "hit",
-      targetId,
-      damage: Math.round(finiteOr(raw.damage, 0, 1, 250)),
-      headshot: Boolean(raw.headshot),
-      weaponId: sanitizeWeaponId(raw.weaponId),
-    };
-  } else if (type === "kill") {
-    const victimId = typeof raw.victimId === "string" ? raw.victimId : "";
-    const victim = players.get(victimId);
-    if (!victim || victim.id === actor.id) {
-      return { ok: false, error: "Invalid kill victim." };
-    }
-    actor.kills += 1;
-    victim.deaths += 1;
-    victim.pose.alive = false;
-    victim.pose.hp = 0;
-    payload = {
-      type: "kill",
-      victimId,
-      weaponId: sanitizeWeaponId(raw.weaponId),
-      headshot: Boolean(raw.headshot),
-    };
-  } else if (type === "respawn") {
-    actor.pose.alive = true;
-    actor.pose.hp = 100;
-    payload = { type: "respawn" };
-  } else {
-    return { ok: false, error: "Unknown event type." };
-  }
-
-  const evt = pushEvent(actor, payload, nowMs);
-  return {
-    ok: true,
-    eventId: evt.id,
-    serverTime: nowMs,
-  };
+  const event = applyAction(actor, input.event, nowMs);
+  if (!event) return { ok: false, error: "Invalid lobby action." };
+  return { ok: true, eventId: event.id, serverTime: nowMs };
 }
 
 export function leaveLobby(

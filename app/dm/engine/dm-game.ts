@@ -43,14 +43,23 @@ import {
   type DmSprintMode,
 } from "./types";
 
-const LOBBY_SYNC_INTERVAL = 0.08; // ~12.5Hz HTTP JSON sync
-const LOBBY_MAX_PLAYERS_DEFAULT = 12;
-
-import type {
-  DmLobbyEventPayload,
-  DmLobbyJoinResult,
-  DmLobbySyncResult,
+import {
+  LOBBY_BATCH_LIMIT,
+  LOBBY_RESPAWN_MS,
+  type DmLobbyAction,
+  type DmLobbyEvent,
+  type DmLobbyJoinResult,
+  type DmLobbyPose,
+  type DmLobbySelf,
+  type DmLobbySyncInput,
+  type DmLobbySyncResult,
 } from "./lobby-store";
+
+const LOBBY_SYNC_MS = 80;
+const LOBBY_IDLE_SYNC_MS = 500;
+const LOBBY_RETRY_MS = 1000;
+const LOBBY_TIMEOUT_MS = 3000;
+const LOBBY_MAX_PLAYERS_DEFAULT = 12;
 
 interface RemotePlayerEntity {
   id: string;
@@ -60,7 +69,7 @@ interface RemotePlayerEntity {
   kills: number;
   deaths: number;
   alive: boolean;
-  hp: number;
+  life: number;
   crouch: boolean;
   pos: Vec3;
   targetPos: Vec3;
@@ -346,10 +355,14 @@ export class DmEngine {
   private lobbyPlayerCount = 0;
   private lobbyMaxPlayers = LOBBY_MAX_PLAYERS_DEFAULT;
   private lobbyError: string | null = null;
-  private lobbySyncAccum = 0;
-  private lobbySyncInFlight = false;
   private lobbyAbort: AbortController | null = null;
-  private localFiringFlag = false;
+  private lobbyTimer: number | null = null;
+  private lobbyLife = 0;
+  private lobbyAlive = true;
+  private lobbySpawn: DmLobbyPose | null = null;
+  private lobbyActions: DmLobbyAction[] = [];
+  private lobbyBatch: DmLobbySyncInput["batch"];
+  private lobbyBatchId = 0;
 
   // Kill feed
   private killFeed: DmKillFeedEntry[] = [];
@@ -473,7 +486,7 @@ export class DmEngine {
     this.emitHud();
   }
 
-  async playPublicLobby(): Promise<void> {
+  async playPublicLobby(startingWeapon?: WeaponId): Promise<void> {
     if (this.disposed) return;
     this.leaveLobby(true);
     this.mode = "public-dm";
@@ -485,6 +498,7 @@ export class DmEngine {
     }
     this.unlockAudio();
     this.resetMatchState(true);
+    if (startingWeapon) this.selectWeapon(startingWeapon);
     this.phase = "playing";
     this.weaponMenuOpen = false;
     this.scoreboardOpen = false;
@@ -493,36 +507,7 @@ export class DmEngine {
 
     const controller = new AbortController();
     this.lobbyAbort = controller;
-    try {
-      const res = await fetch("/api/dm/lobby/join", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({}),
-        signal: controller.signal,
-      });
-      const data = await res.json().catch(() => null) as (Partial<DmLobbyJoinResult> & { error?: string }) | null;
-      if (this.disposed || this.mode !== "public-dm" || controller.signal.aborted) return;
-      if (!res.ok || !data?.ok || !data.playerId || !data.token) {
-        this.lobbyError = data?.error ?? "Unable to join public lobby.";
-        this.emitHud();
-        return;
-      }
-      this.lobbyPlayerId = data.playerId;
-      this.lobbyToken = data.token;
-      this.lobbyConnected = true;
-      this.lobbyLastEventId = 0;
-      this.lobbySyncAccum = LOBBY_SYNC_INTERVAL;
-      this.lobbyPlayerCount = data.status?.playerCount ?? 1;
-      this.lobbyMaxPlayers = data.status?.maxPlayers ?? LOBBY_MAX_PLAYERS_DEFAULT;
-      this.lobbyError = null;
-      this.emitHud();
-      void this.syncPublicLobby();
-    } catch {
-      if (!this.disposed && this.mode === "public-dm" && !controller.signal.aborted) {
-        this.lobbyError = "Public lobby offline.";
-        this.emitHud();
-      }
-    }
+    await this.pollPublicLobby(controller);
   }
 
   startMatch(mode?: DmGameMode): void {
@@ -538,7 +523,8 @@ export class DmEngine {
     if (this.disposed) return;
     if (this.phase !== "paused") return;
     this.unlockAudio();
-    this.phase = this.respawnTimer > 0 ? "respawning" : "playing";
+    const dead = this.mode === "public-dm" ? !this.lobbyAlive : this.respawnTimer > 0;
+    this.phase = dead ? "respawning" : "playing";
     this.weaponMenuOpen = false;
     this.requestPointerLock();
     this.emitHud();
@@ -557,6 +543,10 @@ export class DmEngine {
 
   restartMatch(): void {
     if (this.disposed) return;
+    if (this.mode === "public-dm") {
+      this.resumeMatch();
+      return;
+    }
     this.unlockAudio();
     this.resetMatchState(true);
     this.phase = "playing";
@@ -874,24 +864,34 @@ export class DmEngine {
         bot.deaths = 0;
         bot.headshots = 0;
       }
-      this.respawnBot(bot);
+      if (this.mode === "bots") this.respawnBot(bot);
     }
   }
 
-  private respawnPlayer(playSound = true): void {
+  private choosePlayerSpawn(): Vec3 & { yaw: number } {
     this.occupiedScratch.length = 0;
-    for (const bot of this.bots) {
-      if (bot.alive) this.occupiedScratch.push(bot.pos);
+    if (this.mode === "public-dm") {
+      for (const player of this.remotePlayers.values()) {
+        if (player.alive) this.occupiedScratch.push(player.targetPos);
+      }
+    } else {
+      for (const bot of this.bots) {
+        if (bot.alive) this.occupiedScratch.push(bot.pos);
+      }
     }
-    const sp = this.pickRespawnPoint(this.occupiedScratch);
+    const spawn = this.pickRespawnPoint(this.occupiedScratch);
+    const approach = this.relayNavigation(spawn, this.relayIndex);
+    return { ...spawn, yaw: Math.atan2(spawn.x - approach.x, spawn.z - approach.z) };
+  }
+
+  private respawnPlayer(playSound = true, sp = this.choosePlayerSpawn()): void {
     this.playerPos.x = sp.x;
     this.playerPos.y = sp.y;
     this.playerPos.z = sp.z;
     this.playerVel.x = 0;
     this.playerVel.y = 0;
     this.playerVel.z = 0;
-    const approach = this.relayNavigation(sp, this.relayIndex);
-    this.playerYaw = Math.atan2(sp.x - approach.x, sp.z - approach.z);
+    this.playerYaw = sp.yaw;
     this.playerPitch = 0;
     this.playerGrounded = true;
     this.playerCrouching = false;
@@ -1073,7 +1073,8 @@ export class DmEngine {
     }
 
     const simulating = this.pointerLocked && !this.weaponMenuOpen &&
-      (this.phase === "playing" || this.phase === "respawning");
+      (this.phase === "playing" || this.phase === "respawning") &&
+      (this.mode !== "public-dm" || this.lobbyConnected);
     if (simulating) {
       if (this.hitstopTimer > 0) {
         this.hitstopTimer = Math.max(0, this.hitstopTimer - frameDt);
@@ -1086,11 +1087,12 @@ export class DmEngine {
           steps++;
         }
       }
-      this.effects.update(frameDt);
     } else {
       this.accumulator = 0;
     }
 
+    if (this.mode === "public-dm") this.stepRemotePlayers(frameDt);
+    if (simulating || this.mode === "public-dm") this.effects.update(frameDt);
     this.sceneHandle.updateRelay(this.relayIndex, this.relayContested, nowMs * 0.001);
     this.syncCameraAndViewModel(simulating ? frameDt : 0);
     this.updateVisibleBots();
@@ -1113,10 +1115,12 @@ export class DmEngine {
     if (this.spawnProtectTimer > 0) {
       this.spawnProtectTimer = Math.max(0, this.spawnProtectTimer - dt);
     }
-    this.matchTimeRemaining = Math.max(0, this.matchTimeRemaining - dt);
-    if (this.matchTimeRemaining <= 0) {
-      this.endMatch();
-      return;
+    if (this.mode === "bots") {
+      this.matchTimeRemaining = Math.max(0, this.matchTimeRemaining - dt);
+      if (this.matchTimeRemaining <= 0) {
+        this.endMatch();
+        return;
+      }
     }
 
     // Transient feedback decay
@@ -1140,25 +1144,8 @@ export class DmEngine {
       }
     }
 
-    // Public DM lobby is persistent — no bots, no relay, no match-end timer
     if (this.mode === "public-dm") {
-      if (this.phase === "respawning") {
-        this.respawnTimer -= dt;
-        if (this.respawnTimer <= 0) {
-          this.respawnPlayer();
-          this.phase = "playing";
-          this.postLobbyEvent({ type: "respawn" });
-          this.emitHud();
-        }
-      } else if (this.phase === "playing") {
-        this.stepPlayer(dt);
-      }
-      this.stepRemotePlayers(dt);
-      this.lobbySyncAccum += dt;
-      if (this.lobbyConnected && !this.lobbySyncInFlight && this.lobbySyncAccum >= LOBBY_SYNC_INTERVAL) {
-        this.lobbySyncAccum = 0;
-        void this.syncPublicLobby();
-      }
+      if (this.phase === "playing") this.stepPlayer(dt);
       return;
     }
 
@@ -1604,64 +1591,28 @@ export class DmEngine {
         }
       }
 
+      if (this.mode === "public-dm" && p === 0) {
+        const end = bestPoint ?? wallHit?.point ?? this.tmpVecE.set(origin.x, origin.y, origin.z).addScaledVector(dirVec, maxHitDist);
+        this.queueLobbyAction({
+          type: "shot",
+          origin: { ...origin },
+          dir: { ...this.tmpDir },
+          end: def.isMelee ? undefined : { x: end.x, y: end.y, z: end.z },
+          weaponId: def.id,
+        });
+      }
       if (bestRemote && bestPoint) {
-        anyHit = true;
-        if (bestHeadshot) anyHeadshot = true;
-        const dmg = Math.round(def.damage * (bestHeadshot ? def.headshotMult : 1));
-        const wasAlive = bestRemote.alive;
-        bestRemote.hp = Math.max(0, bestRemote.hp - dmg);
-        bestRemote.hitFlash = 1.0;
-        const killedThis = wasAlive && bestRemote.hp <= 0;
-        this.localFiringFlag = true;
-        this.postLobbyEvent({
+        this.queueLobbyAction({
           type: "hit",
           targetId: bestRemote.id,
-          damage: dmg,
+          targetLife: bestRemote.life,
           headshot: bestHeadshot,
           weaponId: def.id,
         });
-        if (killedThis) {
-          bestRemote.alive = false;
-          bestRemote.deathTimer = RESPAWN_DELAY_SEC;
-          bestRemote.deathTiltDir = Math.random() < 0.5 ? 1 : -1;
-          this.playerKills++;
-          this.streak++;
-          if (bestHeadshot) {
-            this.playerHeadshots++;
-            this.hitstopTimer = 0.024;
-            this.fovPunch = Math.min(8, this.fovPunch + 3.6);
-          } else {
-            this.fovPunch = Math.min(6, this.fovPunch + 2.0);
-          }
-          this.audio.playKillConfirm(this.streak);
-          if (this.streak >= 2) {
-            this.streakBannerTimer = STREAK_BANNER_TTL;
-            this.audio.playKillStreak(this.streak);
-          }
-          this.hp = Math.min(this.maxHp, this.hp + KILL_HEAL);
-          this.armor = Math.min(this.maxArmor, this.armor + 15);
-          this.pushKillFeed("YOU", true, bestRemote.name, false, def.id, bestHeadshot);
-          this.postLobbyEvent({
-            type: "kill",
-            victimId: bestRemote.id,
-            weaponId: def.id,
-            headshot: bestHeadshot,
-          });
-        }
         const endPt = this.tmpVecE.set(bestPoint.x, bestPoint.y, bestPoint.z);
         if (!def.isMelee) {
-          const color = bestHeadshot ? 0xfacc15 : killedThis ? 0xff6b6b : 0xffe49e;
-          this.effects.spawnTracer(muzzleVec, endPt, color, tracerWidth);
-          this.postLobbyEvent({
-            type: "shot",
-            origin: { x: origin.x, y: origin.y, z: origin.z },
-            dir: { x: this.tmpDir.x, y: this.tmpDir.y, z: this.tmpDir.z },
-            end: { x: bestPoint.x, y: bestPoint.y, z: bestPoint.z },
-            weaponId: def.id,
-          });
+          this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, tracerWidth);
         }
-        const norm = this.tmpVecF.set(-this.tmpDir.x, -this.tmpDir.y + 0.3, -this.tmpDir.z).normalize();
-        this.effects.spawnImpact(endPt, norm, true, bestHeadshot);
       } else if (bestBot && bestPoint) {
         anyHit = true;
         if (bestHeadshot) anyHeadshot = true;
@@ -1685,16 +1636,6 @@ export class DmEngine {
         if (!def.isMelee) {
           this.effects.spawnTracer(muzzleVec, endPt, 0xffe49e, tracerWidth * 0.9);
           this.effects.spawnBulletDecal(endPt, norm);
-          if (this.mode === "public-dm") {
-            this.localFiringFlag = true;
-            this.postLobbyEvent({
-              type: "shot",
-              origin: { x: origin.x, y: origin.y, z: origin.z },
-              dir: { x: this.tmpDir.x, y: this.tmpDir.y, z: this.tmpDir.z },
-              end: { x: wallHit.point.x, y: wallHit.point.y, z: wallHit.point.z },
-              weaponId: def.id,
-            });
-          }
         }
         this.effects.spawnImpact(endPt, norm, false, false);
       } else if (!def.isMelee) {
@@ -2618,8 +2559,8 @@ export class DmEngine {
   // Public Deathmatch Lobby (HTTP JSON sync, zero WebSockets)
   // ---------------------------------------------------------------------------
 
-  private readonly onPageHide = (): void => {
-    this.leaveLobby(true);
+  private readonly onPageHide = (event: PageTransitionEvent): void => {
+    if (!event.persisted) this.leaveLobby(true);
   };
 
   private leaveLobby(keepalive: boolean): void {
@@ -2632,180 +2573,262 @@ export class DmEngine {
     this.lobbyConnected = false;
     this.lobbyPlayerId = null;
     this.lobbyToken = null;
-    this.lobbySyncInFlight = false;
+    if (this.lobbyTimer !== null) window.clearTimeout(this.lobbyTimer);
+    this.lobbyTimer = null;
+    this.lobbyActions = [];
+    this.lobbyBatch = undefined;
+    this.lobbyAlive = true;
+    this.lobbyLife = 0;
+    this.lobbySpawn = null;
+    this.lobbyPlayerCount = 0;
     this.clearRemotePlayers();
-    if (playerId && token) {
-      try {
-        void fetch("/api/dm/lobby/leave", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ playerId, token }),
-          keepalive,
-        }).catch(() => {});
-      } catch {
-        // Ignore unload leave errors
-      }
+    if (playerId && token) this.sendLobbyLeave(playerId, token, keepalive);
+  }
+
+  private sendLobbyLeave(playerId: string, token: string, keepalive: boolean): void {
+    void fetch("/api/dm/lobby/leave", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ playerId, token }),
+      keepalive,
+    }).catch(() => {});
+  }
+
+  private queueLobbyAction(action: DmLobbyAction): void {
+    if (this.lobbyConnected && this.lobbyActions.length < LOBBY_BATCH_LIMIT * 2) {
+      this.lobbyActions.push(action);
     }
   }
 
-  private postLobbyEvent(event: DmLobbyEventPayload): void {
-    if (!this.lobbyConnected || !this.lobbyPlayerId || !this.lobbyToken) return;
-    try {
-      void fetch("/api/dm/lobby/event", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          playerId: this.lobbyPlayerId,
-          token: this.lobbyToken,
-          event,
-        }),
-      }).catch(() => {});
-    } catch {
-      // Non-fatal
-    }
+  private lobbyPose(): DmLobbyPose {
+    return {
+      ...this.playerPos,
+      yaw: this.playerYaw,
+      pitch: this.playerPitch,
+      weaponId: this.activeWeaponId,
+      crouch: this.playerCrouching,
+    };
   }
 
-  private async syncPublicLobby(): Promise<void> {
-    if (this.disposed || !this.lobbyConnected || !this.lobbyPlayerId || !this.lobbyToken) return;
-    if (this.lobbySyncInFlight) return;
-    this.lobbySyncInFlight = true;
-    const firing = this.localFiringFlag;
-    this.localFiringFlag = false;
+  private async pollPublicLobby(controller: AbortController): Promise<void> {
+    if (this.lobbyAbort !== controller || controller.signal.aborted) return;
+    const started = performance.now();
+    let interval = this.visible && !document.hidden && this.phase !== "paused" ? LOBBY_SYNC_MS : LOBBY_IDLE_SYNC_MS;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(LOBBY_TIMEOUT_MS)]);
     try {
-      const res = await fetch("/api/dm/lobby/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          playerId: this.lobbyPlayerId,
-          token: this.lobbyToken,
-          lastEventId: this.lobbyLastEventId,
-          pose: {
-            x: this.playerPos.x,
-            y: this.playerPos.y,
-            z: this.playerPos.z,
-            yaw: this.playerYaw,
-            pitch: this.playerPitch,
-            weaponId: this.activeWeaponId,
-            crouch: this.playerCrouching,
-            alive: this.phase !== "respawning",
-            hp: Math.round(this.hp),
-            firing,
-            pingTs: Date.now(),
-          },
-        }),
-        signal: this.lobbyAbort?.signal,
-      });
-      if (!res.ok) return;
-      const data = await res.json() as DmLobbySyncResult;
-      if (this.disposed || this.mode !== "public-dm" || !data?.ok) return;
-      if (data.me) {
-        if (data.me.kills > this.playerKills) this.playerKills = data.me.kills;
-        if (data.me.deaths > this.playerDeaths) this.playerDeaths = data.me.deaths;
+      if (!this.lobbyPlayerId || !this.lobbyToken) {
+        await this.connectPublicLobby(controller, signal);
+      } else {
+        await this.syncPublicLobby(controller, signal);
       }
-
-      const activeIds = new Set<string>();
-      const list = data.players ?? [];
-      this.lobbyPlayerCount = data.playerCount;
-      this.lobbyMaxPlayers = data.maxPlayers;
-      for (const p of list) {
-        if (!p.id || p.id === this.lobbyPlayerId) continue;
-        activeIds.add(p.id);
-        let remote = this.remotePlayers.get(p.id);
-        const model: DmBotModelKind = p.colorIndex % 3 === 0 ? "terrorist" : p.colorIndex % 3 === 1 ? "idf" : "brute";
-        const weaponId = (p.weaponId in WEAPONS ? p.weaponId : "ak47") as WeaponId;
-        if (!remote) {
-          remote = this.createRemotePlayer(p.id, p.name || "Player", model, weaponId);
-          remote.pos.x = p.x;
-          remote.pos.y = p.y;
-          remote.pos.z = p.z;
-          remote.yaw = p.yaw + Math.PI;
-        }
-        remote.name = p.name || remote.name;
-        remote.kills = p.kills;
-        remote.deaths = p.deaths;
-        remote.weaponId = weaponId;
-        remote.crouch = p.crouch;
-        remote.alive = p.alive;
-        remote.hp = p.hp;
-        remote.targetPos.x = p.x;
-        remote.targetPos.y = p.y;
-        remote.targetPos.z = p.z;
-        remote.targetYaw = p.yaw + Math.PI;
-        if (p.firing) {
-          remote.firingFlashTimer = 0.06;
-          remote.muzzleFlash.visible = true;
-          remote.muzzleMat.opacity = 0.95;
-        }
-      }
-      for (const [id, remote] of Array.from(this.remotePlayers.entries())) {
-        if (!activeIds.has(id)) {
-          this.disposeRemotePlayer(remote);
-          this.remotePlayers.delete(id);
-        }
-      }
-
-      for (const ev of data.events ?? []) {
-        if (ev.id > this.lobbyLastEventId) this.lobbyLastEventId = ev.id;
-        if (ev.actorId === this.lobbyPlayerId) continue;
-        const payload = ev.payload;
-        if (payload.type === "shot" && payload.end) {
-          const from = this.tmpVecA.set(payload.origin.x, payload.origin.y, payload.origin.z);
-          const to = this.tmpVecB.set(payload.end.x, payload.end.y, payload.end.z);
-          this.effects.spawnTracer(from, to, 0xffd27a, 0.018);
-          const attacker = this.remotePlayers.get(ev.actorId);
-          if (attacker) {
-            attacker.firingFlashTimer = 0.06;
-            attacker.muzzleFlash.visible = true;
-            attacker.muzzleMat.opacity = 0.95;
-          }
-        } else if (payload.type === "hit" && payload.targetId === this.lobbyPlayerId && this.phase === "playing") {
-          const dmg = Math.max(1, Math.round(payload.damage));
-          const armorAbsorb = Math.min(this.armor, Math.round(dmg * 0.45));
-          this.armor -= armorAbsorb;
-          const hpDmg = Math.max(1, dmg - Math.round(armorAbsorb * 0.65));
-          this.hp = Math.max(0, this.hp - hpDmg);
-          this.damageFlash = Math.min(1, this.damageFlash + 0.72);
-          const attacker = this.remotePlayers.get(ev.actorId);
-          if (attacker) {
-            const dx = attacker.pos.x - this.playerPos.x;
-            const dz = attacker.pos.z - this.playerPos.z;
-            this.damageDirAngle = normalizeAngle(Math.atan2(dx, -dz) + this.playerYaw);
-          }
-          const weaponId = (payload.weaponId in WEAPONS ? payload.weaponId : "ak47") as WeaponId;
-          if (this.hp <= 0) {
-            if (!this.soundBank.playDeath()) this.audio.playPlayerDeath();
-            this.playerDeaths++;
-            this.killedBy = attacker?.name ?? ev.actorName ?? "Enemy";
-            this.streak = 0;
-            this.streakBannerTimer = 0;
-            this.respawnTimer = RESPAWN_DELAY_SEC;
-            this.phase = "respawning";
-            this.clearInput();
-            this.setScoped(false);
-            this.pushKillFeed(this.killedBy, false, "YOU", true, weaponId, payload.headshot);
-            this.emitHud();
-          } else if (!this.soundBank.playDamage()) {
-            this.audio.playPlayerHurt();
-          }
-          this.hudDirty = true;
-        } else if (payload.type === "kill" && payload.victimId !== this.lobbyPlayerId) {
-          const victim = this.remotePlayers.get(payload.victimId);
-          const weaponId = (payload.weaponId in WEAPONS ? payload.weaponId : "ak47") as WeaponId;
-          this.pushKillFeed(
-            ev.actorName || "Player",
-            false,
-            victim?.name ?? "Player",
-            false,
-            weaponId,
-            payload.headshot,
-          );
-          this.hudDirty = true;
-        }
-      }
-    } catch {
-      // Ignore transient network hiccups or aborts
+    } catch (error) {
+      if (this.lobbyAbort !== controller || controller.signal.aborted) return;
+      this.lobbyConnected = false;
+      this.lobbyError = error instanceof Error && error.name === "Error" ? error.message : "Reconnecting to public lobby…";
+      this.emitHud();
+      interval = LOBBY_RETRY_MS;
     } finally {
-      this.lobbySyncInFlight = false;
+      if (this.lobbyAbort === controller && !controller.signal.aborted) {
+        this.lobbyTimer = window.setTimeout(() => void this.pollPublicLobby(controller), Math.max(0, interval - (performance.now() - started)));
+      }
+    }
+  }
+
+  private async connectPublicLobby(controller: AbortController, signal: AbortSignal): Promise<void> {
+    const spawn = this.lobbyLife ? this.choosePlayerSpawn() : undefined;
+    const res = await fetch("/api/dm/lobby/join", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ pose: spawn ? { ...this.lobbyPose(), ...spawn, pitch: 0, crouch: false } : this.lobbyPose() }),
+      signal,
+    });
+    const data = await res.json().catch(() => null) as DmLobbyJoinResult | { ok: false; error: string } | null;
+    if (this.lobbyAbort !== controller || controller.signal.aborted) {
+      if (data?.ok) this.sendLobbyLeave(data.playerId, data.token, true);
+      return;
+    }
+    if (!res.ok || !data?.ok) throw new Error(data && !data.ok ? data.error : "Unable to join public lobby.");
+    this.lobbyPlayerId = data.playerId;
+    this.lobbyToken = data.token;
+    this.lobbyLastEventId = data.lastEventId;
+    this.lobbyPlayerCount = data.status.playerCount;
+    this.lobbyMaxPlayers = data.status.maxPlayers;
+    if (spawn) {
+      this.respawnPlayer(false, data.me);
+      this.playerHeadshots = 0;
+      if (this.phase !== "paused") this.phase = "playing";
+    }
+    this.lobbyActions = [];
+    this.lobbyBatch = undefined;
+    this.lobbyBatchId = 0;
+    this.lobbySpawn = null;
+    this.lobbyLife = data.me.life;
+    this.lobbyAlive = data.me.alive;
+    this.lobbyConnected = true;
+    this.lobbyError = null;
+    this.applyLobbySelf(data.me);
+    this.emitHud();
+  }
+
+  private async syncPublicLobby(controller: AbortController, signal: AbortSignal): Promise<void> {
+    if (!this.lobbyBatch && this.lobbyActions.length) {
+      this.lobbyBatch = { id: ++this.lobbyBatchId, actions: this.lobbyActions.splice(0, LOBBY_BATCH_LIMIT) };
+    }
+    if (!this.lobbyAlive && !this.lobbySpawn) {
+      this.lobbySpawn = { ...this.lobbyPose(), ...this.choosePlayerSpawn(), pitch: 0, crouch: false };
+    }
+    const body: DmLobbySyncInput = {
+      playerId: this.lobbyPlayerId ?? undefined,
+      token: this.lobbyToken ?? undefined,
+      lastEventId: this.lobbyLastEventId,
+      life: this.lobbyLife,
+      pose: this.lobbyPose(),
+      spawn: this.lobbySpawn ? { ...this.lobbySpawn, weaponId: this.activeWeaponId } : undefined,
+      batch: this.lobbyBatch,
+    };
+    const res = await fetch("/api/dm/lobby/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    if (this.lobbyAbort !== controller || controller.signal.aborted) return;
+    if (res.status === 401) {
+      this.lobbyPlayerId = null;
+      this.lobbyToken = null;
+      throw new Error("Rejoining public lobby…");
+    }
+    if (!res.ok) throw new Error("Reconnecting to public lobby…");
+    const data = await res.json().catch(() => null) as DmLobbySyncResult | null;
+    if (this.lobbyAbort !== controller || controller.signal.aborted) return;
+    if (!data?.ok) throw new Error("Reconnecting to public lobby…");
+
+    this.lobbyBatch = undefined;
+    this.lobbyConnected = true;
+    this.lobbyError = null;
+    this.lobbyPlayerCount = data.playerCount;
+    this.lobbyMaxPlayers = data.maxPlayers;
+    this.applyLobbySelf(data.me);
+
+    const activeIds = new Set<string>();
+    for (const p of data.players) {
+      activeIds.add(p.id);
+      const model: DmBotModelKind = p.colorIndex % 3 === 0 ? "terrorist" : p.colorIndex % 3 === 1 ? "idf" : "brute";
+      const weaponId = this.lobbyWeapon(p.weaponId);
+      const remote = this.remotePlayers.get(p.id) ?? this.createRemotePlayer(p.id, p.name, model, weaponId);
+      remote.name = p.name;
+      remote.kills = p.kills;
+      remote.deaths = p.deaths;
+      remote.weaponId = weaponId;
+      remote.crouch = p.crouch;
+      remote.targetPos.x = p.x;
+      remote.targetPos.y = p.y;
+      remote.targetPos.z = p.z;
+      remote.targetYaw = p.yaw + Math.PI;
+
+      if (remote.life !== p.life) {
+        remote.life = p.life;
+        Object.assign(remote.pos, remote.targetPos);
+        remote.yaw = remote.targetYaw;
+        remote.hitFlash = 0;
+        remote.root.position.set(p.x, p.y, p.z);
+        remote.root.rotation.set(0, remote.yaw, 0);
+      }
+      if (remote.alive && !p.alive) {
+        remote.deathTimer = p.respawnMs / 1000;
+        remote.deathTiltDir = Math.random() < 0.5 ? 1 : -1;
+      }
+      remote.alive = p.alive;
+    }
+    for (const [id, remote] of this.remotePlayers) {
+      if (!activeIds.has(id)) {
+        this.disposeRemotePlayer(remote);
+        this.remotePlayers.delete(id);
+      }
+    }
+
+    for (const event of data.events) this.applyLobbyEvent(event);
+    this.lobbyLastEventId = data.lastEventId;
+    this.hudDirty = true;
+  }
+
+  private applyLobbySelf(me: DmLobbySelf): void {
+    if (!me.alive && this.lobbyAlive) {
+      if (!this.soundBank.playDeath()) this.audio.playPlayerDeath();
+      this.killedBy = me.lastDeath?.killerName ?? "Enemy";
+      this.streak = 0;
+      this.streakBannerTimer = 0;
+      this.clearInput();
+      this.weaponMenuOpen = false;
+      if (this.phase !== "paused") this.phase = "respawning";
+    } else if (me.alive && me.life !== this.lobbyLife) {
+      this.respawnPlayer(true, me);
+      this.lobbySpawn = null;
+      if (this.phase !== "paused") this.phase = "playing";
+    }
+    this.lobbyAlive = me.alive;
+    this.lobbyLife = me.life;
+    this.hp = me.hp;
+    this.armor = me.armor;
+    this.playerKills = me.kills;
+    this.playerDeaths = me.deaths;
+    this.respawnTimer = me.respawnMs / 1000;
+    this.spawnProtectTimer = me.protectedMs / 1000;
+  }
+
+  private lobbyWeapon(id: string): WeaponId {
+    return Object.hasOwn(WEAPONS, id) ? id as WeaponId : "ak47";
+  }
+
+  private applyLobbyEvent(event: DmLobbyEvent): void {
+    const { payload } = event;
+    const isMine = event.actorId === this.lobbyPlayerId;
+    const attacker = this.remotePlayers.get(event.actorId);
+    if (payload.type === "shot") {
+      if (!payload.end || !attacker?.alive) return;
+      const from = this.tmpVecA.set(payload.origin.x, payload.origin.y, payload.origin.z);
+      const to = this.tmpVecB.set(payload.end.x, payload.end.y, payload.end.z);
+      this.effects.spawnTracer(from, to, 0xffd27a, 0.018);
+      attacker.firingFlashTimer = 0.06;
+      attacker.muzzleFlash.visible = true;
+      attacker.muzzleMat.opacity = 0.95;
+    } else if (payload.type === "hit") {
+      if (payload.targetId === this.lobbyPlayerId && payload.targetLife === this.lobbyLife) {
+        this.damageFlash = Math.min(1, this.damageFlash + 0.72);
+        if (attacker) {
+          const dx = attacker.pos.x - this.playerPos.x;
+          const dz = attacker.pos.z - this.playerPos.z;
+          this.damageDirAngle = normalizeAngle(Math.atan2(dx, -dz) + this.playerYaw);
+        }
+        if (this.lobbyAlive && !this.soundBank.playDamage()) this.audio.playPlayerHurt();
+      }
+      const target = this.remotePlayers.get(payload.targetId);
+      if (target?.life === payload.targetLife) {
+        target.hitFlash = 1;
+        if (isMine && (!this.hitMarkerKill || this.hitMarker <= 0.35)) {
+          this.hitMarker = 1;
+          this.hitMarkerKill = false;
+          this.hitMarkerHeadshot = payload.headshot;
+          this.audio.playHitMarker(payload.headshot);
+        }
+      }
+    } else {
+      const isVictim = payload.victimId === this.lobbyPlayerId;
+      this.pushKillFeed(isMine ? "YOU" : event.actorName, isMine, isVictim ? "YOU" : payload.victimName,
+        isVictim, this.lobbyWeapon(payload.weaponId), payload.headshot);
+      if (!isMine) return;
+      if (payload.headshot) this.playerHeadshots++;
+      this.hitMarker = 1;
+      this.hitMarkerKill = true;
+      this.hitMarkerHeadshot = payload.headshot;
+      if (!this.lobbyAlive) return;
+      this.streak++;
+      this.fovPunch = Math.min(8, this.fovPunch + (payload.headshot ? 3.6 : 2));
+      this.audio.playKillConfirm(this.streak);
+      if (this.streak >= 2) {
+        this.streakBannerTimer = STREAK_BANNER_TTL;
+        this.audio.playKillStreak(this.streak);
+      }
     }
   }
 
@@ -2875,7 +2898,7 @@ export class DmEngine {
       kills: 0,
       deaths: 0,
       alive: true,
-      hp: 100,
+      life: 0,
       crouch: false,
       pos: { x: 0, y: 0, z: 0 },
       targetPos: { x: 0, y: 0, z: 0 },
@@ -2937,7 +2960,7 @@ export class DmEngine {
       if (!remote.alive) {
         remote.deathTimer = Math.max(0, remote.deathTimer - dt);
         remote.nameSprite.visible = false;
-        const progress = 1 - Math.max(0, remote.deathTimer / RESPAWN_DELAY_SEC);
+        const progress = 1 - Math.max(0, remote.deathTimer / (LOBBY_RESPAWN_MS / 1000));
         const fallT = Math.min(1, progress * 2.5);
         remote.root.rotation.set(remote.deathTiltDir * (1 - (1 - fallT) ** 2) * Math.PI * 0.48, remote.yaw, 0);
         continue;

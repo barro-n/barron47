@@ -17,6 +17,7 @@ import {
   postLobbyEvent,
   syncLobby,
   type DmLobbyPose,
+  type DmLobbySyncInput,
 } from "../app/dm/engine/lobby-store";
 import {
   evaluateGuess,
@@ -2589,6 +2590,7 @@ export function handleLocalContentRequest(
                 name?: string;
                 existingId?: string;
                 existingToken?: string;
+                pose?: Partial<DmLobbyPose>;
               })
             : {};
           const sessionRes = getAuthSession(reqHeaders);
@@ -2601,6 +2603,7 @@ export function handleLocalContentRequest(
             name: preferredName,
             existingId: body.existingId,
             existingToken: body.existingToken,
+            pose: body.pose,
           });
           sendJson(res, result.ok ? 200 : 409, result as unknown as Record<string, unknown>, {
             "Cache-Control": "no-store",
@@ -2616,12 +2619,7 @@ export function handleLocalContentRequest(
       void readRequestBody(req, 16 * 1024)
         .then((buf) => {
           const body = buf.length
-            ? (JSON.parse(buf.toString("utf8")) as {
-                playerId?: string;
-                token?: string;
-                pose?: Partial<DmLobbyPose>;
-                lastEventId?: number;
-              })
+            ? (JSON.parse(buf.toString("utf8")) as DmLobbySyncInput)
             : {};
           const result = syncLobby(body);
           sendJson(res, result.ok ? 200 : 401, result as unknown as Record<string, unknown>, {

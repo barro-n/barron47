@@ -826,9 +826,7 @@ export function DmApp({ visible = true }: DmAppProps) {
   const handlePlayPublic = useCallback(() => {
     const engine = engineRef.current;
     if (!engine) return;
-    void engine.playPublicLobby().then(() => {
-      engine.selectWeapon(startingWeapon);
-    });
+    void engine.playPublicLobby(startingWeapon);
   }, [startingWeapon]);
 
   const handlePlayBots = useCallback(() => {
@@ -1289,7 +1287,7 @@ export function DmApp({ visible = true }: DmAppProps) {
             <div className="dm-kc-divider" />
             <div className="dm-kc-timer">
               <div className="dm-kc-stat-label">
-                {snapshot.pointerLocked ? "Respawning" : "Click to resume"}
+                {isPublicDm ? snapshot.lobbyError ?? "Respawning" : snapshot.pointerLocked ? "Respawning" : "Click to resume"}
               </div>
               <div className="dm-kc-countdown">{Math.max(0, snapshot.respawnTimer).toFixed(1)}s</div>
             </div>
@@ -1747,9 +1745,11 @@ export function DmApp({ visible = true }: DmAppProps) {
               </button>
             </div>
             <div className="dm-action-row is-tight">
-              <button type="button" className="dm-btn is-ghost is-grow" onClick={handleRestart}>
-                Restart Match
-              </button>
+              {!isPublicDm && (
+                <button type="button" className="dm-btn is-ghost is-grow" onClick={handleRestart}>
+                  Restart Match
+                </button>
+              )}
               <button type="button" className="dm-btn is-ghost is-grow" onClick={handleReturnToMenu}>
                 Main Menu
               </button>

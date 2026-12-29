@@ -2,7 +2,6 @@
 
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
-import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { ChristmasSnow } from "@/app/components/ChristmasSnow";
 import EarthGlobe from "@/app/components/EarthGlobe";
 import PortalIntro from "@/app/components/PortalIntro";
@@ -519,20 +518,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
   return (
     <div className="portal-root">
-      {!assetsReady && (
-        <div
-          style={{
-            position: "fixed",
-            inset: 0,
-            zIndex: 200,
-            background: "#ffffff",
-          }}
-        >
-          <AppLoadingBar name="barron47" />
-        </div>
-      )}
+      <PortalIntro ready={assetsReady && hydrated} />
       {snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
-      <PortalIntro />
       <header className="portal-header" data-season="christmas">
         <div className="portal-brand-wrap">
           <PortalBrand />
@@ -734,7 +721,9 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   aria-label={`Minimize ${apps[win.id].name}`}
                   onClick={() => minimizeApp(win.id)}
                 >
-                  _
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="M2 8h12" />
+                  </svg>
                 </button>
                 <button
                   type="button"
@@ -742,7 +731,13 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   aria-label={`${win.maximized ? "Restore" : "Maximize"} ${apps[win.id].name}`}
                   onClick={() => toggleMaximize(win.id)}
                 >
-                  {win.maximized ? "❐" : "□"}
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    {win.maximized ? (
+                      <path d="M5.5 5.5v-3h8v8h-3 M2.5 5.5h8v8h-8z" />
+                    ) : (
+                      <rect x="3" y="3" width="10" height="10" />
+                    )}
+                  </svg>
                 </button>
                 <button
                   type="button"
@@ -750,17 +745,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   aria-label={`Close ${apps[win.id].name}`}
                   onClick={() => closeApp(win.id)}
                 >
-                  <svg
-                    width="13"
-                    height="13"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="2.5"
-                    strokeLinecap="round"
-                    aria-hidden="true"
-                  >
-                    <path d="M18 6L6 18M6 6l12 12" />
+                  <svg viewBox="0 0 16 16" aria-hidden="true">
+                    <path d="m3 3 10 10M13 3 3 13" />
                   </svg>
                 </button>
               </div>

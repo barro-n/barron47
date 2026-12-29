@@ -28,7 +28,7 @@ type AdminQuickPick = {
   label: string;
   channelId: string | null;
   name: string | null;
-  logo: string | null;
+  logo: string;
 };
 
 type LockReason = "signin_required" | "t2_required";
@@ -93,7 +93,6 @@ export default function IptvApp() {
   const [splashMounted, setSplashMounted] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
   const [quickPicks, setQuickPicks] = useState<AdminQuickPick[]>([]);
-  const [brokenLogos, setBrokenLogos] = useState<Record<string, boolean>>({});
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [configured, setConfigured] = useState(true);
   const [pinnedChannel, setPinnedChannel] = useState<PublicIptvChannel | null>(null);
@@ -533,7 +532,6 @@ export default function IptvApp() {
           <div className="iptv-quick-bar" aria-label="Quick switch channels">
             {quickPicks.map((pick) => {
               const isActive = Boolean(pick.channelId && pinnedChannel?.id === pick.channelId);
-              const showImg = Boolean(pick.logo && !brokenLogos[pick.key]);
               return (
                 <button
                   key={pick.key}
@@ -541,23 +539,12 @@ export default function IptvApp() {
                   className={`iptv-quick-btn${isActive ? " is-active" : ""}`}
                   title={pick.name ? `${pick.label} — ${pick.name}` : `${pick.label} (not found)`}
                   aria-label={pick.label}
+                  aria-pressed={isActive}
                   disabled={!pick.channelId || switchingId !== null}
                   onClick={() => void handleAdminSwitch(pick)}
                 >
-                  {showImg ? (
-                    /* eslint-disable-next-line @next/next/no-img-element */
-                    <img
-                      src={pick.logo ?? ""}
-                      alt={pick.label}
-                      className="iptv-quick-logo"
-                      referrerPolicy="no-referrer"
-                      onError={() =>
-                        setBrokenLogos((prev) => ({ ...prev, [pick.key]: true }))
-                      }
-                    />
-                  ) : (
-                    <span className="iptv-quick-label">{pick.label}</span>
-                  )}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={pick.logo} alt="" className="iptv-quick-logo" />
                 </button>
               );
             })}

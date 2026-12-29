@@ -1168,15 +1168,22 @@
   width: 21px;
   height: 19px;
   padding: 0;
-  line-height: 15px;
-  font-size: 12px;
-  font-weight: bold;
-  font-family: Tahoma, Arial, sans-serif;
+  display: grid;
+  place-items: center;
   background: linear-gradient(180deg, #f4f1ea 0%, #d4d0c8 100%);
   color: #000000;
   border: 1px solid #404040;
   border-radius: 2px;
   cursor: pointer;
+}
+
+.win-app-controls svg {
+  display: block;
+  width: 13px;
+  height: 13px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
 }
 
 .win-app-controls button:hover {
