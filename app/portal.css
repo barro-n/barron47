@@ -899,7 +899,13 @@
 
 .portal-resource-toggle {
   position: relative;
-  z-index: 2;
+  z-index: 52;
+}
+
+/* Keep desktop controls above falling flakes while full-screen apps retain the foreground. */
+.portal-root:has(.portal-snow-canvas):not(:has(.win-app)) :is(.portal-footer-actions, .portal-footer-end) {
+  position: relative;
+  z-index: 96;
 }
 
 .portal-footer-credit {
