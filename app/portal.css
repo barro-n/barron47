@@ -1419,3 +1419,58 @@
     display: none;
   }
 }
+
+@keyframes role-rainbow-shift {
+  0% {
+    background-position: 0% 50%;
+  }
+  100% {
+    background-position: 200% 50%;
+  }
+}
+
+.role-badge-rainbow {
+  background: linear-gradient(
+    90deg,
+    #ff3b30,
+    #ff9500,
+    #ffcc00,
+    #34c759,
+    #00c7be,
+    #007aff,
+    #af52de,
+    #ff2d55,
+    #ff3b30
+  );
+  background-size: 200% 100%;
+  animation: role-rainbow-shift 3s linear infinite;
+  border-color: rgba(255, 255, 255, 0.35);
+}
+
+.role-badge-rainbow-outline {
+  background: linear-gradient(
+    90deg,
+    #ff3b30,
+    #ff9500,
+    #ffcc00,
+    #34c759,
+    #00c7be,
+    #007aff,
+    #af52de,
+    #ff2d55,
+    #ff3b30
+  );
+  background-size: 200% 100%;
+  animation: role-rainbow-shift 3s linear infinite;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  border-color: rgba(255, 255, 255, 0.5);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .role-badge-rainbow,
+  .role-badge-rainbow-outline {
+    animation: none;
+  }
+}

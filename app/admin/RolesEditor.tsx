@@ -39,6 +39,7 @@ export function RolesEditor() {
   const [style, setStyle] = useState<RoleBadgeStyle>("pill");
   const [uppercase, setUppercase] = useState(true);
   const [bold, setBold] = useState(true);
+  const [rainbow, setRainbow] = useState(false);
   const [icon, setIcon] = useState("");
   const [description, setDescription] = useState("");
 
@@ -51,6 +52,7 @@ export function RolesEditor() {
     setStyle("pill");
     setUppercase(true);
     setBold(true);
+    setRainbow(false);
     setIcon("");
     setDescription("");
   };
@@ -96,6 +98,7 @@ export function RolesEditor() {
         style,
         uppercase,
         bold,
+        rainbow,
         icon: icon.trim() || null,
         description: description.trim() || null,
       };
@@ -135,6 +138,7 @@ export function RolesEditor() {
     setStyle(r.style);
     setUppercase(r.uppercase);
     setBold(r.bold);
+    setRainbow(Boolean(r.rainbow));
     setIcon(r.icon || "");
     setDescription(r.description || "");
     setError(null);
@@ -202,6 +206,7 @@ export function RolesEditor() {
     style,
     uppercase,
     bold,
+    rainbow,
     icon: icon.trim() || null,
   };
 
@@ -340,6 +345,14 @@ export function RolesEditor() {
               onChange={(e) => setBold(e.target.checked)}
             />
             Bold
+          </label>
+          <label style={{ display: "inline-flex", alignItems: "center", gap: "5px", fontSize: "12px" }}>
+            <input
+              type="checkbox"
+              checked={rainbow}
+              onChange={(e) => setRainbow(e.target.checked)}
+            />
+            Rainbow
           </label>
         </div>
 

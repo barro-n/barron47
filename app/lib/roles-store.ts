@@ -13,6 +13,7 @@ export type DisplayRole = {
   style: RoleBadgeStyle;
   uppercase: boolean;
   bold: boolean;
+  rainbow?: boolean;
   icon?: string | null;
   description?: string | null;
   createdAt: string;
@@ -27,6 +28,7 @@ export type RoleBadgeData = {
   style: RoleBadgeStyle;
   uppercase: boolean;
   bold: boolean;
+  rainbow?: boolean;
   icon?: string | null;
 };
 
@@ -76,6 +78,7 @@ function sanitizeRoleRecord(raw: unknown): DisplayRole | null {
     style: normalizeStyle(r.style),
     uppercase: r.uppercase !== false,
     bold: r.bold !== false,
+    rainbow: Boolean(r.rainbow),
     icon,
     description,
     createdAt: typeof r.createdAt === "string" ? r.createdAt : new Date().toISOString(),
@@ -105,6 +108,7 @@ export function toRoleBadge(role: DisplayRole | null | undefined): RoleBadgeData
     style: role.style,
     uppercase: role.uppercase,
     bold: role.bold,
+    rainbow: Boolean(role.rainbow),
     icon: role.icon ?? null,
   };
 }
@@ -149,6 +153,7 @@ export function createRole(input: Record<string, unknown>): {
     style: normalizeStyle(input.style),
     uppercase: input.uppercase !== false,
     bold: input.bold !== false,
+    rainbow: Boolean(input.rainbow),
     icon:
       typeof input.icon === "string" && input.icon.trim()
         ? input.icon.trim().slice(0, 4)
@@ -205,6 +210,7 @@ export function updateRole(
     style: "style" in input ? normalizeStyle(input.style) : curr.style,
     uppercase: "uppercase" in input ? Boolean(input.uppercase) : curr.uppercase,
     bold: "bold" in input ? Boolean(input.bold) : curr.bold,
+    rainbow: "rainbow" in input ? Boolean(input.rainbow) : Boolean(curr.rainbow),
     icon:
       "icon" in input
         ? typeof input.icon === "string" && input.icon.trim()
