@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { Showcard } from "@/app/components/Showcard";
+import { apps, type AppId } from "@/app/workspace/apps";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
 
 const APP_OPTIONS = [
-  "",
   "highcard",
   "barrongpt",
   "canvas",
@@ -12,7 +13,8 @@ const APP_OPTIONS = [
   "shelf",
   "tetris",
   "typesite",
-];
+  "iptv",
+] satisfies AppId[];
 
 export function ShowcardEditor() {
   const [slides, setSlides] = useState<ShowcardSlide[]>([]);
@@ -214,13 +216,31 @@ export function ShowcardEditor() {
                 onChange={(e) => updateSlide(idx, { appId: e.target.value || undefined })}
                 style={{ padding: "5px 7px", border: "1px solid #d4d4d8", background: "#ffffff" }}
               >
+                <option value="">(none)</option>
                 {APP_OPTIONS.map((opt) => (
-                  <option key={opt || "none"} value={opt}>
-                    {opt || "(none)"}
+                  <option key={opt} value={opt}>
+                    {apps[opt].name}
                   </option>
                 ))}
               </select>
             </label>
+          </div>
+
+          {slide.logoUrl && slide.theme !== "xmas" && (
+            <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
+              Logo height · {slide.logoHeight ?? (slide.id === "highcard" ? 83 : 24)} px
+              <input
+                type="range"
+                min={12}
+                max={144}
+                value={slide.logoHeight ?? (slide.id === "highcard" ? 83 : 24)}
+                onChange={(e) => updateSlide(idx, { logoHeight: e.target.valueAsNumber })}
+              />
+            </label>
+          )}
+          <div style={{ fontSize: 12, fontWeight: 700 }}>Live preview</div>
+          <div className="portal-hc-toast portal-showcard-preview" aria-label="Showcard preview">
+            <Showcard slide={slide} />
           </div>
         </div>
       ))}

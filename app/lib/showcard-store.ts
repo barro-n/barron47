@@ -8,6 +8,7 @@ export type ShowcardSlide = {
   title: string;
   body: string;
   logoUrl?: string;
+  logoHeight?: number;
   showBarronLogo?: boolean;
   ctaLabel?: string;
   appId?: string;
@@ -56,6 +57,7 @@ const VALID_APP_IDS = new Set([
   "typesite",
   "canvas",
   "barrongpt",
+  "iptv",
 ]);
 
 function getShowcardFilePath(): string {
@@ -97,6 +99,9 @@ export function sanitizeShowcardSlides(raw: unknown): ShowcardSlide[] {
       title: cleanStr(obj.title, 60) || "Untitled",
       body: cleanStr(obj.body, 180),
       ...(logoUrl ? { logoUrl } : {}),
+      ...(typeof obj.logoHeight === "number" && Number.isFinite(obj.logoHeight)
+        ? { logoHeight: Math.max(12, Math.min(144, Math.round(obj.logoHeight))) }
+        : {}),
       ...(obj.showBarronLogo === true ? { showBarronLogo: true } : {}),
       ...(ctaLabel ? { ctaLabel } : {}),
       ...(VALID_APP_IDS.has(appId) ? { appId } : {}),

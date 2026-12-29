@@ -3,9 +3,9 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import Link from "next/link";
 import { ChristmasSnow } from "@/app/components/ChristmasSnow";
-import EarthGlobe from "@/app/components/EarthGlobe";
 import PortalIntro from "@/app/components/PortalIntro";
 import { PortalBrand } from "@/app/components/PortalBrand";
+import { Showcard } from "@/app/components/Showcard";
 import { SiteChat } from "@/app/components/SiteChat";
 import { ProfileView } from "@/app/u/[username]/ProfileView";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
@@ -15,6 +15,8 @@ import type { ShowcardSlide } from "@/app/lib/showcard-store";
 
 import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persistence";
 
+const RESOURCE_MODE_KEY = "barron47:minimize-resources";
+const EarthGlobe = lazy(() => import("@/app/components/EarthGlobe"));
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
@@ -137,6 +139,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
+  const [minimizeResources, setMinimizeResources] = useState(false);
+  const desktopEffects = hydrated && !minimizeResources;
   const [sessionChecked, setSessionChecked] = useState(false);
   const [devMode, setDevMode] = useState(false);
   const [devViewAsAllowed, setDevViewAsAllowed] = useState(false);
@@ -189,6 +193,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     origY: number;
     origW: number;
     origH: number;
+    videoFrame?: { ratio: number; extraWidth: number; extraHeight: number };
   } | null>(null);
 
   const openApp = useCallback((id: AppId) => {
@@ -396,24 +401,27 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
   // Load enabled Showcard slides configured in /admin
   useEffect(() => {
-    fetch("/api/showcard", { cache: "no-store" })
+    if (!desktopEffects) return;
+    const controller = new AbortController();
+    fetch("/api/showcard", { cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((raw) => {
         const data = raw as { slides?: ShowcardSlide[] } | null;
         if (Array.isArray(data?.slides)) setShowcardSlides(data.slides);
       })
       .catch(() => {});
-  }, []);
+    return () => controller.abort();
+  }, [desktopEffects]);
 
   // Auto-advance Showcard slideshow every 5.5s when not hovered
   useEffect(() => {
-    if (promoPaused || showcardSlides.length <= 1) return;
+    if (!desktopEffects || promoPaused || showcardSlides.length <= 1) return;
     const id = window.setInterval(
       () => setPromoSlide((s) => (s + 1) % showcardSlides.length),
       5500,
     );
     return () => window.clearInterval(id);
-  }, [promoPaused, showcardSlides.length]);
+  }, [desktopEffects, promoPaused, showcardSlides.length]);
 
   // Read incoming deep link query params (or initialApp route) on mount
   useEffect(() => {
@@ -445,6 +453,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         setWindows(restored);
         setFocusId(restored.filter((win) => !win.minimized).at(-1)?.id ?? null);
       }
+      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) === "1"); }
+      catch { /* Use the standard desktop if storage is unavailable. */ }
       setHydrated(true);
     });
     return () => cancelAnimationFrame(frame);
@@ -476,6 +486,10 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     if (win.maximized || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     focusApp(win.id);
+    const frame = e.currentTarget.closest(".win-app");
+    const video = mode === "resize" && win.id === "iptv" ? frame?.querySelector("video") : null;
+    const bounds = frame?.getBoundingClientRect();
+    const player = video?.getBoundingClientRect();
     dragRef.current = {
       id: win.id,
       mode,
@@ -485,6 +499,11 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       origY: win.y,
       origW: win.w,
       origH: win.h,
+      videoFrame: video && bounds && player ? {
+        ratio: video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9,
+        extraWidth: bounds.width - player.width,
+        extraHeight: bounds.height - player.height,
+      } : undefined,
     };
   }
 
@@ -503,6 +522,18 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             y: Math.max(44, Math.min(window.innerHeight - 90, d.origY + dy)),
           };
         }
+        if (d.videoFrame) {
+          const { ratio, extraWidth, extraHeight } = d.videoFrame;
+          const targetWidth = d.origW + dx - extraWidth;
+          const targetHeight = d.origH + dy - extraHeight;
+          // Pick the point on the aspect-ratio line nearest the dragged corner.
+          const height = Math.max(
+            (targetWidth * ratio + targetHeight) / (ratio * ratio + 1),
+            (320 - extraWidth) / ratio,
+            240 - extraHeight,
+          );
+          return { ...w, w: Math.round(height * ratio + extraWidth), h: Math.round(height + extraHeight) };
+        }
         return {
           ...w,
           w: Math.max(320, d.origW + dx),
@@ -517,22 +548,25 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   }
 
   return (
-    <div className="portal-root">
-      <PortalIntro ready={assetsReady && hydrated} />
-      {snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
-      <header className="portal-header" data-season="christmas">
+    <div className={`portal-root${minimizeResources ? " minimal-desktop" : ""}`}>
+      {desktopEffects && <PortalIntro ready={assetsReady} />}
+      {desktopEffects && snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
+      <header className="portal-header" data-season={desktopEffects ? "christmas" : undefined}>
         <div className="portal-brand-wrap">
           <PortalBrand />
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
+          {desktopEffects && (
+            /* eslint-disable-next-line @next/next/no-img-element */
+            <img
             src="/gifs/terrydavis.gif"
             alt="Terry Davis"
             className="portal-brand-gif"
-          />
+            />
+          )}
         </div>
         <div className="portal-header-links">
           <button
             type="button"
+            hidden={!desktopEffects}
             onClick={() => setSnowEnabled((prev) => !prev)}
             aria-pressed={!snowEnabled}
             title={snowEnabled ? "Hide snow" : "Show snow"}
@@ -638,6 +672,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     {isDevOnlyApp(id) && <span className="portal-tag">DEV</span>}
                     {win && (
                       <span
+                        data-window-app={id}
                         className={`portal-win-dot${win.minimized ? " min" : ""}`}
                         aria-hidden="true"
                       />
@@ -678,7 +713,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             </li>
           </ul>
         </aside>
-        <EarthGlobe />
+        {desktopEffects && <Suspense fallback={null}><EarthGlobe /></Suspense>}
       </div>
 
       {/* Floating Window Manager */}
@@ -689,6 +724,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           <section
             key={win.id}
             aria-label={apps[win.id].name}
+            data-window-app={win.id}
             className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}`}
             style={
               win.maximized
@@ -780,7 +816,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
       <SiteChat />
 
-      {showcardSlides.length > 0 && (() => {
+      {desktopEffects && showcardSlides.length > 0 && (() => {
         const activeIdx = promoSlide % showcardSlides.length;
         const slide = showcardSlides[activeIdx];
         return (
@@ -790,57 +826,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             onMouseEnter={() => setPromoPaused(true)}
             onMouseLeave={() => setPromoPaused(false)}
           >
-            {slide.badge && (
-              <div className="portal-hc-toast-bar">
-                <span>{slide.badge}</span>
-              </div>
-            )}
-
-            <div className="portal-hc-toast-body">
-              <div className="portal-hc-toast-stage">
-                {slide.theme === "xmas" ? (
-                  <>
-                    <div className="portal-hc-toast-xmas-icon" aria-hidden="true">❄ ★ ❄</div>
-                    <strong className="portal-hc-toast-xmas-title">{slide.title}</strong>
-                    {slide.body && <p>{slide.body}</p>}
-                  </>
-                ) : (
-                  <>
-                    {slide.logoUrl ? (
-                      /* eslint-disable-next-line @next/next/no-img-element */
-                      <img
-                        src={slide.logoUrl}
-                        alt={slide.title}
-                        className={slide.id === "highcard" ? "portal-hc-toast-logo" : undefined}
-                        style={slide.id === "highcard" ? undefined : { height: "24px", width: "auto", display: "block" }}
-                      />
-                    ) : (
-                      <strong style={{ fontSize: "18px" }}>{slide.title}</strong>
-                    )}
-                    {slide.showBarronLogo && (
-                      <div className="portal-hc-toast-brand">
-                        <span>ONLY ON</span>
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src="/docslogos/barron47-wordmark-white.png" alt="barron47" />
-                      </div>
-                    )}
-                    {!slide.logoUrl || slide.id !== "highcard" ? (
-                      <strong style={{ fontSize: "16px" }}>{slide.title}</strong>
-                    ) : null}
-                    <p>{slide.body}</p>
-                    {slide.ctaLabel && slide.appId && (
-                      <button
-                        type="button"
-                        className="portal-hc-toast-play"
-                        onClick={() => openApp(slide.appId as AppId)}
-                      >
-                        {slide.ctaLabel}
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-
+            <Showcard slide={slide} onOpenApp={openApp}>
               {showcardSlides.length > 1 && (
                 <div className="portal-hc-toast-nav">
                   <button
@@ -870,7 +856,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                   </button>
                 </div>
               )}
-            </div>
+            </Showcard>
           </aside>
         );
       })()}
@@ -903,11 +889,27 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             Bug Report
           </button>
         </div>
-        <div className="portal-footer-credit">
-          made by{" "}
-          <Link href="/u/barron" style={{ textDecoration: "underline", fontWeight: "bold" }}>
-            barron
-          </Link>
+        <div className="portal-footer-end">
+          <button
+            type="button"
+            className="portal-footer-btn portal-resource-toggle"
+            aria-pressed={minimizeResources}
+            onClick={() => {
+              const next = !minimizeResources;
+              setMinimizeResources(next);
+              setPromoPaused(false);
+              try { window.localStorage.setItem(RESOURCE_MODE_KEY, next ? "1" : "0"); }
+              catch { /* The toggle still works for this session. */ }
+            }}
+          >
+            {minimizeResources ? "Restore desktop" : "Minimize resources"}
+          </button>
+          <div className="portal-footer-credit">
+            made by{" "}
+            <Link href="/u/barron" style={{ textDecoration: "underline", fontWeight: "bold" }}>
+              barron
+            </Link>
+          </div>
         </div>
       </footer>
 

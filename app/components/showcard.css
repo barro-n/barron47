@@ -1,0 +1,206 @@
+.portal-hc-toast {
+  position: absolute;
+  right: 16px;
+  top: 90px;
+  width: 288px;
+  z-index: 4;
+  background: #0c0c0e;
+  color: #ffffff;
+  border: 2px solid #6d1a2c;
+  box-shadow:
+    4px 4px 0 #6d1a2c,
+    6px 6px 0 #000000,
+    0 14px 32px rgba(0, 0, 0, 0.55);
+  font-family: "Courier New", ui-monospace, Menlo, monospace;
+}
+
+.portal-hc-toast-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #000000;
+  border-bottom: 2px solid #6d1a2c;
+  padding: 6px 9px;
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.1em;
+  color: #ffffff;
+}
+
+.portal-hc-toast-bar button {
+  background: transparent;
+  border: 0;
+  color: #d4d4d8;
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 2px;
+}
+
+.portal-hc-toast-bar button:hover {
+  color: #ffffff;
+}
+
+.portal-hc-toast-body {
+  padding: 14px 14px 10px;
+  display: grid;
+  gap: 8px;
+  text-align: center;
+  justify-items: center;
+}
+
+.portal-hc-toast-stage {
+  width: 100%;
+  min-height: 176px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.portal-hc-toast-stage > img {
+  display: block;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.portal-hc-toast-stage > .portal-hc-toast-logo {
+  display: block;
+  width: 100%;
+  max-width: 248px;
+  height: auto;
+  image-rendering: pixelated;
+  filter: drop-shadow(0 3px 0 rgba(0, 0, 0, 0.75));
+}
+
+.portal-hc-toast-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-weight: 900;
+  letter-spacing: 0.18em;
+  color: #d4d4d8;
+  margin-top: -2px;
+}
+
+.portal-hc-toast-brand img {
+  height: 12px;
+  width: auto;
+  display: block;
+}
+
+.portal-hc-toast-body p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.35;
+  color: #d4d4d8;
+}
+
+.portal-hc-toast-play {
+  margin-top: 2px;
+  width: 100%;
+  padding: 8px 12px;
+  background: #6d1a2c;
+  border: 2px solid #ffffff;
+  box-shadow: 0 2px 0 #000000;
+  color: #ffffff;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  cursor: pointer;
+}
+
+.portal-hc-toast-play:hover {
+  background: #851e38;
+}
+
+.portal-hc-toast-xmas-icon {
+  font-size: 18px;
+  color: #e5c158;
+  letter-spacing: 0.25em;
+}
+
+.portal-hc-toast-xmas-title {
+  font-family: Georgia, "Times New Roman", serif;
+  font-style: italic;
+  font-size: 22px;
+  color: #ffffff;
+}
+
+.portal-hc-toast-nav {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 4px;
+  border-top: 1px solid #27272a;
+}
+
+.portal-hc-toast-nav > button {
+  background: transparent;
+  border: 0;
+  color: #d4d4d8;
+  font-size: 18px;
+  font-weight: 900;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 6px;
+}
+
+.portal-hc-toast-nav > button:hover {
+  color: #ffffff;
+}
+
+.portal-hc-toast-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.portal-hc-toast-dots button {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 0;
+  padding: 0;
+  background: #3f3f46;
+  cursor: pointer;
+}
+
+.portal-hc-toast-dots button.active {
+  background: #ffffff;
+}
+
+@media (max-width: 780px) {
+  .portal-hc-toast {
+    position: static;
+    width: calc(100% - 20px);
+    max-width: none;
+    margin: 2px auto 52px;
+    box-shadow:
+      3px 3px 0 #6d1a2c,
+      5px 5px 0 #000000;
+  }
+}
+
+
+.portal-hc-toast.portal-showcard-preview {
+  position: static;
+  width: min(288px, 100%);
+  margin: 0;
+  z-index: auto;
+}
+
+.portal-hc-toast {
+  box-sizing: border-box;
+  font-size: 11px;
+  line-height: 1.25;
+}
+
+.portal-hc-toast * {
+  box-sizing: border-box;
+}

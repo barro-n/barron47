@@ -27,7 +27,8 @@ test("showcard store returns defaults, persists changes, sanitizes fields, and f
         title: "HIGHCARD",
         body: "Play now",
         logoUrl: "javascript:alert(1)", // rejected
-        appId: "highcard",
+        appId: "iptv",
+        logoHeight: 64,
         ctaLabel: "Play",
       },
       {
@@ -41,10 +42,11 @@ test("showcard store returns defaults, persists changes, sanitizes fields, and f
 
     assert.equal(saved.length, 2);
     assert.equal(saved[0].logoUrl, undefined);
-    assert.equal(saved[0].appId, "highcard");
+    assert.equal(saved[0].appId, "iptv");
 
     const publicSlides = getPublicShowcardSlides();
     assert.equal(publicSlides.length, 1);
+    assert.equal(publicSlides[0].logoHeight, 64);
     assert.equal(publicSlides[0].title, "HIGHCARD");
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });

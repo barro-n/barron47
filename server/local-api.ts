@@ -66,7 +66,7 @@ import {
   clearIptvConfig,
   clearPinnedChannel,
   getActiveHubState,
-  getAdminQuickPicks,
+  getQuickPicks,
   getChannelEpg,
   getHubManifest,
   getHubSegment,
@@ -2449,11 +2449,7 @@ export function handleLocalContentRequest(
     }
 
     if (url.pathname === "/api/iptv/quick-picks" && req.method === "GET") {
-      if (!isAdmin) {
-        sendJson(res, 403, { error: "Admin access required." });
-        return;
-      }
-      void getAdminQuickPicks()
+      void getQuickPicks()
         .then((picks) => {
           sendJson(res, 200, { picks }, { "Cache-Control": "no-store" });
         })
@@ -2465,11 +2461,6 @@ export function handleLocalContentRequest(
     }
 
     if (url.pathname === "/api/iptv/switch" && req.method === "POST") {
-      if (!isAdmin) {
-        req.resume();
-        sendJson(res, 403, { error: "Admin access required." });
-        return;
-      }
       void readRequestBody(req)
         .then(async (buf) => {
           const body = buf.length
@@ -2479,6 +2470,11 @@ export function handleLocalContentRequest(
           const clientId = String(body.clientId ?? "").trim().slice(0, 64);
           if (!channelId) {
             sendJson(res, 400, { error: "Missing channelId." });
+            return;
+          }
+          const picks = await getQuickPicks();
+          if (!picks.some((pick) => pick.channelId === channelId)) {
+            sendJson(res, 403, { error: "Choose a channel from the quick picks." });
             return;
           }
           const pinnedChannel = await setPinnedChannel(channelId);

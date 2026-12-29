@@ -582,7 +582,7 @@ export async function getPublicCatalog(forceRefresh = false): Promise<{
   };
 }
 
-export type AdminQuickPick = {
+export type QuickPick = {
   key: string;
   label: string;
   channelId: string | null;
@@ -608,7 +608,7 @@ const QUICK_PICK_SPECS: Array<{
   { key: "cartoon-network", label: "Cartoon Network", match: /\b(cartoon network|adult swim)\b/i },
 ];
 
-export async function getAdminQuickPicks(): Promise<AdminQuickPick[]> {
+export async function getQuickPicks(): Promise<QuickPick[]> {
   const { config } = loadIptvConfig();
   if (!config) {
     return QUICK_PICK_SPECS.map((s) => ({

@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
+import type { QuickPick } from "../lib/iptv-hub";
 import "../shelf/shelf-player.css";
 import "./iptv.css";
 
@@ -21,14 +22,6 @@ type HubState = {
   pinnedChannel: PublicIptvChannel | null;
   viewers: number;
   isAdmin?: boolean;
-};
-
-type AdminQuickPick = {
-  key: string;
-  label: string;
-  channelId: string | null;
-  name: string | null;
-  logo: string;
 };
 
 type LockReason = "signin_required" | "t2_required";
@@ -92,7 +85,7 @@ export default function IptvApp() {
   const [minSplashDone, setMinSplashDone] = useState(false);
   const [splashMounted, setSplashMounted] = useState(true);
   const [isAdmin, setIsAdmin] = useState(false);
-  const [quickPicks, setQuickPicks] = useState<AdminQuickPick[]>([]);
+  const [quickPicks, setQuickPicks] = useState<QuickPick[]>([]);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [configured, setConfigured] = useState(true);
   const [pinnedChannel, setPinnedChannel] = useState<PublicIptvChannel | null>(null);
@@ -330,23 +323,23 @@ export default function IptvApp() {
   }, []);
 
   useEffect(() => {
-    if (!isAdmin || lockReason) return;
+    if (loading || lockReason) return;
     let cancelled = false;
     void fetch("/api/iptv/quick-picks", { credentials: "same-origin", cache: "no-store" })
       .then((res) => (res.ok ? res.json() : null))
       .then((raw) => {
         if (cancelled || !raw) return;
-        const data = raw as { picks?: AdminQuickPick[] };
+        const data = raw as { picks?: QuickPick[] };
         if (Array.isArray(data.picks)) setQuickPicks(data.picks);
       })
       .catch(() => undefined);
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, lockReason]);
+  }, [loading, lockReason]);
 
-  const handleAdminSwitch = useCallback(
-    async (pick: AdminQuickPick) => {
+  const handleQuickSwitch = useCallback(
+    async (pick: QuickPick) => {
       if (!pick.channelId) return;
       setSwitchingId(pick.channelId);
       try {
@@ -528,7 +521,7 @@ export default function IptvApp() {
                   : "Off Air"}
           </span>
         </div>
-        {isAdmin && quickPicks.length > 0 ? (
+        {quickPicks.length > 0 ? (
           <div className="iptv-quick-bar" aria-label="Quick switch channels">
             {quickPicks.map((pick) => {
               const isActive = Boolean(pick.channelId && pinnedChannel?.id === pick.channelId);
@@ -541,7 +534,7 @@ export default function IptvApp() {
                   aria-label={pick.label}
                   aria-pressed={isActive}
                   disabled={!pick.channelId || switchingId !== null}
-                  onClick={() => void handleAdminSwitch(pick)}
+                  onClick={() => void handleQuickSwitch(pick)}
                 >
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={pick.logo} alt="" className="iptv-quick-logo" />
