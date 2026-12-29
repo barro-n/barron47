@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import { getFlagLabel, getFlagOptions, getFlagUrl } from "@/app/lib/flags";
+import { RoleBadge } from "@/app/components/RoleBadge";
+import type { RoleBadgeData } from "@/app/lib/roles-store";
 
 type AccountUser = {
   id: string;
@@ -15,6 +17,7 @@ type AccountUser = {
   color?: string | null;
   flag?: string | null;
   bio?: string | null;
+  customRole?: RoleBadgeData | null;
   visibleScores?: { tetris?: boolean; typesite?: boolean; highcard?: boolean };
   createdAt?: string;
 };
@@ -383,9 +386,12 @@ export default function AccountPage() {
                   </div>
                 )}
 
-                <div style={{ display: "flex", justifyContent: "space-between", gap: "8px" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: "8px" }}>
                   <b>Role:</b>
-                  <span style={{ textTransform: "uppercase" }}>{user.role}</span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: "6px" }}>
+                    <RoleBadge role={user.customRole} size="sm" />
+                    <span style={{ textTransform: "uppercase" }}>{user.role}</span>
+                  </span>
                 </div>
 
                 {user.createdAt && (

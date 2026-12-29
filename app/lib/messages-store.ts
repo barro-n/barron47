@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { censorProfanity } from "./profanity";
+import { getRoleBadgeById, type RoleBadgeData } from "./roles-store";
 import { findUserById, loadUsers, type UserRecord } from "./user-auth";
 
 export type DirectMessage = {
@@ -18,6 +19,7 @@ export type PublicChatUser = {
   color: string | null;
   flag: string | null;
   avatarUrl: string | null;
+  customRole: RoleBadgeData | null;
 };
 
 export type ConversationSummary = {
@@ -43,6 +45,7 @@ function toPublicUser(u: UserRecord): PublicChatUser {
     color: u.color || null,
     flag: u.flag || null,
     avatarUrl: u.avatarUrl || null,
+    customRole: getRoleBadgeById(u.customRoleId),
   };
 }
 

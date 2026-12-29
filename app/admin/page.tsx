@@ -30,8 +30,11 @@ import { UPLOAD_CHUNK_BYTES } from "@/app/lib/upload-chunks";
 import SubtitleEditor, { saveSubtitles, type SubtitleDraft } from "./SubtitleEditor";
 import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
+import { RolesEditor } from "./RolesEditor";
 import { ShowcardEditor } from "./ShowcardEditor";
 import { UnivisionEditor } from "./UnivisionEditor";
+import { RoleBadge } from "@/app/components/RoleBadge";
+import type { RoleBadgeData } from "@/app/lib/roles-store";
 import ArticleEditor, { type ArticleDraft } from "./ArticleEditor";
 import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
@@ -51,7 +54,8 @@ type AdminTab =
   | "preview"
   | "health"
   | "showcard"
-  | "univision";
+  | "univision"
+  | "roles";
 
 type BarronGptConfig = {
   enabled: boolean;
@@ -84,6 +88,8 @@ type ManagedUser = {
   flag?: string | null;
   createdAt?: string;
   lastSeenAt?: string | null;
+  customRoleId?: string | null;
+  customRole?: RoleBadgeData | null;
 };
 
 type ManagedLeaderboardEntry = {
@@ -1398,6 +1404,13 @@ export default function AdminPage() {
           >
             Univision
           </button>
+          <button
+            type="button"
+            className={tab === "roles" ? "admin-tab active" : "admin-tab"}
+            onClick={() => setTab("roles")}
+          >
+            Roles
+          </button>
         </nav>
 
         <div className="admin-top-right">
@@ -1435,6 +1448,7 @@ export default function AdminPage() {
           {tab === "health" && <HealthDashboard />}
           {tab === "showcard" && <ShowcardEditor />}
           {tab === "univision" && <UnivisionEditor />}
+          {tab === "roles" && <RolesEditor />}
           {isContentTab && (
             <nav className="admin-subnav" aria-label="Content tools">
               <button type="button" className={tab === "index" ? "admin-subtab active" : "admin-subtab"}
@@ -2964,6 +2978,7 @@ export default function AdminPage() {
                                 >
                                   {u.username}
                                 </button>
+                                <RoleBadge role={u.customRole} size="xs" />
                                 <span
                                   style={{
                                     fontSize: "10px",

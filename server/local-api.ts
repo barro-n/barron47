@@ -45,10 +45,15 @@ import { isSameOriginRequest, extractClientIp } from "../app/lib/admin-auth";
 import { sendDirectMessageEmail, sendFeatureRequestEmail } from "../app/lib/email";
 import {
   getAuthSession,
+  handleAdminAssignUserRole,
+  handleAdminCreateRole,
   handleAdminCreateUser,
+  handleAdminDeleteRole,
   handleAdminDeleteUser,
+  handleAdminListRoles,
   handleAdminListUsers,
   handleAdminRenameUser,
+  handleAdminUpdateRole,
   handleAdminViewAs,
   handleLocalDevViewAs,
   handleGetPublicProfile,
@@ -62,6 +67,7 @@ import {
 } from "../app/lib/user-auth-http";
 import { loadUsers } from "../app/lib/user-auth";
 import { censorProfanity } from "../app/lib/profanity";
+import { getRoleMap, toRoleBadge, type RoleBadgeData } from "../app/lib/roles-store";
 import {
   clearIptvConfig,
   clearPinnedChannel,
@@ -1351,6 +1357,11 @@ export function handleLocalContentRequest(
       void readRequestBody(req, 16 * 1024)
         .then((buf) => {
           const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          if ("customRoleId" in body && !("username" in body)) {
+            const result = handleAdminAssignUserRole(id, body);
+            sendJson(res, result.status, result.body);
+            return;
+          }
           const result = handleAdminRenameUser(id, body);
           sendJson(res, result.status, result.body);
         })
@@ -1360,6 +1371,48 @@ export function handleLocalContentRequest(
     if (url.pathname.startsWith("/api/admin/users/") && req.method === "DELETE") {
       const id = decodeURIComponent(url.pathname.slice("/api/admin/users/".length));
       const result = handleAdminDeleteUser(id);
+      sendJson(res, result.status, result.body);
+      return;
+    }
+  }
+
+  // 5b-roles. Admin custom display role management
+  if (url.pathname === "/api/admin/roles" || url.pathname.startsWith("/api/admin/roles/")) {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    if (url.pathname === "/api/admin/roles" && req.method === "GET") {
+      const result = handleAdminListRoles();
+      sendJson(res, result.status, result.body, { "Cache-Control": "no-store" });
+      return;
+    }
+    if (url.pathname === "/api/admin/roles" && req.method === "POST") {
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = handleAdminCreateRole(body);
+          sendJson(res, result.status, result.body);
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+    if (url.pathname.startsWith("/api/admin/roles/") && req.method === "PATCH") {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/roles/".length));
+      void readRequestBody(req, 16 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as Record<string, unknown>) : {};
+          const result = handleAdminUpdateRole(id, body);
+          sendJson(res, result.status, result.body);
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+    if (url.pathname.startsWith("/api/admin/roles/") && req.method === "DELETE") {
+      const id = decodeURIComponent(url.pathname.slice("/api/admin/roles/".length));
+      const result = handleAdminDeleteRole(id);
       sendJson(res, result.status, result.body);
       return;
     }
@@ -1548,13 +1601,18 @@ export function handleLocalContentRequest(
       msgs: Array<{ id?: string; user?: string; text?: string; createdAt?: string }>,
     ) => {
       const users = loadUsers();
-      const map = new Map<string, { color: string | null; avatarUrl: string | null; flag: string | null }>();
+      const roleMap = getRoleMap();
+      const map = new Map<
+        string,
+        { color: string | null; avatarUrl: string | null; flag: string | null; customRole: RoleBadgeData | null }
+      >();
       for (const u of users) {
         if (u.username) {
           map.set(u.username.toLowerCase(), {
             color: u.color || null,
             avatarUrl: u.avatarUrl || null,
             flag: u.flag || null,
+            customRole: u.customRoleId ? toRoleBadge(roleMap.get(u.customRoleId)) : null,
           });
         }
       }
@@ -1566,6 +1624,7 @@ export function handleLocalContentRequest(
           color: prof?.color || null,
           avatarUrl: prof?.avatarUrl || null,
           flag: prof?.flag || null,
+          customRole: prof?.customRole || null,
         };
       });
     };

@@ -25,6 +25,7 @@ export type UserRecord = {
   flag?: string | null;
   bio?: string | null;
   lastSeenAt?: string | null;
+  customRoleId?: string | null;
   tvPassphrase?: string;
   visibleScores?: {
     tetris?: boolean;

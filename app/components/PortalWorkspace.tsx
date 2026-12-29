@@ -5,7 +5,9 @@ import Link from "next/link";
 import { ChristmasSnow } from "@/app/components/ChristmasSnow";
 import PortalIntro from "@/app/components/PortalIntro";
 import { PortalBrand } from "@/app/components/PortalBrand";
+import { RoleBadge } from "@/app/components/RoleBadge";
 import { Showcard } from "@/app/components/Showcard";
+import type { RoleBadgeData } from "@/app/lib/roles-store";
 import { SiteChat } from "@/app/components/SiteChat";
 import { ProfileView } from "@/app/u/[username]/ProfileView";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
@@ -183,6 +185,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     flag?: string | null;
     color?: string | null;
     avatarUrl?: string | null;
+    customRole?: RoleBadgeData | null;
   } | null>(null);
   const dragRef = useRef<{
     id: AppId;
@@ -611,6 +614,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                     {sessionUser.username || "ACCOUNT"}
                   </span>
                 </Link>
+                <RoleBadge role={sessionUser.customRole} size="xs" />
               </div>
               {sessionUser.role === "admin" && devMode && (
                 <>

@@ -3,6 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
+import { RoleBadge } from "@/app/components/RoleBadge";
+import type { RoleBadgeData } from "@/app/lib/roles-store";
 import { getContrastBoxColors } from "@/app/lib/color-contrast";
 import { getFlagUrl } from "@/app/lib/flags";
 import {
@@ -22,6 +24,7 @@ type AuthUser = {
   tier: "t1" | "t2";
   color?: string | null;
   flag?: string | null;
+  customRole?: RoleBadgeData | null;
 };
 
 type LeaderboardEntry = {
@@ -601,6 +604,7 @@ export default function TypesiteApp() {
               <span style={currentUser.color ? { color: currentUser.color } : undefined}>
                 {currentUser.username}
               </span>
+              <RoleBadge role={currentUser.customRole} size="xs" />
               {myRank && <strong>{myRank.wpm} wpm</strong>}
             </>
           ) : (

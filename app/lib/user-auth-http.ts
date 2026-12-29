@@ -13,6 +13,13 @@ import {
 import { sendVerificationEmail } from "./email";
 import { isValidFlagCode } from "./flags";
 import { generateTvPassphrase } from "./tv-access";
+import {
+  createRole,
+  deleteRole,
+  getRoleBadgeById,
+  loadRoles,
+  updateRole,
+} from "./roles-store";
 import { loadTetrisLeaderboard } from "./tetris-leaderboard";
 import { loadTypesiteLeaderboard } from "./typesite-leaderboard";
 import { loadHighcardLeaderboard } from "./highcard-leaderboard";
@@ -66,6 +73,8 @@ function sanitizeUser(u: UserRecord, includePrivate = false) {
     flag: u.flag || null,
     bio: u.bio || null,
     lastSeenAt: u.lastSeenAt || null,
+    customRoleId: u.customRoleId || null,
+    customRole: getRoleBadgeById(u.customRoleId),
     createdAt: u.createdAt,
     ...(includePrivate ? { tvPassphrase: u.tvPassphrase || null } : {}),
     visibleScores: {
@@ -615,6 +624,7 @@ export function handleGetPublicProfile(rawUsername: string): AuthHttpResult {
         flag: user.flag || null,
         bio: user.bio || null,
         lastSeenAt: user.lastSeenAt || null,
+        customRole: getRoleBadgeById(user.customRoleId),
         createdAt: user.createdAt,
         visibleScores: {
           tetris: showTetris,
@@ -812,4 +822,78 @@ export function handleAdminDeleteUser(id: string): AuthHttpResult {
   }
   saveUsers(next);
   return { status: 200, body: { ok: true, users: next.map((u) => sanitizeUser(u, true)) } };
+}
+
+export function handleAdminAssignUserRole(
+  id: string,
+  body: { customRoleId?: unknown },
+): AuthHttpResult {
+  const users = loadUsers();
+  const idx = users.findIndex((u) => u.id === id);
+  if (idx < 0) {
+    return { status: 404, body: { error: "User not found." } };
+  }
+  const rawRoleId = body.customRoleId;
+  let nextRoleId: string | null = null;
+  if (typeof rawRoleId === "string" && rawRoleId.trim()) {
+    const trimmed = rawRoleId.trim();
+    const exists = loadRoles().some((r) => r.id === trimmed);
+    if (!exists) {
+      return { status: 400, body: { error: "Selected role does not exist." } };
+    }
+    nextRoleId = trimmed;
+  }
+  users[idx] = { ...users[idx], customRoleId: nextRoleId };
+  saveUsers(users);
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      user: sanitizeUser(users[idx], true),
+      users: users.map((u) => sanitizeUser(u, true)),
+    },
+  };
+}
+
+export function handleAdminListRoles(): AuthHttpResult {
+  return { status: 200, body: { roles: loadRoles() } };
+}
+
+export function handleAdminCreateRole(body: Record<string, unknown>): AuthHttpResult {
+  const res = createRole(body);
+  if (!res.ok) return { status: 400, body: { error: res.error } };
+  return { status: 201, body: { ok: true, role: res.role, roles: res.roles } };
+}
+
+export function handleAdminUpdateRole(
+  id: string,
+  body: Record<string, unknown>,
+): AuthHttpResult {
+  const res = updateRole(id, body);
+  if (!res.ok) return { status: 400, body: { error: res.error } };
+  return { status: 200, body: { ok: true, role: res.role, roles: res.roles } };
+}
+
+export function handleAdminDeleteRole(id: string): AuthHttpResult {
+  const res = deleteRole(id);
+  if (!res.ok) return { status: 404, body: { error: res.error } };
+  // Clear deleted role from any users holding it
+  const users = loadUsers();
+  let changed = false;
+  const nextUsers = users.map((u) => {
+    if (u.customRoleId === id) {
+      changed = true;
+      return { ...u, customRoleId: null };
+    }
+    return u;
+  });
+  if (changed) saveUsers(nextUsers);
+  return {
+    status: 200,
+    body: {
+      ok: true,
+      roles: res.roles,
+      users: nextUsers.map((u) => sanitizeUser(u, true)),
+    },
+  };
 }

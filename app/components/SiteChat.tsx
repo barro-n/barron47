@@ -11,6 +11,8 @@ import {
 } from "react";
 
 import { getFlagUrl } from "@/app/lib/flags";
+import { RoleBadge } from "@/app/components/RoleBadge";
+import type { RoleBadgeData } from "@/app/lib/roles-store";
 
 type ChatMessage = {
   id: string;
@@ -20,6 +22,7 @@ type ChatMessage = {
   color?: string | null;
   avatarUrl?: string | null;
   flag?: string | null;
+  customRole?: RoleBadgeData | null;
 };
 
 type PublicUser = {
@@ -28,6 +31,7 @@ type PublicUser = {
   color: string | null;
   flag: string | null;
   avatarUrl: string | null;
+  customRole?: RoleBadgeData | null;
 };
 
 type ConversationSummary = {
@@ -534,6 +538,7 @@ export function SiteChat() {
                     >
                       <b style={m.color ? { color: m.color } : undefined}>&lt;{m.user}&gt;</b>
                     </Link>
+                    <RoleBadge role={m.customRole} size="xs" />
                   </span>
                   <span className="win-chat-text">{m.text}</span>
                 </div>
@@ -648,6 +653,7 @@ export function SiteChat() {
                   <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                     {activePeer.username}
                   </span>
+                  <RoleBadge role={activePeer.customRole} size="xs" />
                 </Link>
               </div>
 
@@ -745,6 +751,7 @@ export function SiteChat() {
                               />
                             )}
                             <b style={u.color ? { color: u.color } : undefined}>{u.username}</b>
+                            <RoleBadge role={u.customRole} size="xs" />
                           </span>
                           <span style={{ fontSize: "10px", color: "#6d1a2c" }}>Message</span>
                         </button>
@@ -780,6 +787,7 @@ export function SiteChat() {
                             <b style={c.peer.color ? { color: c.peer.color } : undefined}>
                               {c.peer.username}
                             </b>
+                            <RoleBadge role={c.peer.customRole} size="xs" />
                           </span>
                           <span className="win-dm-snippet">
                             {c.lastFromMe ? "You: " : ""}

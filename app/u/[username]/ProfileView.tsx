@@ -6,6 +6,8 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { getFlagLabel, getFlagUrl } from "@/app/lib/flags";
+import { RoleBadge } from "@/app/components/RoleBadge";
+import type { RoleBadgeData } from "@/app/lib/roles-store";
 
 type PublicProfile = {
   username: string;
@@ -13,6 +15,7 @@ type PublicProfile = {
   color: string | null;
   flag: string | null;
   bio: string | null;
+  customRole?: RoleBadgeData | null;
   lastSeenAt: string | null;
   createdAt: string;
   tetrisBest: { score: number; rank: number; lines: number; level: number } | null;
@@ -202,6 +205,7 @@ export function ProfileView({
                     >
                       {profile.username}
                     </h1>
+                    <RoleBadge role={profile.customRole} size="md" />
                   </div>
                   <div style={{ fontSize: "11px", color: "#555555" }}>
                     Joined {new Date(profile.createdAt).toLocaleDateString()}
