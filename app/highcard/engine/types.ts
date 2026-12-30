@@ -154,6 +154,7 @@ export type JokerId =
   | "oops_all_6s";
 
 export type Joker = {
+  faceDown?: boolean;
   instanceId: string;
   id: JokerId;
   edition: Edition;
@@ -237,6 +238,7 @@ export type ScoreStep = {
 };
 
 export type ScoringContext = {
+  playedCardIdsThisAnte?: readonly string[];
   playedCards: Card[];
   heldCards: Card[];
   jokers: Joker[];

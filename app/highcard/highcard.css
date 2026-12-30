@@ -318,18 +318,22 @@
   display: block;
 }
 
-/* Non-blocking pack tray inside the table (rest of UI stays accessible) */
+/* Non-blocking viewport-bounded pack tray (reachable at 100% zoom in 1024x660 & fullscreen) */
 .hc-pack-tray {
-  position: relative;
-  z-index: 40;
-  width: 100%;
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 12px 14px;
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 90;
+  width: min(760px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 14px 16px;
   border-radius: 12px;
-  background: rgba(15, 23, 42, 0.96);
+  background: rgba(15, 23, 42, 0.98);
   border: 2px solid #facc15;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
   display: grid;
   gap: 10px;
 }
@@ -894,7 +898,7 @@
 .hc-modal-backdrop {
   position: absolute;
   inset: 0;
-  z-index: 40;
+  z-index: 95;
   background: rgba(0, 0, 0, 0.72);
   display: grid;
   place-items: center;

@@ -1,0 +1,40 @@
+barron47 desktop and account flow
+Design notes
+
+The first visit
+A visitor landing on the globe should be able to tell what they can read, play,
+or make. Keep the globe and stars visible around three compact preview windows.
+Give each preview a recognizable logo or piece of actual app content, one short
+description, and a clear action. The whole preview should open the app.
+
+A possible first lineup
+  The Cartesian Intercept — Show the latest published front page.
+  “Read the edition” opens that issue.
+
+  HIGHCARD — Show a hand from the game.
+  “Play a run” opens the game.
+
+  Canvas — Show a recent crop of the shared drawing.
+  “Open the canvas” lets visitors see what people are making.
+
+Keep two slots for flagships. Choose the third editorially for a new release
+or something worth revisiting. This slot can take over the showcard’s job.
+Keep all three choices still long enough to read. On a phone, stack them.
+
+Finding everything else
+Keep an “All apps” control visible beside the previews. Give every app a
+one-line description in that menu, including the featured apps. Someone who
+came for Shelf, Tetris, TypeSite, Constant Strike 2, or Univision should be
+able to go straight there without waiting for its turn on the desktop.
+
+When to ask for commitment
+Let guests browse the desktop and discover what each app does. For an action
+that genuinely needs an identity, explain the benefit at that moment. For
+example, if guests can play a game, ask them to sign in when they choose to
+submit a leaderboard score. After sign-in, return them to that action.
+
+Univision has a firm Tier 2 access requirement. Show “Tier 2 required” on
+its listing so visitors know before they click. A guest can read the
+description and sign in. A signed-in visitor without Tier 2 sees the access
+requirement without being asked to sign in again. An eligible visitor goes
+straight to the player. Keep the existing access check on the stream itself.

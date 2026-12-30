@@ -21,8 +21,8 @@ import type {
 } from "./types.ts";
 
 /** Apply a Boss Blind debuff check to a card. */
-export function isCardDebuffedByBoss(card: Card, bossBlind?: BossBlindId | null): boolean {
-  if (card.debuffed) return true;
+export function isCardDebuffedByBoss(card: Card, bossBlind?: BossBlindId | null, playedCardIdsThisAnte?: readonly string[]): boolean {
+  if (card.debuffed || (bossBlind === "the_pillar" && playedCardIdsThisAnte?.includes(card.id))) return true;
   if (!bossBlind || isStoneCard(card)) return false;
   switch (bossBlind) {
     case "the_window":
@@ -120,6 +120,7 @@ export function evaluateEndOfRound(ctx: {
   heldCards: Card[];
   jokers: Joker[];
   bossBlind?: BossBlindId | null;
+  playedCardIdsThisAnte?: readonly string[];
 }): EndOfRoundResult {
   const resolvedJokerIds = ctx.jokers.map((_, i) => resolveEffectiveJokerId(ctx.jokers, i));
   const mimeCount = resolvedJokerIds.filter((id) => id === "mime").length;
@@ -129,7 +130,7 @@ export function evaluateEndOfRound(ctx: {
   const blueSealTriggers: Array<{ cardId: string }> = [];
 
   for (const card of ctx.heldCards) {
-    if (isCardDebuffedByBoss(card, ctx.bossBlind)) continue;
+    if (isCardDebuffedByBoss(card, ctx.bossBlind, ctx.playedCardIdsThisAnte)) continue;
     const retriggers = (card.seal === "red" ? 1 : 0) + mimeCount;
     const totalRuns = 1 + retriggers;
 
@@ -176,11 +177,11 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
   // Apply boss debuffs to copies without mutating caller state.
   const playedCards = ctx.playedCards.map((c) => ({
     ...c,
-    debuffed: isCardDebuffedByBoss(c, effectiveBoss),
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
   }));
   const heldCards = ctx.heldCards.map((c) => ({
     ...c,
-    debuffed: isCardDebuffedByBoss(c, effectiveBoss),
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
   }));
 
   const handOptions = {
@@ -191,7 +192,7 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
   const hand = ctx.jokers.some((j) => j.id === "splash")
     ? { ...rawHand, scoringCards: playedCards, unscoredCards: [] }
     : rawHand;
-  const level = Math.max(1, ctx.handLevels[hand.handId] ?? 1);
+  const level = Math.max(1, (ctx.handLevels[hand.handId] ?? 1) - Number(effectiveBoss === "the_arm"));
   const baseStats = getHandStatsForLevel(hand.handId, level);
 
   let chips = baseStats.chips;

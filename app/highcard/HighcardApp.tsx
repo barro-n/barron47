@@ -145,8 +145,31 @@ export default function HighcardApp() {
   const [selectedDeck, setSelectedDeck] = useState<DeckId>("red");
   const [selectedStake, setSelectedStake] = useState<StakeId>("white");
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [speed, setSpeed] = useState<1 | 2 | 4>(2);
-  const [soundOn, setSoundOn] = useState(true);
+  const [speed, setSpeed] = useState<1 | 2 | 4>(() => {
+    try {
+      const raw = globalThis.localStorage?.getItem("barron47-highcard-prefs-v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { speed?: number };
+        if (parsed.speed === 1 || parsed.speed === 2 || parsed.speed === 4) return parsed.speed;
+      }
+    } catch { /* ignore */ }
+    return 2;
+  });
+  const [soundOn, setSoundOn] = useState(() => {
+    try {
+      const raw = globalThis.localStorage?.getItem("barron47-highcard-prefs-v1");
+      if (raw) {
+        const parsed = JSON.parse(raw) as { soundOn?: boolean };
+        if (typeof parsed.soundOn === "boolean") return parsed.soundOn;
+      }
+    } catch { /* ignore */ }
+    return true;
+  });
+  useEffect(() => {
+    try {
+      globalThis.localStorage?.setItem("barron47-highcard-prefs-v1", JSON.stringify({ speed, soundOn }));
+    } catch { /* ignore */ }
+  }, [speed, soundOn]);
   const [view, setView] = useState<"title" | "game">("title");
   const [tutorial, setTutorial] = useState<"first-play" | "replay" | null>(null);
   const [titleJokers, setTitleJokers] = useState<JokerId[]>([]);
@@ -503,15 +526,22 @@ export default function HighcardApp() {
     return () => window.clearTimeout(tid);
   }, [run, hydrated, view]);
 
-  const activeBoss: BossBlindId | null = run.blind === "boss" ? run.bossBlind : null;
+  const activeBoss: BossBlindId | null =
+    run.blind === "boss" && (run.phase === "playing" || run.phase === "round_eval" || run.phase === "blind_select")
+      ? run.bossBlind
+      : null;
+
+  const playedIdSet = useMemo(() => new Set(playedCards.map((c) => c.id)), [playedCards]);
 
   const visibleHand = useMemo(
     () =>
-      run.hand.map((c) => ({
-        ...c,
-        debuffed: isCardDebuffedByBoss(c, activeBoss),
-      })),
-    [run.hand, activeBoss],
+      run.hand
+        .filter((c) => !isScoring || !playedIdSet.has(c.id))
+        .map((c) => ({
+          ...c,
+          debuffed: isCardDebuffedByBoss(c, activeBoss, run.playedCardIdsThisAnte),
+        })),
+    [run.hand, activeBoss, run.playedCardIdsThisAnte, isScoring, playedIdSet],
   );
 
   const selectedCards = useMemo(
@@ -524,8 +554,11 @@ export default function HighcardApp() {
     const ev = evaluateHand(selectedCards);
     const level = run.handLevels[ev.handId] ?? 1;
     const stats = getHandStatsForLevel(ev.handId, level);
-    return { ...ev, level, chips: stats.chips, mult: stats.mult };
-  }, [run.phase, selectedCards, run.handLevels]);
+    const isFlint = activeBoss === "the_flint";
+    const chips = isFlint ? Math.max(1, Math.floor(stats.chips / 2)) : stats.chips;
+    const mult = isFlint ? Math.max(1, Math.floor(stats.mult / 2)) : stats.mult;
+    return { ...ev, level, chips, mult, printedChips: stats.chips, printedMult: stats.mult, isFlint };
+  }, [run.phase, selectedCards, run.handLevels, activeBoss]);
 
   const toggleCard = useCallback(
     (cardId: string) => {
@@ -640,8 +673,14 @@ export default function HighcardApp() {
         setDisplayMult(step.multAfter);
         const pop: LocalPopup = { label: labelForStep(step), tone: toneForStep(step) };
 
-        if (step.source === "card" || step.source === "held") {
+        if (step.source === "card") {
           setCardPopups({ [step.sourceId]: pop });
+        } else if (step.source === "held") {
+          if (liveJokersRef.current.some((j) => j.instanceId === step.sourceId)) {
+            setJokerPopups({ [step.sourceId]: pop });
+          } else {
+            setCardPopups({ [step.sourceId]: pop });
+          }
         } else if (step.source === "joker") {
           setJokerPopups({ [step.sourceId]: pop });
         } else if (step.source === "boss") {
@@ -682,12 +721,12 @@ export default function HighcardApp() {
       setDisplayChips(0);
       setDisplayMult(0);
 
-      // Merge live Joker order (if the player dragged Jokers during hand playback)
-      // while keeping the in-flight hand's score locked to the original snapshot.
-      const currentLiveJokers = liveJokersRef.current;
-      const aliveIds = new Set(next.jokers.map((j) => j.instanceId));
-      const mergedJokers = currentLiveJokers.filter((j) => aliveIds.has(j.instanceId));
-      const finalJokers = mergedJokers.length === next.jokers.length ? mergedJokers : next.jokers;
+      // Preserve player's live drag order while keeping updated Joker fields (faceDown: false, Egg sellValue, Rocket counter) from `next.jokers`.
+      const nextJokerById = new Map(next.jokers.map((j) => [j.instanceId, j]));
+      const orderedNext = liveJokersRef.current
+        .map((j) => nextJokerById.get(j.instanceId))
+        .filter((j): j is NonNullable<typeof j> => Boolean(j));
+      const finalJokers = orderedNext.length === next.jokers.length ? orderedNext : next.jokers;
 
       if (next.phase === "round_eval") {
         const evaluated = applyEndOfRoundWithJokers(next, finalJokers, result.hand.handId);
@@ -851,9 +890,11 @@ export default function HighcardApp() {
     setRun(next);
     setSelectedIds([]);
     setStatusBanner(
-      item.effect.kind === "enhance"
-        ? `${item.name}: ${selectedIds.length} card${selectedIds.length > 1 ? "s" : ""} → ${item.effect.enhancement}!`
-        : `Used ${item.name}!`,
+      next.lastTarotSummary
+        ? `${item.name}: ${next.lastTarotSummary}`
+        : item.effect.kind === "enhance"
+          ? `${item.name}: ${activeTargetIds.length} card${activeTargetIds.length > 1 ? "s" : ""} → ${item.effect.enhancement}!`
+          : `Used ${item.name}!`,
     );
     if (soundOn) highcardAudio.tarot();
   };
@@ -906,6 +947,16 @@ export default function HighcardApp() {
     if (view !== "game") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement) return;
+      if (e.key === "Escape") {
+        if (confirmNewRun) { setConfirmNewRun(false); return; }
+        if (showSettings) { setShowSettings(false); return; }
+        if (showLeaderboard) { setShowLeaderboard(false); return; }
+        if (showCollection) { setShowCollection(false); return; }
+        if (showDeck) { setShowDeck(false); return; }
+        if (showInfo) { setShowInfo(false); return; }
+        if (arcanaTarget) { setArcanaTarget(null); return; }
+        if (openPack && !packMinimized) { setOpenPack(null); setPackMinimized(false); return; }
+      }
       if (run.phase !== "playing" || isScoring) return;
       if (showInfo || showDeck || showCollection || showSettings || showLeaderboard || confirmNewRun || (openPack && !packMinimized)) return;
       if (e.key >= "1" && e.key <= "8") {
@@ -926,7 +977,7 @@ export default function HighcardApp() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [view, run.phase, isScoring, visibleHand, selectedIds.length, showInfo, showDeck, showCollection, showSettings, showLeaderboard, confirmNewRun, openPack, packMinimized, toggleCard, handleDiscard, handleSort, handlePlayHand]);
+  }, [view, run.phase, isScoring, visibleHand, selectedIds.length, showInfo, showDeck, showCollection, showSettings, showLeaderboard, confirmNewRun, openPack, packMinimized, arcanaTarget, toggleCard, handleDiscard, handleSort, handlePlayHand]);
 
   const blindLabel =
     run.blind === "small"
@@ -950,11 +1001,12 @@ export default function HighcardApp() {
   const shopPacks = useMemo(
     () =>
       run.phase === "shop"
-        ? rollShopPacks(`${run.seed}-${run.ante}-${run.blind}-packs`, {
+        ? run.shop?.packs ??
+          rollShopPacks(`${run.seed}-${run.ante}-${run.blind}-packs`, {
             discount: ownedVouchers.includes("clearance_sale") ? 0.25 : 0,
           })
         : [],
-    [run.phase, run.seed, run.ante, run.blind, ownedVouchers],
+    [run.phase, run.shop?.packs, run.seed, run.ante, run.blind, ownedVouchers],
   );
 
   const anteVoucher = useMemo(() => {
@@ -1039,7 +1091,14 @@ export default function HighcardApp() {
 
   const handlePickPackChoice = (choice: ShopOffer | Card) => {
     if ("rank" in choice) {
-      setRun((prev) => ({ ...prev, drawPile: [...prev.drawPile, choice] }));
+      setRun((prev) => {
+        const totalCards = prev.drawPile.length + prev.hand.length + prev.discardPile.length;
+        const uniqueCard: Card = {
+          ...choice,
+          id: `${choice.suit}-${choice.rank}-std-${prev.ante}-${totalCards + 1}`,
+        };
+        return { ...prev, drawPile: [...prev.drawPile, uniqueCard] };
+      });
       setStatusBanner(`Added ${formatRank(choice.rank)} of ${choice.suit} to deck!`);
     } else if (choice.kind === "joker") {
       if (run.jokers.length >= getMaxJokers(run)) {
@@ -1944,7 +2003,7 @@ export default function HighcardApp() {
             Deck
           </button>
           <button type="button" className="hc-btn-sub" onClick={() => setShowCollection(true)}>
-            Dex
+            Collection
           </button>
           <button type="button" className="hc-btn-sub" onClick={openLeaderboardModal} title="Leaderboard">
             Top
@@ -2022,22 +2081,46 @@ export default function HighcardApp() {
                       }
                       dragJokerIdx.current = null;
                     }}
-                    title={def.description}
+                    title={
+                      joker.faceDown
+                        ? "Hidden by Amber Acorn (drag to reorder)"
+                        : `${def.name}${joker.edition !== "base" ? ` (${joker.edition})` : ""} — ${def.description}`
+                    }
                   >
                     {pop && <span className={`hc-popup tone-${pop.tone}`}>{pop.label}</span>}
-                    <PixelSpriteView sprite={getJokerSprite(joker.id)} size={34} />
-                    <span className={`hc-rarity-pill r-${def.rarity}`}>{def.rarity}</span>
-                    <div className="hc-joker-name">{def.name}</div>
-                    <div className="hc-joker-desc">{def.description}</div>
-                    {(joker.id === "blueprint" || joker.id === "brainstorm") && (() => {
-                      const compat = getCopyCompatibility(run.jokers, idx);
-                      if (compat === "none") return null;
-                      return (
-                        <span className={`hc-compat-badge ${compat}`}>
-                          {compat === "compatible" ? "Compatible" : "Incompatible"}
-                        </span>
-                      );
-                    })()}
+                    {joker.faceDown ? (
+                      <>
+                        <div className="hc-joker-name">?</div>
+                        <div className="hc-joker-desc">Flipped by Amber Acorn</div>
+                      </>
+                    ) : (
+                      <>
+                        <PixelSpriteView sprite={getJokerSprite(joker.id)} size={34} />
+                        <span className={`hc-rarity-pill r-${def.rarity}`}>{def.rarity}</span>
+                        {joker.edition !== "base" && (
+                          <span className="hc-compat-badge compatible" style={{ fontSize: "8px" }}>
+                            {joker.edition === "foil"
+                              ? "Foil +50"
+                              : joker.edition === "holographic"
+                                ? "Holo +10M"
+                                : joker.edition === "polychrome"
+                                  ? "Poly X1.5"
+                                  : "Negative +1"}
+                          </span>
+                        )}
+                        <div className="hc-joker-name">{def.name}</div>
+                        <div className="hc-joker-desc">{def.description}</div>
+                        {(joker.id === "blueprint" || joker.id === "brainstorm") && (() => {
+                          const compat = getCopyCompatibility(run.jokers, idx);
+                          if (compat === "none") return null;
+                          return (
+                            <span className={`hc-compat-badge ${compat}`}>
+                              {compat === "compatible" ? "Compatible" : "Incompatible"}
+                            </span>
+                          );
+                        })()}
+                      </>
+                    )}
                     <button
                       type="button"
                       className="hc-joker-sell"
@@ -2165,8 +2248,9 @@ export default function HighcardApp() {
                             type="button"
                             className="hc-btn-sub"
                             onClick={() => {
-                              setRun((prev) => skipBlind(prev));
-                              setStatusBanner(kind === "small" ? "Skipped for +$5 tag!" : "Skipped for Free Reroll tag!");
+                              const next = skipBlind(run);
+                              setRun(next);
+                              setStatusBanner(next.lastSkipSummary ?? "Blind skipped!");
                               if (soundOn) highcardAudio.cashout();
                             }}
                           >
@@ -2175,7 +2259,11 @@ export default function HighcardApp() {
                         )}
                       </div>
                     )}
-                    {isPast && <div className="hc-blind-opt-done">Cleared</div>}
+                    {isPast && (
+                      <div className="hc-blind-opt-done">
+                        {run.skippedBlinds?.includes(kind as "small" | "big") ? "Skipped" : "Cleared"}
+                      </div>
+                    )}
                     {kind !== "boss" && (() => {
                       const tagId = kind === "small" ? run.smallTag : run.bigTag;
                       const tagDef = tagId ? getTagDef(tagId) : null;
@@ -2400,7 +2488,12 @@ export default function HighcardApp() {
           {run.phase === "victory" && (
             <div className="hc-overlay-card">
               <h3>You Beat Ante 8!</h3>
-              <p>Final Bank: ${run.money}</p>
+              <div className="hc-payout-rows" style={{ width: "100%", textAlign: "left" }}>
+                <div><span>Deck / Stake</span><strong>{DECK_DEFS[run.deck ?? "red"].name} · {STAKE_DEFS[run.stake ?? "white"].name}</strong></div>
+                <div><span>Final Bank</span><strong>${run.money}</strong></div>
+                <div><span>Hands Played</span><strong>{Object.values(run.handCounts).reduce((a, b) => a + (b ?? 0), 0)}</strong></div>
+                <div><span>Jokers</span><strong>{run.jokers.length}/{getMaxJokers(run)}</strong></div>
+              </div>
               <div className="hc-overlay-actions">
                 <button
                   type="button"
@@ -2422,9 +2515,12 @@ export default function HighcardApp() {
           {run.phase === "game_over" && (
             <div className="hc-overlay-card">
               <h3>Game Over</h3>
-              <p>
-                Ante {run.ante} · {run.roundScore.toLocaleString()} / {run.target.toLocaleString()}
-              </p>
+              <div className="hc-payout-rows" style={{ width: "100%", textAlign: "left" }}>
+                <div><span>Reached</span><strong>Ante {run.ante} ({blindLabel})</strong></div>
+                <div><span>Round Score</span><strong>{formatScore(run.roundScore)} / {formatScore(run.target)}</strong></div>
+                <div><span>Hands Played</span><strong>{Object.values(run.handCounts).reduce((a, b) => a + (b ?? 0), 0)}</strong></div>
+                <div><span>Jokers / Bank</span><strong>{run.jokers.length} Jokers · ${run.money}</strong></div>
+              </div>
               <button type="button" className="hc-btn-play" onClick={handleRestart}>
                 New Run
               </button>
@@ -2594,34 +2690,52 @@ export default function HighcardApp() {
                 )}
               </div>
             )}
-            {infoTab === "blinds" && (
-              <div className="hc-ach-list">
-                <div className="hc-ach-row unlocked">
-                  <div>
-                    <div className="hc-coll-item-name">Small Blind · Ante {run.ante}</div>
-                    <div className="hc-coll-item-desc">Skip reward: +$5</div>
+            {infoTab === "blinds" && (() => {
+              const smallTagDef = run.smallTag ? getTagDef(run.smallTag) : null;
+              const bigTagDef = run.bigTag ? getTagDef(run.bigTag) : null;
+              const statusFor = (kind: "small" | "big" | "boss") => {
+                if (run.blind === kind) return run.phase === "playing" ? "ACTIVE" : "UP NEXT";
+                if (kind === "small" && (run.blind === "big" || run.blind === "boss")) {
+                  return run.skippedBlinds?.includes("small") ? "SKIPPED" : "CLEARED";
+                }
+                if (kind === "big" && run.blind === "boss") {
+                  return run.skippedBlinds?.includes("big") ? "SKIPPED" : "CLEARED";
+                }
+                return kind.toUpperCase();
+              };
+              return (
+                <div className="hc-ach-list">
+                  <div className="hc-ach-row unlocked">
+                    <div>
+                      <div className="hc-coll-item-name">Small Blind · Ante {run.ante}</div>
+                      <div className="hc-coll-item-desc">
+                        {smallTagDef ? `${smallTagDef.name}: ${smallTagDef.description}` : "Skip reward available"}
+                      </div>
+                    </div>
+                    <span className="hc-ach-badge">{statusFor("small")}</span>
                   </div>
-                  <span className="hc-ach-badge">{run.blind === "small" ? "ACTIVE" : "SMALL"}</span>
-                </div>
-                <div className="hc-ach-row unlocked">
-                  <div>
-                    <div className="hc-coll-item-name">Big Blind · Ante {run.ante}</div>
-                    <div className="hc-coll-item-desc">Skip reward: 1 Free Reroll</div>
+                  <div className="hc-ach-row unlocked">
+                    <div>
+                      <div className="hc-coll-item-name">Big Blind · Ante {run.ante}</div>
+                      <div className="hc-coll-item-desc">
+                        {bigTagDef ? `${bigTagDef.name}: ${bigTagDef.description}` : "Skip reward available"}
+                      </div>
+                    </div>
+                    <span className="hc-ach-badge">{statusFor("big")}</span>
                   </div>
-                  <span className="hc-ach-badge">{run.blind === "big" ? "ACTIVE" : "BIG"}</span>
-                </div>
-                <div className="hc-ach-row unlocked">
-                  <div>
-                    <div className="hc-coll-item-name">{BOSS_BLINDS[run.bossBlind].name}</div>
-                    <div className="hc-coll-item-desc">{BOSS_BLINDS[run.bossBlind].description}</div>
+                  <div className="hc-ach-row unlocked">
+                    <div>
+                      <div className="hc-coll-item-name">{BOSS_BLINDS[run.bossBlind].name}</div>
+                      <div className="hc-coll-item-desc">{BOSS_BLINDS[run.bossBlind].description}</div>
+                    </div>
+                    <span className="hc-ach-badge">{statusFor("boss")}</span>
                   </div>
-                  <span className="hc-ach-badge">{run.blind === "boss" ? "ACTIVE" : "BOSS"}</span>
+                  <div className="hc-modal-foot">
+                    {DECK_DEFS[run.deck ?? "red"].name} · {STAKE_DEFS[run.stake ?? "white"].name} · Free Rerolls: {run.freeRerolls} · Pending Tags: {run.pendingTags?.length ?? 0}
+                  </div>
                 </div>
-                <div className="hc-modal-foot">
-                  {DECK_DEFS[run.deck ?? "red"].name} · {STAKE_DEFS[run.stake ?? "white"].name} · Free Rerolls: {run.freeRerolls} · Gros Michel Extinct: {run.grosMichelExtinct ? "Yes (Cavendish unlocked)" : "No"}
-                </div>
-              </div>
-            )}
+              );
+            })()}
           </div>
         </div>
       )}
@@ -2812,7 +2926,7 @@ export default function HighcardApp() {
           <div className="hc-modal" style={{ maxWidth: "620px" }} onClick={(e) => e.stopPropagation()}>
             <div className="hc-modal-head">
               <strong>
-                Deck Viewer · {run.drawPile.length} in Draw · {run.discardPile.length} in Discard
+                Deck Viewer · Draw {run.drawPile.length} · Hand {run.hand.length} · Discard {run.discardPile.length}
               </strong>
               <button type="button" className="hc-btn-sub" onClick={() => setShowDeck(false)}>
                 Close
@@ -2832,22 +2946,26 @@ export default function HighcardApp() {
                   </span>
                   <div className="hc-deck-suit-cards">
                     {suitCards.length === 0 ? (
-                      <span style={{ color: "#64748b", fontSize: "13px" }}>None left</span>
+                      <span style={{ color: "#64748b", fontSize: "13px" }}>None left in Draw</span>
                     ) : (
                       suitCards.map((c) => {
+                        const isDebuffed = isCardDebuffedByBoss(c, activeBoss, run.playedCardIdsThisAnte);
                         const modParts = [
                           c.enhancement !== "none" ? c.enhancement : null,
                           c.edition !== "base" ? c.edition : null,
                           c.seal !== "none" ? `${c.seal} seal` : null,
-                          isCardDebuffedByBoss(c, activeBoss) ? "debuffed" : null,
+                          isDebuffed ? "debuffed" : null,
                         ].filter(Boolean);
+                        const desc = `${formatRank(c.rank)} of ${suit}${modParts.length > 0 ? ` (${modParts.join(", ")})` : ""}`;
                         return (
                           <span
                             key={c.id}
+                            tabIndex={0}
                             className={`hc-deck-pip${c.enhancement !== "none" ? ` enh-${c.enhancement}` : ""}${
-                              isCardDebuffedByBoss(c, activeBoss) ? " debuffed" : ""
+                              isDebuffed ? " debuffed" : ""
                             }`}
-                            title={`${formatRank(c.rank)} of ${suit}${modParts.length > 0 ? ` (${modParts.join(", ")})` : ""}`}
+                            title={desc}
+                            aria-label={desc}
                           >
                             {formatRank(c.rank)}
                             {c.edition !== "base" && <small className="hc-deck-tag">✦</small>}
@@ -2866,7 +2984,7 @@ export default function HighcardApp() {
               );
             })}
             <div className="hc-modal-foot">
-              Total remaining cards: {run.drawPile.length + run.hand.length + run.discardPile.length}
+              Draw: {run.drawPile.length} · Hand: {run.hand.length} · Discard: {run.discardPile.length} · Total Deck: {run.drawPile.length + run.hand.length + run.discardPile.length}
             </div>
           </div>
         </div>

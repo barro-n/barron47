@@ -7,8 +7,8 @@ import {
   STAKE_DEFS,
 } from "./content.ts";
 import { SPECTRAL_DEFS, getSpectralDef } from "./spectral.ts";
-import { rollBlindTag, type TagId } from "./tags.ts";
-import { applyVoucherDiscount, rollAnteVoucher, VOUCHER_DEFS, type VoucherId } from "./packs.ts";
+import { TAG_DEFS, rollBlindTag, type TagId } from "./tags.ts";
+import { applyVoucherDiscount, getEligibleVouchers, rollShopPacks, type PackOffer, rollAnteVoucher, VOUCHER_DEFS, type VoucherId } from "./packs.ts";
 import { createSeededRng, pickRandom, shuffle } from "./rng.ts";
 import { evaluateEndOfRound, isCardDebuffedByBoss, scoreHand, type EndOfRoundStep } from "./scoring.ts";
 import {
@@ -37,6 +37,9 @@ type RoundPayout = {
 
 type RunShop = {
   offers: ShopOffer[];
+  packs?: PackOffer[];
+  extraVouchers?: VoucherId[];
+  anteVoucher?: VoucherId | null;
   rerolls: number;
   paidRerolls: number;
   /** When true (e.g., Overstock bought in this shop), buying an offer refills its slot immediately. */
@@ -79,6 +82,14 @@ export type RunState = CardPiles & {
   smallTag?: TagId;
   bigTag?: TagId;
   pendingTags?: TagId[];
+  skippedBlinds?: ("small" | "big")[];
+  playedCardIdsThisAnte?: string[];
+  totalSkippedBlinds?: number;
+  totalHandsPlayed?: number;
+  totalUnusedDiscards?: number;
+  roundHandSizeBonus?: number;
+  lastSkipSummary?: string;
+  lastTarotSummary?: string;
   /** Last Tarot or Planet card used this run (for The Fool). */
   lastUsedConsumable?: ConsumableOffer | null;
   grosMichelExtinct: boolean;
@@ -143,6 +154,8 @@ export function createRun(
     smallTag: rollBlindTag(seed, 1, "small").id,
     bigTag: rollBlindTag(seed, 1, "big", rollBlindTag(seed, 1, "small").id).id,
     pendingTags: [],
+    skippedBlinds: [],
+    playedCardIdsThisAnte: [],
     lastUsedConsumable: null,
     grosMichelExtinct: false,
     handLevels: createInitialHandLevels(),
@@ -173,7 +186,7 @@ export function getMaxHandSize(state: RunState): number {
   const owned = state.ownedVouchers ?? [];
   const voucherBonus = (owned.includes("paint_brush") ? 1 : 0) + (owned.includes("palette") ? 1 : 0);
   const stakePenalty = state.stake === "gold" ? 1 : 0;
-  return Math.max(4, HAND_SIZE + voucherBonus - stakePenalty);
+  return Math.max(4, HAND_SIZE + (state.roundHandSizeBonus ?? 0) + voucherBonus - stakePenalty);
 }
 
 export function getMaxConsumables(state: RunState): number {
@@ -239,6 +252,13 @@ function minimumCards(): number {
 
 export function selectBlind(state: RunState): RunState {
   if (state.phase !== "blind_select") return state;
+  const pending = state.pendingTags ?? [];
+  const roundHandSizeBonus = 3 * pending.filter((tag) => tag === "juggle").length;
+  state = { ...state, roundHandSizeBonus, pendingTags: pending.filter((tag) => tag !== "juggle") };
+  if (activeBoss(state) === "amber_acorn" && state.jokers.length) {
+    state.jokers = shuffle(state.jokers, createSeededRng(roundSeed(state, "amber_acorn")))
+      .map((joker) => ({ ...joker, faceDown: true }));
+  }
   const rng = createSeededRng(roundSeed(state, "deal"));
   const piles = refillHand({
     hand: [],
@@ -258,7 +278,18 @@ function advanceBlind(state: RunState): RunState {
   const bossDefeated = state.blind === "boss";
   const ante = bossDefeated ? state.ante + 1 : state.ante;
   const blind = state.blind === "small" ? "big" : state.blind === "big" ? "boss" : "small";
-  const bossBlind = ante === state.ante ? state.bossBlind : chooseBoss(state.seed, ante);
+  let bossBlind = ante === state.ante ? state.bossBlind : chooseBoss(state.seed, ante);
+  let pendingTags = state.pendingTags ?? [];
+  if (blind === "boss" && pendingTags.includes("boss")) {
+    const rng = createSeededRng(roundSeed(state, "boss-tag"));
+    for (const tag of pendingTags) {
+      if (tag !== "boss") continue;
+      const pool = Object.values(BOSS_BLINDS).filter((b) => b.id !== bossBlind &&
+        Boolean(b.finisher) === (ante % 8 === 0) && b.minAnte <= ante);
+      if (pool.length) bossBlind = pickRandom(pool, rng).id;
+    }
+    pendingTags = pendingTags.filter((tag) => tag !== "boss");
+  }
   const shopVoucher = bossDefeated
     ? (rollAnteVoucher(state.seed, ante, state.ownedVouchers ?? [])?.id ?? null)
     : state.shopVoucher;
@@ -267,6 +298,10 @@ function advanceBlind(state: RunState): RunState {
   return {
     ...state,
     phase: "blind_select",
+    skippedBlinds: bossDefeated ? [] : state.skippedBlinds,
+    playedCardIdsThisAnte: bossDefeated ? [] : state.playedCardIdsThisAnte,
+    roundHandSizeBonus: 0,
+    pendingTags,
     ante,
     blind,
     bossBlind,
@@ -289,11 +324,38 @@ function advanceBlind(state: RunState): RunState {
 
 export function skipBlind(state: RunState): RunState {
   if (state.phase !== "blind_select" || state.blind === "boss") return state;
-  return advanceBlind({
-    ...state,
-    money: state.money + (state.blind === "small" ? 5 : 0),
-    freeRerolls: state.freeRerolls + (state.blind === "big" ? 1 : 0),
-  });
+  const tag = (state.blind === "small" ? state.smallTag : state.bigTag)
+    ?? rollBlindTag(state.seed, state.ante, state.blind, state.blind === "big" ? state.smallTag : undefined).id;
+  const totalSkippedBlinds = (state.totalSkippedBlinds ?? 0) + 1;
+  const next: RunState = {
+    ...state, totalSkippedBlinds, skippedBlinds: [...(state.skippedBlinds ?? []), state.blind],
+  };
+  const pending = state.pendingTags ?? [];
+  const copies = tag === "double" ? 1 : 1 + pending.filter((t) => t === "double").length;
+  next.pendingTags = tag === "double" ? [...pending] : pending.filter((t) => t !== "double");
+  const rng = createSeededRng(roundSeed(state, "skip-tag"));
+  const details: string[] = [];
+  for (let i = 0; i < copies; i++) {
+    let cash = 0;
+    switch (tag) {
+      case "handy": cash = Math.max(1, handsPlayed(state)); break;
+      case "garbage": cash = state.totalUnusedDiscards ?? 0; break;
+      case "speed": cash = 5 * totalSkippedBlinds; break;
+      case "economy": cash = Math.min(40, Math.max(0, next.money)); break;
+      case "d6": next.freeRerolls++; break;
+      case "orbital": {
+        const hand = pickRandom(PLANET_DEFS.filter((p) => !p.secret || state.handCounts[p.handId]), rng).handId;
+        next.handLevels = { ...next.handLevels, [hand]: next.handLevels[hand] + 3 };
+        details.push(hand.replaceAll("_", " ") + " +3");
+        break;
+      }
+      default: next.pendingTags.push(tag);
+    }
+    next.money += cash;
+    if (["handy", "garbage", "speed", "economy"].includes(tag)) details.push("+$" + cash);
+  }
+  next.lastSkipSummary = [TAG_DEFS[tag].name, details.join(", ") || TAG_DEFS[tag].description].join(" — ");
+  return advanceBlind(next);
 }
 
 function getSelectedCards(hand: Card[], cardIds: readonly string[], maxCards: number): Card[] | null {
@@ -315,7 +377,7 @@ export function discardSelected(state: RunState, cardIds: readonly string[]): Ru
 
   // Purple Seal: create a random Tarot card when discarded (if slot available).
   for (const card of cards) {
-    if (card.seal !== "purple" || isCardDebuffedByBoss(card, boss)) continue;
+    if (card.seal !== "purple" || isCardDebuffedByBoss(card, boss, state.playedCardIdsThisAnte)) continue;
     if (consumables.length >= maxConsumables) break;
     const pool = TAROT_DEFS.filter(
       (tarot) => !consumables.some((item) => item.kind === "tarot" && item.tarotId === tarot.tarotId),
@@ -403,7 +465,7 @@ export function applyEndOfRoundWithJokers(
   const boss = activeBoss(preRoundEnd);
   const prevGoldPaid = preRoundEnd.endOfRoundGoldPaid ?? 0;
   const baseMoney = preRoundEnd.money - prevGoldPaid;
-  const eor = evaluateEndOfRound({ heldCards: preRoundEnd.hand, jokers: liveJokers, bossBlind: boss });
+  const eor = evaluateEndOfRound({ heldCards: preRoundEnd.hand, jokers: liveJokers, bossBlind: boss, playedCardIdsThisAnte: preRoundEnd.playedCardIdsThisAnte });
   const moneyAfterGold = baseMoney + eor.moneyEarned;
 
   // Rebuild consumables for Blue Seal triggers (strip previously generated blue-seal planets from this round).
@@ -437,13 +499,21 @@ export function applyEndOfRoundWithJokers(
 
   return {
     ...preRoundEnd,
-    jokers: liveJokers,
+    jokers: revealJokers(liveJokers),
     money: moneyAfterGold,
     consumables,
     roundPayout,
     endOfRoundSteps: eor.steps,
     endOfRoundGoldPaid: eor.moneyEarned,
   };
+}
+
+function handsPlayed(state: RunState): number {
+  return state.totalHandsPlayed ?? Object.values(state.handCounts).reduce((sum, count) => sum + count, 0);
+}
+
+function revealJokers(jokers: Joker[]): Joker[] {
+  return jokers.map((joker) => joker.faceDown ? { ...joker, faceDown: false } : joker);
 }
 
 function mostPlayedHand(handCounts: RunState["handCounts"]): string | undefined {
@@ -458,6 +528,9 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
   const boss = activeBoss(state);
   const playedCards = getSelectedCards(state.hand, cardIds, MAX_SELECTION);
   if (!playedCards) return state;
+
+  const playedCardIdsThisAnte = [...(state.playedCardIdsThisAnte ?? []), ...playedCards.map((card) => card.id)];
+  const totalHandsPlayed = handsPlayed(state) + 1;
 
   // Scoring and held-card effects follow the visible hand order.
   let heldCards = state.hand.filter((card) => !playedCards.includes(card));
@@ -502,8 +575,9 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
       discardPile,
       handsRemaining: nextHands,
       lastScoreResult: notAllowedResult,
+      playedCardIdsThisAnte, totalHandsPlayed,
     };
-    if (nextHands === 0) return { ...next, phase: "game_over" };
+    if (nextHands === 0) return { ...next, jokers: revealJokers(next.jokers), phase: "game_over" };
     const piles = refillHand({ hand: heldCards, drawPile: next.drawPile, discardPile }, rng, getMaxHandSize(state));
     return { ...next, ...piles, phase: piles.hand.length >= 1 ? "playing" : "game_over" };
   }
@@ -516,6 +590,7 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
     handsRemaining: state.handsRemaining,
     discardsRemaining: state.discardsRemaining,
     bossBlind: boss,
+    playedCardIdsThisAnte: state.playedCardIdsThisAnte,
     rng,
   });
 
@@ -537,6 +612,8 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
     hand: heldCards,
     discardPile,
     roundScore: state.roundScore + result.total,
+    playedCardIdsThisAnte, totalHandsPlayed,
+    handLevels: boss === "the_arm" ? { ...state.handLevels, [handId]: result.level } : state.handLevels,
     handsRemaining: state.handsRemaining - 1,
     money: (oxTriggered ? 0 : state.money) + result.moneyEarned,
     lastScoreResult: result,
@@ -546,8 +623,9 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
   if (next.roundScore >= next.target) {
     // End-of-round held-in-hand pass (Gold cards, Blue seals, Mime + Red Seal retriggers).
     // Gold card money is paid immediately BEFORE interest is calculated.
-    const eor = evaluateEndOfRound({ heldCards, jokers: next.jokers, bossBlind: boss });
-    const moneyAfterGold = next.money + eor.moneyEarned;
+    const eor = evaluateEndOfRound({ heldCards, jokers: next.jokers, bossBlind: boss, playedCardIdsThisAnte });
+    const investments = state.blind === "boss" ? (state.pendingTags ?? []).filter((t) => t === "investment").length : 0;
+    const moneyAfterGold = next.money + eor.moneyEarned + 25 * investments;
 
     // Compute payout BEFORE replenishing hands/discards, using moneyAfterGold for interest!
     const roundPayout = getRoundPayout(next, moneyAfterGold);
@@ -583,19 +661,21 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
     return {
       ...next,
       phase: "round_eval",
+      totalUnusedDiscards: (state.totalUnusedDiscards ?? 0) + state.discardsRemaining,
+      pendingTags: investments ? state.pendingTags?.filter((t) => t !== "investment") : state.pendingTags,
       money: moneyAfterGold,
       roundPayout,
       endOfRoundSteps: eor.steps,
       endOfRoundGoldPaid: eor.moneyEarned,
       consumables,
-      jokers,
+      jokers: revealJokers(jokers),
       grosMichelExtinct,
       // Replenish hands and discards after clearing the blind for visual clarity.
       handsRemaining: getBaseHands(next),
       discardsRemaining: getBaseDiscards(next),
     };
   }
-  if (next.handsRemaining === 0) return { ...next, phase: "game_over" };
+  if (next.handsRemaining === 0) return { ...next, jokers: revealJokers(next.jokers), phase: "game_over" };
 
   const piles = refillHand({ hand: heldCards, drawPile: next.drawPile, discardPile }, rng, getMaxHandSize(state));
   const phase = piles.hand.length >= minimumCards() ? "playing" : "game_over";
@@ -643,18 +723,85 @@ function singleFreshOffer(state: RunState, existingOffers: readonly ShopOffer[],
   };
 }
 
+function applyEditionTags(state: RunState): RunState {
+  if (!state.shop || !state.pendingTags?.length) return state;
+  const offers = [...state.shop.offers];
+  const pendingTags = state.pendingTags.filter((tag) => {
+    if (tag !== "foil" && tag !== "negative" && tag !== "polychrome" && tag !== "holographic") return true;
+    const idx = offers.findIndex((o) => o.kind === "joker" && o.edition === "base");
+    const offer = offers[idx];
+    if (offer?.kind !== "joker") return true;
+    offers[idx] = { ...offer, edition: tag, cost: 0 };
+    return false;
+  });
+  return { ...state, pendingTags, shop: { ...state.shop, offers } };
+}
+
+const TAG_PACKS: Partial<Record<TagId, Pick<PackOffer, "kind" | "name" | "choiceCount">>> = {
+  charm: { kind: "arcana", name: "Mega Arcana Pack", choiceCount: 5 },
+  meteor: { kind: "celestial", name: "Mega Celestial Pack", choiceCount: 5 },
+  standard: { kind: "standard", name: "Mega Standard Pack", choiceCount: 5 },
+  buffoon: { kind: "buffoon", name: "Mega Buffoon Pack", choiceCount: 4 },
+  ethereal: { kind: "spectral", name: "Spectral Pack", choiceCount: 2 },
+};
+
 function openShop(state: RunState): RunState {
   const shopVoucher = state.shopVoucher === undefined
     ? (rollAnteVoucher(state.seed, state.ante, state.ownedVouchers ?? [])?.id ?? null)
     : state.shopVoucher;
   const chaosFree = state.jokers.filter((j) => j.id === "chaos_the_clown").length;
-  return {
+  const owned = state.ownedVouchers ?? [];
+  const offers = shopOffers(state, 0);
+  const packSeed = [state.seed, state.ante, state.blind, "packs"].join("-");
+  const packs = rollShopPacks(packSeed).map((p) => ({ ...p, cost: applyVoucherDiscount(p.cost, owned) }));
+  const extraVouchers: VoucherId[] = [];
+  const jokers = [...state.jokers];
+  const pendingTags: TagId[] = [];
+  const rng = createSeededRng(roundSeed(state, "shop-tags"));
+  for (const [i, tag] of (state.pendingTags ?? []).entries()) {
+    const id = roundSeed(state, "shop-tag", i);
+    const pack = TAG_PACKS[tag];
+    if (tag === "voucher") {
+      const pool = getEligibleVouchers(owned).filter((v) => v.id !== shopVoucher && !extraVouchers.includes(v.id));
+      if (pool.length) extraVouchers.push(pickRandom(pool, rng).id);
+    } else if (tag === "rare" || tag === "uncommon" || tag === "top_up") {
+      const count = tag === "top_up" ? Math.min(2, getMaxJokers(state) - jokers.length) : 1;
+      for (let j = 0; j < count; j++) {
+        const pool = Object.values(JOKER_DEFS).filter((def) =>
+          def.rarity === (tag === "top_up" ? "common" : tag) &&
+          !jokers.some((joker) => joker.id === def.id) &&
+          !offers.some((o) => o.kind === "joker" && o.jokerId === def.id) &&
+          (def.id !== "cavendish" || state.grosMichelExtinct) &&
+          (def.id !== "gros_michel" || !state.grosMichelExtinct));
+        if (!pool.length) break;
+        const def = pickRandom(pool, rng);
+        if (tag === "top_up") {
+          jokers.push({ id: def.id, instanceId: id + "-" + j, edition: "base", sellValue: getSellValue(def.cost) });
+        } else {
+          offers.push({ id, kind: "joker", jokerId: def.id, name: def.name, rarity: tag, edition: "base", cost: 0 });
+        }
+      }
+    } else if (pack) {
+      packs.push({ ...pack, id, cost: 0, description: TAG_DEFS[tag].description });
+    } else if (tag !== "coupon") {
+      pendingTags.push(tag);
+    }
+  }
+  const coupon = state.pendingTags?.includes("coupon");
+  const firstVoucher = shopVoucher ?? extraVouchers.shift() ?? null;
+  return applyEditionTags({
     ...state,
     phase: "shop",
-    shopVoucher,
+    jokers,
+    pendingTags,
+    shopVoucher: firstVoucher,
     freeRerolls: state.freeRerolls + chaosFree,
-    shop: { offers: shopOffers(state, 0), rerolls: 0, paidRerolls: 0, refillSlots: false, refillCount: 0 },
-  };
+    shop: {
+      offers: coupon ? offers.map((offer) => ({ ...offer, cost: 0 })) : offers,
+      packs: coupon ? packs.map((pack) => ({ ...pack, cost: 0 })) : packs,
+      extraVouchers, anteVoucher: shopVoucher, rerolls: 0, paidRerolls: 0, refillSlots: false, refillCount: 0,
+    },
+  });
 }
 
 export function nextRound(state: RunState): RunState {
@@ -677,7 +824,10 @@ export function nextRound(state: RunState): RunState {
       };
       nextState = { ...state, consumables: [...state.consumables, copy] };
     }
-    return advanceBlind(nextState);
+    const anteVoucher = state.shop?.anteVoucher;
+    const shopVoucher = anteVoucher === undefined ? nextState.shopVoucher
+      : anteVoucher && !state.ownedVouchers.includes(anteVoucher) ? anteVoucher : null;
+    return advanceBlind({ ...nextState, freeRerolls: 0, shopVoucher });
   }
   return state;
 }
@@ -693,7 +843,7 @@ export function buyShopItem(state: RunState, itemId: string): RunState {
   let nextRefillCount = state.shop.refillCount ?? 0;
 
   if (item.kind === "joker") {
-    if (state.jokers.length >= getMaxJokers(state)) return state;
+    if (item.edition !== "negative" && state.jokers.length >= getMaxJokers(state)) return state;
     const joker: Joker = {
       id: item.jokerId,
       instanceId: item.id,
@@ -704,6 +854,7 @@ export function buyShopItem(state: RunState, itemId: string): RunState {
       ...state,
       money: state.money - item.cost,
       jokers: [...state.jokers, joker],
+      freeRerolls: state.freeRerolls + Number(joker.id === "chaos_the_clown"),
       shop: { ...state.shop, offers: nextOffers, refillCount: nextRefillCount },
     };
     if (state.shop.refillSlots) {
@@ -715,7 +866,7 @@ export function buyShopItem(state: RunState, itemId: string): RunState {
         nextState.shop = { ...nextState.shop!, offers: nextOffers, refillCount: nextRefillCount };
       }
     }
-    return nextState;
+    return applyEditionTags(nextState);
   }
 
   if (state.consumables.length >= getMaxConsumables(state)) return state;
@@ -734,7 +885,7 @@ export function buyShopItem(state: RunState, itemId: string): RunState {
       nextState.shop = { ...nextState.shop!, offers: nextOffers, refillCount: nextRefillCount };
     }
   }
-  return nextState;
+  return applyEditionTags(nextState);
 }
 
 export function buyVoucher(state: RunState, voucherId: VoucherId): RunState {
@@ -749,7 +900,9 @@ export function buyVoucher(state: RunState, voucherId: VoucherId): RunState {
     ...state,
     money: state.money - cost,
     ownedVouchers,
-    shopVoucher: state.shopVoucher === voucherId ? null : state.shopVoucher,
+    shopVoucher: state.shopVoucher === voucherId ? state.shop?.extraVouchers?.[0] ?? null : state.shopVoucher,
+    shop: state.shop ? { ...state.shop, extraVouchers: (state.shop.extraVouchers ?? []).filter((id) =>
+      id !== voucherId && !(state.shopVoucher === voucherId && id === state.shop?.extraVouchers?.[0])) } : null,
   };
 
   // Overstock / Overstock Plus immediately adds +1 card to THIS shop and refills purchased slots until leaving.
@@ -757,7 +910,7 @@ export function buyVoucher(state: RunState, voucherId: VoucherId): RunState {
     const nextRefillCount = (state.shop.refillCount ?? 0) + 1;
     const extra = singleFreshOffer(next, state.shop.offers, nextRefillCount);
     next.shop = {
-      ...state.shop,
+      ...next.shop!,
       offers: extra ? [...state.shop.offers, extra] : state.shop.offers,
       refillSlots: true,
       refillCount: nextRefillCount,
@@ -775,16 +928,17 @@ export function rerollShop(state: RunState): RunState {
   if (state.money < cost) return state;
 
   const rerolls = state.shop.rerolls + 1;
-  return {
+  return applyEditionTags({
     ...state,
     money: state.money - cost,
     freeRerolls: state.freeRerolls - Number(free),
     shop: {
+      ...state.shop,
       offers: shopOffers(state, rerolls),
       rerolls,
       paidRerolls: state.shop.paidRerolls + Number(!free),
     },
-  };
+  });
 }
 
 function canManageCards({ phase }: RunState): boolean {
@@ -869,16 +1023,10 @@ export function buyAndUseShopConsumable(state: RunState, itemId: string): RunSta
     });
   }
 
-  if (item.kind === "tarot" && (item.effect.kind === "double_money" || item.effect.kind === "joker_value")) {
-    const bonus = item.effect.kind === "double_money"
-      ? Math.min(20, moneyAfterBuy)
-      : Math.min(50, state.jokers.reduce((sum, joker) => sum + joker.sellValue, 0));
-    return withOptionalRefill({
-      ...state,
-      money: moneyAfterBuy + bonus,
-      shop: { ...state.shop, offers },
-      lastUsedConsumable: item,
-    });
+  if (item.kind === "tarot") {
+    const purchased = { ...state, money: moneyAfterBuy, shop: { ...state.shop, offers } };
+    const used = applyTarotCard(purchased, item);
+    return used === purchased ? state : withOptionalRefill(used);
   }
 
   return state;
@@ -896,14 +1044,19 @@ export function usePlanetCard(state: RunState, handId: HandId): RunState {
   };
 }
 
-export function applyTarotCard(state: RunState, itemId: string, cardIds: readonly string[] = []): RunState {
+/** Pass an inventory ID to consume a held Tarot, or an offer to use a pack or shop choice directly. */
+export function applyTarotCard(
+  state: RunState,
+  itemId: string | Extract<ConsumableOffer, { kind: "tarot" }>,
+  cardIds: readonly string[] = [],
+): RunState {
   if (!canManageCards(state)) return state;
-  const tarot = state.consumables.find((card) => card.kind === "tarot" && card.id === itemId);
+  const tarot = typeof itemId === "string" ? state.consumables.find((card) => card.kind === "tarot" && card.id === itemId) : itemId;
   if (tarot?.kind !== "tarot") return state;
   const { effect } = tarot;
-  const consumables = state.consumables.filter((card) => card !== tarot);
+  const consumables = typeof itemId === "string" ? state.consumables.filter((card) => card !== tarot) : state.consumables;
   const lastUsedConsumable = tarot.tarotId === "fool" ? state.lastUsedConsumable : tarot;
-  const rng = createSeededRng(roundSeed(state, "tarot", state.consumables.length, cardIds.length));
+  const rng = createSeededRng(roundSeed(state, "tarot-" + tarot.id, state.consumables.length, cardIds.length));
 
   if (effect.kind === "double_money" || effect.kind === "joker_value") {
     if (cardIds.length !== 0) return state;
@@ -930,26 +1083,32 @@ export function applyTarotCard(state: RunState, itemId: string, cardIds: readonl
   if (effect.kind === "spawn_planets" || effect.kind === "spawn_tarots") {
     const nextConsumables = [...consumables];
     const maxC = getMaxConsumables({ ...state, consumables: nextConsumables });
+    if (nextConsumables.length >= maxC) return state;
     for (let i = 0; i < effect.count && nextConsumables.length < maxC; i++) {
       if (effect.kind === "spawn_planets") {
-        const pool = PLANET_DEFS.filter((p) => !p.secret || state.handCounts[p.handId]);
+        const pool = PLANET_DEFS.filter((p) => (!p.secret || state.handCounts[p.handId]) && !nextConsumables.some((c) => c.kind === "planet" && c.handId === p.handId));
+        if (!pool.length) break;
         const picked = pickRandom(pool, rng);
         nextConsumables.push({
           ...picked,
           kind: "planet",
-          id: JSON.stringify(["priestess", state.seed, state.ante, state.blind, i, nextConsumables.length]),
+          id: JSON.stringify(["priestess", tarot.id, state.seed, state.ante, state.blind, i, nextConsumables.length]),
         });
       } else {
-        const picked = pickRandom(TAROT_DEFS, rng);
+        const pool = TAROT_DEFS.filter((t) => t.tarotId !== tarot.tarotId && !nextConsumables.some((c) => c.kind === "tarot" && c.tarotId === t.tarotId));
+        if (!pool.length) break;
+        const picked = pickRandom(pool, rng);
         nextConsumables.push({
           ...picked,
           effect: { ...picked.effect },
           kind: "tarot",
-          id: JSON.stringify(["emperor", state.seed, state.ante, state.blind, i, nextConsumables.length]),
+          id: JSON.stringify(["emperor", tarot.id, state.seed, state.ante, state.blind, i, nextConsumables.length]),
         });
       }
     }
-    return { ...state, consumables: nextConsumables, lastUsedConsumable };
+    const created = nextConsumables.slice(consumables.length);
+    if (!created.length) return state;
+    return { ...state, consumables: nextConsumables, lastUsedConsumable, lastTarotSummary: created.map((c) => c.name).join(", ") };
   }
 
   if (effect.kind === "wheel_edition") {
@@ -963,10 +1122,11 @@ export function applyTarotCard(state: RunState, itemId: string, cardIds: readonl
         ...state,
         consumables,
         lastUsedConsumable,
+        lastTarotSummary: JOKER_DEFS[target.id].name + " gained " + edition,
         jokers: state.jokers.map((j) => j.instanceId === target.instanceId ? { ...j, edition } : j),
       };
     }
-    return { ...state, consumables, lastUsedConsumable };
+    return { ...state, consumables, lastUsedConsumable, lastTarotSummary: "No edition applied" };
   }
 
   if (effect.kind === "spawn_joker") {

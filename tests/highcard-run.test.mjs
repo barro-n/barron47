@@ -222,18 +222,19 @@ test("shop rolls two deterministic offers with rarity and edition weights", () =
   assert.deepEqual(editions, new Set(["base", "foil", "holographic", "polychrome", "negative"]));
 });
 
-test("rerolls scale per shop and skip tags award money or a free reroll", () => {
+test("rerolls scale per shop and skip tags apply rolled tag effects", () => {
   const start = createRun("skip");
   const big = skipBlind(start);
-  assert.equal(big.money, start.money + 5);
   assert.equal(big.blind, "big");
+  assert.deepEqual(big.skippedBlinds, ["small"]);
+  assert.ok(big.lastSkipSummary && big.lastSkipSummary.length > 0);
   const boss = skipBlind(big);
   assert.equal(boss.blind, "boss");
-  assert.equal(boss.freeRerolls, 1);
+  assert.deepEqual(boss.skippedBlinds, ["small", "big"]);
   assert.strictEqual(skipBlind(boss), boss);
   assert.ok(BOSS_BLINDS[boss.bossBlind].minAnte <= boss.ante);
 
-  const shop = { ...nextRound(winSmallBlind()), freeRerolls: boss.freeRerolls };
+  const shop = { ...nextRound(winSmallBlind()), freeRerolls: 1 };
   const free = rerollShop(shop);
   assert.equal(free.freeRerolls, 0);
   assert.equal(free.money, shop.money);
