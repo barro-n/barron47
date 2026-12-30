@@ -1043,6 +1043,13 @@
   filter: grayscale(0.85) brightness(0.45);
 }
 
+.dm-cs2-pfp-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
 .dm-cs2-pfp-initials {
   font-size: clamp(10px, 1.3cqmin, 13px);
   font-weight: 900;

@@ -43,13 +43,28 @@ function buildShapePoints(mode: ShapeMode, start: CanvasPoint, end: CanvasPoint)
   const [x1, y1] = end;
   if (mode === "line") return [clampPt(x0, y0), clampPt(x1, y1)];
   if (mode === "rect") {
-    return [
+    const corners: CanvasPoint[] = [
       clampPt(x0, y0),
       clampPt(x1, y0),
       clampPt(x1, y1),
       clampPt(x0, y1),
-      clampPt(x0, y0),
     ];
+    const pts: CanvasPoint[] = [corners[0]];
+    for (let e = 0; e < 4; e++) {
+      const [ax, ay] = corners[e];
+      const [bx, by] = corners[(e + 1) % 4];
+      const dist = Math.hypot(bx - ax, by - ay);
+      const steps = Math.max(1, Math.min(24, Math.round(dist / 16)));
+      for (let s = 1; s <= steps; s++) {
+        const t = s / steps;
+        pts.push(clampPt(ax + (bx - ax) * t, ay + (by - ay) * t));
+      }
+      // Repeat each corner (before the final close) so quadraticCurveTo keeps sharp 90-degree corners.
+      if (e < 3) {
+        pts.push(corners[(e + 1) % 4]);
+      }
+    }
+    return pts;
   }
   // Circle / ellipse inscribed in drag box
   const cx = (x0 + x1) / 2;

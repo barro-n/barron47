@@ -733,6 +733,23 @@ export function DmApp({ visible = true }: DmAppProps) {
   const engineRef = useRef<DmEngine | null>(null);
 
   const [snapshot, setSnapshot] = useState<DmHudSnapshot>(INITIAL_HUD);
+  const [selfAvatarUrl, setSelfAvatarUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let active = true;
+    fetch("/api/auth/session", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((raw) => {
+        if (!active || !raw || typeof raw !== "object") return;
+        const data = raw as { authenticated?: boolean; user?: { avatarUrl?: string | null } };
+        if (data.authenticated && data.user?.avatarUrl) {
+          setSelfAvatarUrl(data.user.avatarUrl);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
   const [menuTab, setMenuTab] = useState<MenuTab>("play");
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [crosshairColor, setCrosshairColor] = useState<CrosshairColorId>(readStoredCrosshairColor);
@@ -1098,6 +1115,7 @@ export function DmApp({ visible = true }: DmAppProps) {
                     .replace(/[^a-zA-Z0-9]/g, "")
                     .slice(0, 2)
                     .toUpperCase() || "P";
+                  const avatarSrc = row.avatarUrl ?? (row.isPlayer ? (snapshot.playerAvatarUrl ?? selfAvatarUrl) : null);
                   return (
                     <div
                       key={row.id}
@@ -1105,7 +1123,12 @@ export function DmApp({ visible = true }: DmAppProps) {
                       title={`${row.isPlayer ? "YOU" : row.name} — ${row.score} pts (${row.kills}K / ${row.deaths}D)`}
                     >
                       <div className="dm-cs2-pfp-box" style={{ background: getPfpBg(row) }}>
-                        <span className="dm-cs2-pfp-initials">{initials}</span>
+                        {avatarSrc ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img src={avatarSrc} alt="" className="dm-cs2-pfp-img" />
+                        ) : (
+                          <span className="dm-cs2-pfp-initials">{initials}</span>
+                        )}
                         {isLeader && <span className="dm-cs2-pfp-crown" aria-hidden="true">★</span>}
                         {!row.alive && <span className="dm-cs2-pfp-dead" aria-hidden="true">✕</span>}
                       </div>

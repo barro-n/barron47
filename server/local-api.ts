@@ -2714,11 +2714,12 @@ export function handleLocalContentRequest(
           const sessionRes = getAuthSession(reqHeaders);
           const sessionUser =
             sessionRes.status === 200 && sessionRes.body.authenticated
-              ? (sessionRes.body.user as { username?: string } | undefined)
+              ? (sessionRes.body.user as { username?: string; avatarUrl?: string | null } | undefined)
               : undefined;
           const preferredName = sessionUser?.username || body.name;
           const result = joinLobby({
             name: preferredName,
+            avatarUrl: sessionUser?.avatarUrl ?? null,
             existingId: body.existingId,
             existingToken: body.existingToken,
             pose: body.pose,

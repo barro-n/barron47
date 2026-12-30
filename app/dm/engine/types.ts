@@ -21,6 +21,7 @@ export interface DmScoreboardRow {
   alive: boolean;
   model: DmBotModelKind;
   colorIndex?: number;
+  avatarUrl?: string | null;
 }
 
 export interface DmKillFeedEntry {
@@ -79,6 +80,7 @@ export interface DmHudSnapshot {
   playerRank: number;
   scoreboard: DmScoreboardRow[];
   scoreboardOpen: boolean;
+  playerAvatarUrl?: string | null;
   weaponMenuOpen: boolean;
   killFeed: DmKillFeedEntry[];
   playerX: number;

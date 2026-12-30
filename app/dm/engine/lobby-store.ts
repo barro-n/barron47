@@ -27,6 +27,7 @@ export interface DmLobbyPlayerSummary {
   kills: number;
   deaths: number;
   colorIndex: number;
+  avatarUrl?: string | null;
 }
 
 export interface DmLobbyStatus {
@@ -149,6 +150,7 @@ interface LobbyPlayerRecord {
   id: string;
   token: string;
   name: string;
+  avatarUrl?: string | null;
   score: number;
   kills: number;
   deaths: number;
@@ -269,6 +271,7 @@ function buildStatus(): DmLobbyStatus {
       kills: rec.kills,
       deaths: rec.deaths,
       colorIndex: rec.colorIndex,
+      avatarUrl: rec.avatarUrl ?? null,
     });
   }
   list.sort((a, b) => {
@@ -300,6 +303,7 @@ function playerSnapshot(player: LobbyPlayerRecord, nowMs: number): DmLobbyRemote
     kills: player.kills,
     deaths: player.deaths,
     colorIndex: player.colorIndex,
+    avatarUrl: player.avatarUrl ?? null,
     alive: player.hp > 0,
     hp: player.hp,
     life: player.life,
@@ -317,16 +321,18 @@ function ownSnapshot(player: LobbyPlayerRecord, nowMs: number): DmLobbySelf {
 }
 
 export function joinLobby(
-  input: { name?: string; existingId?: string; existingToken?: string; pose?: Partial<DmLobbyPose> } = {},
+  input: { name?: string; avatarUrl?: string | null; existingId?: string; existingToken?: string; pose?: Partial<DmLobbyPose> } = {},
   nowMs = Date.now(),
 ): DmLobbyJoinResult | DmLobbyErrorResult {
   pruneStale(nowMs);
   const name = sanitizeCallsign(input.name);
+  const avatarUrl = typeof input.avatarUrl === "string" && input.avatarUrl.startsWith("/") ? input.avatarUrl : null;
 
   if (typeof input.existingId === "string" && input.existingId.length > 0) {
     const existing = players.get(input.existingId);
     if (existing && existing.token === input.existingToken) {
       existing.name = name;
+      if (avatarUrl) existing.avatarUrl = avatarUrl;
       existing.lastSeenMs = nowMs;
       return {
         ok: true,
@@ -355,6 +361,7 @@ export function joinLobby(
     id,
     token,
     name,
+    avatarUrl,
     score: 0,
     kills: 0,
     deaths: 0,

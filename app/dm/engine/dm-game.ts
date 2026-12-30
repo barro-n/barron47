@@ -64,6 +64,7 @@ const LOBBY_MAX_PLAYERS_DEFAULT = 12;
 interface RemotePlayerEntity {
   id: string;
   name: string;
+  avatarUrl?: string | null;
   model: DmBotModelKind;
   weaponId: WeaponId;
   score: number;
@@ -351,6 +352,7 @@ export class DmEngine {
   // Public Deathmatch Lobby state
   private readonly remotePlayers = new Map<string, RemotePlayerEntity>();
   private lobbyConnected = false;
+  private playerAvatarUrl: string | null = null;
   private lobbyPlayerId: string | null = null;
   private lobbyToken: string | null = null;
   private lobbyLastEventId = 0;
@@ -2418,6 +2420,7 @@ export class DmEngine {
         weapon: this.activeWeaponId,
         alive: this.phase !== "respawning",
         model: "idf",
+        avatarUrl: this.playerAvatarUrl,
       },
     ];
     if (this.mode === "public-dm") {
@@ -2434,6 +2437,7 @@ export class DmEngine {
           alive: remote.alive,
           model: remote.model,
           colorIndex: remote.colorIndex,
+          avatarUrl: remote.avatarUrl ?? null,
         });
       }
     } else {
@@ -2530,6 +2534,7 @@ export class DmEngine {
       playerRank,
       scoreboard,
       scoreboardOpen: this.scoreboardOpen,
+      playerAvatarUrl: this.playerAvatarUrl,
       weaponMenuOpen: this.weaponMenuOpen,
       killFeed: [...this.killFeed],
       playerX: this.playerPos.x,
@@ -2658,6 +2663,7 @@ export class DmEngine {
     }
     if (!res.ok || !data?.ok) throw new Error(data && !data.ok ? data.error : "Unable to join public lobby.");
     this.lobbyPlayerId = data.playerId;
+    this.playerAvatarUrl = data.me.avatarUrl ?? null;
     this.lobbyToken = data.token;
     this.lobbyLastEventId = data.lastEventId;
     this.lobbyPlayerCount = data.status.playerCount;
@@ -2726,6 +2732,7 @@ export class DmEngine {
       const weaponId = this.lobbyWeapon(p.weaponId);
       const remote = this.remotePlayers.get(p.id) ?? this.createRemotePlayer(p.id, p.name, model, weaponId);
       remote.name = p.name;
+      remote.avatarUrl = p.avatarUrl ?? null;
       remote.score = p.score ?? p.kills * 10;
       remote.colorIndex = p.colorIndex ?? 0;
       remote.kills = p.kills;
