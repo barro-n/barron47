@@ -20,6 +20,7 @@ export interface DmScoreboardRow {
   weapon: WeaponId;
   alive: boolean;
   model: DmBotModelKind;
+  colorIndex?: number;
 }
 
 export interface DmKillFeedEntry {

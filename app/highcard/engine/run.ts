@@ -1,12 +1,14 @@
 import {
   BOSS_BLINDS,
   createDeckForType,
+  createStandardDeck,
   createInitialHandLevels,
   getBlindTarget,
+  HAND_TABLE,
   JOKER_DEFS,
   STAKE_DEFS,
 } from "./content.ts";
-import { SPECTRAL_DEFS, getSpectralDef } from "./spectral.ts";
+import { getSpectralDef } from "./spectral.ts";
 import { TAG_DEFS, rollBlindTag, type TagId } from "./tags.ts";
 import { applyVoucherDiscount, getEligibleVouchers, rollShopPacks, type PackOffer, rollAnteVoucher, VOUCHER_DEFS, type VoucherId } from "./packs.ts";
 import { createSeededRng, pickRandom, shuffle } from "./rng.ts";
@@ -38,6 +40,7 @@ type RoundPayout = {
 type RunShop = {
   offers: ShopOffer[];
   packs?: PackOffer[];
+  openedPackIds?: string[];
   extraVouchers?: VoucherId[];
   anteVoucher?: VoucherId | null;
   rerolls: number;
@@ -62,6 +65,7 @@ export type RunState = CardPiles & {
   ante: number;
   blind: BlindKind;
   bossBlind: BossBlindId;
+  oxHandId?: HandId;
   target: number;
   roundScore: number;
   handsRemaining: number;
@@ -88,8 +92,10 @@ export type RunState = CardPiles & {
   totalHandsPlayed?: number;
   totalUnusedDiscards?: number;
   roundHandSizeBonus?: number;
+  spectralHandSizePenalty?: number;
   lastSkipSummary?: string;
   lastTarotSummary?: string;
+  lastSpectralSummary?: string;
   /** Last Tarot or Planet card used this run (for The Fool). */
   lastUsedConsumable?: ConsumableOffer | null;
   grosMichelExtinct: boolean;
@@ -132,6 +138,7 @@ export function createRun(
 ): RunState {
   const deck: DeckId = options.deck ?? "red";
   const stake: StakeId = options.stake ?? "white";
+  const handCounts: RunState["handCounts"] = {};
   return {
     seed,
     deck,
@@ -140,6 +147,7 @@ export function createRun(
     ante: 1,
     blind: "small",
     bossBlind: chooseBoss(seed, 1),
+    oxHandId: getOxTarget(handCounts),
     target: scaledTarget(1, "small", stake),
     roundScore: 0,
     handsRemaining: 0,
@@ -159,7 +167,7 @@ export function createRun(
     lastUsedConsumable: null,
     grosMichelExtinct: false,
     handLevels: createInitialHandLevels(),
-    handCounts: {},
+    handCounts,
     roundHands: [],
     freeRerolls: 0,
     shop: null,
@@ -186,7 +194,7 @@ export function getMaxHandSize(state: RunState): number {
   const owned = state.ownedVouchers ?? [];
   const voucherBonus = (owned.includes("paint_brush") ? 1 : 0) + (owned.includes("palette") ? 1 : 0);
   const stakePenalty = state.stake === "gold" ? 1 : 0;
-  return Math.max(4, HAND_SIZE + (state.roundHandSizeBonus ?? 0) + voucherBonus - stakePenalty);
+  return Math.max(4, HAND_SIZE + (state.roundHandSizeBonus ?? 0) + voucherBonus - stakePenalty - (state.spectralHandSizePenalty ?? 0));
 }
 
 export function getMaxConsumables(state: RunState): number {
@@ -279,6 +287,7 @@ function advanceBlind(state: RunState): RunState {
   const ante = bossDefeated ? state.ante + 1 : state.ante;
   const blind = state.blind === "small" ? "big" : state.blind === "big" ? "boss" : "small";
   let bossBlind = ante === state.ante ? state.bossBlind : chooseBoss(state.seed, ante);
+  let oxHandId = bossDefeated ? getOxTarget(state.handCounts) : state.oxHandId;
   let pendingTags = state.pendingTags ?? [];
   if (blind === "boss" && pendingTags.includes("boss")) {
     const rng = createSeededRng(roundSeed(state, "boss-tag"));
@@ -286,7 +295,10 @@ function advanceBlind(state: RunState): RunState {
       if (tag !== "boss") continue;
       const pool = Object.values(BOSS_BLINDS).filter((b) => b.id !== bossBlind &&
         Boolean(b.finisher) === (ante % 8 === 0) && b.minAnte <= ante);
-      if (pool.length) bossBlind = pickRandom(pool, rng).id;
+      if (pool.length) {
+        bossBlind = pickRandom(pool, rng).id;
+        oxHandId = getOxTarget(state.handCounts);
+      }
     }
     pendingTags = pendingTags.filter((tag) => tag !== "boss");
   }
@@ -305,6 +317,7 @@ function advanceBlind(state: RunState): RunState {
     ante,
     blind,
     bossBlind,
+    oxHandId,
     shopVoucher,
     smallTag,
     bigTag,
@@ -516,11 +529,18 @@ function revealJokers(jokers: Joker[]): Joker[] {
   return jokers.map((joker) => joker.faceDown ? { ...joker, faceDown: false } : joker);
 }
 
-function mostPlayedHand(handCounts: RunState["handCounts"]): string | undefined {
-  return Object.entries(handCounts).reduce<[string | undefined, number]>(
-    (best, entry) => entry[1] > best[1] ? entry : best,
-    [undefined, 0],
-  )[0];
+export function getOxPenalizedHands(handCounts: RunState["handCounts"]): HandId[] {
+  const max = Math.max(0, ...Object.values(handCounts));
+  return max > 0 ? (Object.keys(handCounts) as HandId[]).filter((id) => handCounts[id] === max) : [];
+}
+
+function getOxTarget(handCounts: RunState["handCounts"]): HandId {
+  return getOxPenalizedHands(handCounts)[0] ?? "high_card";
+}
+
+export function getBossDescription(bossBlind: BossBlindId, oxHandId?: HandId): string {
+  if (bossBlind === "the_ox") return `Playing ${HAND_TABLE[oxHandId ?? "high_card"].name} sets money to $0.`;
+  return BOSS_BLINDS[bossBlind].description;
 }
 
 export function playSelectedHand(state: RunState, cardIds: readonly string[]): RunState {
@@ -606,7 +626,8 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
     heldCards = heldCards.filter((card) => !forcedDiscards.includes(card));
   }
 
-  const oxTriggered = boss === "the_ox" && handId === mostPlayedHand(state.handCounts);
+  const oxTarget = state.oxHandId ?? getOxTarget(state.handCounts);
+  const oxTriggered = boss === "the_ox" && handId === oxTarget;
   const next: RunState = {
     ...state,
     hand: heldCards,
@@ -690,6 +711,8 @@ function shopOffers(state: RunState, roll: number): ShopOffer[] {
     ownedJokers: state.jokers.map((joker) => joker.id),
     ownedConsumables: state.consumables,
     grosMichelExtinct: state.grosMichelExtinct,
+    magicTrick: owned.includes("magic_trick"),
+    illusion: owned.includes("illusion"),
     extraSlots,
   }).map((offer) => ({
     ...offer,
@@ -705,13 +728,15 @@ function singleFreshOffer(state: RunState, existingOffers: readonly ShopOffer[],
   ];
   const ownedConsumables: ConsumableOffer[] = [
     ...state.consumables,
-    ...existingOffers.filter((o): o is ConsumableOffer => o.kind !== "joker"),
+    ...existingOffers.filter((o): o is ConsumableOffer => o.kind !== "joker" && o.kind !== "card"),
   ];
   const rolled = rollShopOffers(roundSeed(state, "shop-refill", salt), {
     playedHands: Object.keys(state.handCounts) as HandId[],
     ownedJokers: ownedJokerIds,
     ownedConsumables,
     grosMichelExtinct: state.grosMichelExtinct,
+    magicTrick: owned.includes("magic_trick"),
+    illusion: owned.includes("illusion"),
     extraSlots: 0,
   });
   const offer = rolled[0];
@@ -832,6 +857,18 @@ export function nextRound(state: RunState): RunState {
   return state;
 }
 
+export function markPackOpened(state: RunState, packId: string, cost: number): RunState {
+  const shop = state.shop;
+  if (state.phase !== "shop" || !shop || !Number.isSafeInteger(cost) || cost < 0 || cost > state.money) return state;
+  if (shop.openedPackIds?.includes(packId)) return state;
+  if (shop.packs && !shop.packs.some((pack) => pack.id === packId && pack.cost === cost)) return state;
+  return {
+    ...state,
+    money: state.money - cost,
+    shop: { ...shop, openedPackIds: [...(shop.openedPackIds ?? []), packId] },
+  };
+}
+
 export function buyShopItem(state: RunState, itemId: string): RunState {
   if (state.phase !== "shop" || !state.shop) return state;
   const itemIdx = state.shop.offers.findIndex((offer) => offer.id === itemId);
@@ -842,7 +879,10 @@ export function buyShopItem(state: RunState, itemId: string): RunState {
   let nextOffers = state.shop.offers.filter((offer) => offer.id !== itemId);
   let nextRefillCount = state.shop.refillCount ?? 0;
 
-  if (item.kind === "joker") {
+  let inventory: Partial<Pick<RunState, "drawPile" | "consumables" | "jokers" | "freeRerolls">>;
+  if (item.kind === "card") {
+    inventory = { drawPile: [...state.drawPile, item.card] };
+  } else if (item.kind === "joker") {
     if (item.edition !== "negative" && state.jokers.length >= getMaxJokers(state)) return state;
     const joker: Joker = {
       id: item.jokerId,
@@ -850,30 +890,18 @@ export function buyShopItem(state: RunState, itemId: string): RunState {
       edition: item.edition,
       sellValue: getSellValue(item.cost),
     };
-    const nextState: RunState = {
-      ...state,
-      money: state.money - item.cost,
+    inventory = {
       jokers: [...state.jokers, joker],
       freeRerolls: state.freeRerolls + Number(joker.id === "chaos_the_clown"),
-      shop: { ...state.shop, offers: nextOffers, refillCount: nextRefillCount },
     };
-    if (state.shop.refillSlots) {
-      nextRefillCount += 1;
-      const replacement = singleFreshOffer(nextState, nextOffers, nextRefillCount);
-      if (replacement) {
-        nextOffers = [...nextOffers];
-        nextOffers.splice(itemIdx, 0, replacement);
-        nextState.shop = { ...nextState.shop!, offers: nextOffers, refillCount: nextRefillCount };
-      }
-    }
-    return applyEditionTags(nextState);
+  } else {
+    if (state.consumables.length >= getMaxConsumables(state)) return state;
+    inventory = { consumables: [...state.consumables, item] };
   }
-
-  if (state.consumables.length >= getMaxConsumables(state)) return state;
   const nextState: RunState = {
     ...state,
+    ...inventory,
     money: state.money - item.cost,
-    consumables: [...state.consumables, item],
     shop: { ...state.shop, offers: nextOffers, refillCount: nextRefillCount },
   };
   if (state.shop.refillSlots) {
@@ -1063,7 +1091,7 @@ export function applyTarotCard(
     const bonus = effect.kind === "double_money"
       ? Math.min(20, state.money)
       : Math.min(50, state.jokers.reduce((sum, joker) => sum + joker.sellValue, 0));
-    return { ...state, consumables, money: state.money + bonus, lastUsedConsumable };
+    return { ...state, consumables, money: state.money + bonus, lastUsedConsumable, lastTarotSummary: `+$${bonus}` };
   }
 
   if (effect.kind === "last_consumable") {
@@ -1077,13 +1105,12 @@ export function applyTarotCard(
       id: JSON.stringify(["fool-copy", state.seed, state.ante, state.blind, consumables.length]),
       negative: false,
     };
-    return { ...state, consumables: [...consumables, copy], lastUsedConsumable: state.lastUsedConsumable };
+    return { ...state, consumables: [...consumables, copy], lastUsedConsumable, lastTarotSummary: `Created copy of ${prev.name}` };
   }
 
   if (effect.kind === "spawn_planets" || effect.kind === "spawn_tarots") {
     const nextConsumables = [...consumables];
     const maxC = getMaxConsumables({ ...state, consumables: nextConsumables });
-    if (nextConsumables.length >= maxC) return state;
     for (let i = 0; i < effect.count && nextConsumables.length < maxC; i++) {
       if (effect.kind === "spawn_planets") {
         const pool = PLANET_DEFS.filter((p) => (!p.secret || state.handCounts[p.handId]) && !nextConsumables.some((c) => c.kind === "planet" && c.handId === p.handId));
@@ -1107,8 +1134,7 @@ export function applyTarotCard(
       }
     }
     const created = nextConsumables.slice(consumables.length);
-    if (!created.length) return state;
-    return { ...state, consumables: nextConsumables, lastUsedConsumable, lastTarotSummary: created.map((c) => c.name).join(", ") };
+    return { ...state, consumables: nextConsumables, lastUsedConsumable, lastTarotSummary: created.length ? created.map((c) => c.name).join(", ") : nextConsumables.length >= maxC ? "Consumable slots full" : "No eligible consumables" };
   }
 
   if (effect.kind === "wheel_edition") {
@@ -1147,7 +1173,7 @@ export function applyTarotCard(
       edition: "base",
       sellValue: getSellValue(picked.cost),
     };
-    return { ...state, consumables, lastUsedConsumable, jokers: [...state.jokers, joker] };
+    return { ...state, consumables, lastUsedConsumable, lastTarotSummary: `Created ${picked.name}`, jokers: [...state.jokers, joker] };
   }
 
   if (state.phase !== "playing") return state;
@@ -1155,6 +1181,7 @@ export function applyTarotCard(
   const selected = getSelectedCards(state.hand, cardIds, maxPick);
   if (!selected) return state;
 
+  const count = `${selected.length} card${selected.length === 1 ? "" : "s"}`;
   if (effect.kind === "destroy") {
     const destroyedIds = new Set(selected.map((c) => c.id));
     const destroyedFaces = selected.filter((c) => c.enhancement !== "stone" && c.rank >= 11 && c.rank <= 13).length;
@@ -1165,6 +1192,7 @@ export function applyTarotCard(
       ...state,
       consumables,
       lastUsedConsumable,
+      lastTarotSummary: `Destroyed ${count}`,
       jokers,
       hand: state.hand.filter((card) => !destroyedIds.has(card.id)),
     };
@@ -1177,6 +1205,7 @@ export function applyTarotCard(
       ...state,
       consumables,
       lastUsedConsumable,
+      lastTarotSummary: "Copied card onto left target",
       hand: state.hand.map((card) => card === left ? { ...right, id: left.id } : card),
     };
   }
@@ -1189,7 +1218,19 @@ export function applyTarotCard(
       case "rank_up": return { ...card, rank: (card.rank === 14 ? 2 : card.rank + 1) as Rank };
     }
   });
-  return { ...state, consumables, lastUsedConsumable, hand };
+  const lastTarotSummary = effect.kind === "enhance" ? `Enhanced ${count} → ${effect.enhancement}`
+    : effect.kind === "suit" ? `Changed ${count} → ${effect.suit}`
+    : `Raised rank on ${count}`;
+  return { ...state, consumables, lastUsedConsumable, hand, lastTarotSummary };
+}
+
+function rankLabel(rank: Rank): string {
+  return ["J", "Q", "K", "A"][rank - 11] ?? String(rank);
+}
+
+function cardLabel(card: Card): string {
+  const suits = { spades: "♠", clubs: "♣", hearts: "♥", diamonds: "♦" };
+  return rankLabel(card.rank) + suits[card.suit];
 }
 
 /**
@@ -1224,32 +1265,31 @@ export function applySpectralEffect(
         edition: "base",
         sellValue: 10,
       };
-      return { ...state, consumables, jokers: [...state.jokers, joker] };
+      return { ...state, consumables, lastSpectralSummary: `Created ${picked.name}`, jokers: [...state.jokers, joker] };
     }
-    case "seal": {
-      const targetId = targetCardIds[0];
-      if (!targetId) return state;
-      const patch = (c: Card): Card => c.id === targetId ? { ...c, seal: effect.seal } : c;
-      return {
-        ...state,
-        consumables,
-        hand: state.hand.map(patch),
-        drawPile: state.drawPile.map(patch),
-        discardPile: state.discardPile.map(patch),
-      };
-    }
+    case "seal":
     case "edition": {
-      const targetId = targetCardIds[0];
-      if (!targetId) return state;
-      const edRoll = rng();
-      const edition = edRoll < 0.15 ? "polychrome" : edRoll < 0.5 ? "holographic" : "foil";
-      const patch = (c: Card): Card => c.id === targetId ? { ...c, edition } : c;
+      const target = [...state.hand, ...state.drawPile, ...state.discardPile].find((c) => c.id === targetCardIds[0]);
+      if (!target) return state;
+      let patch: Partial<Card>;
+      let modifier: string;
+      if (effect.kind === "seal") {
+        patch = { seal: effect.seal };
+        modifier = effect.seal[0].toUpperCase() + effect.seal.slice(1) + " Seal";
+      } else {
+        const roll = rng();
+        const edition = roll < 0.15 ? "polychrome" : roll < 0.5 ? "holographic" : "foil";
+        patch = { edition };
+        modifier = edition[0].toUpperCase() + edition.slice(1);
+      }
+      const apply = (card: Card) => card === target ? { ...card, ...patch } : card;
       return {
         ...state,
         consumables,
-        hand: state.hand.map(patch),
-        drawPile: state.drawPile.map(patch),
-        discardPile: state.discardPile.map(patch),
+        lastSpectralSummary: `Added ${modifier} to ${cardLabel(target)}`,
+        hand: state.hand.map(apply),
+        drawPile: state.drawPile.map(apply),
+        discardPile: state.discardPile.map(apply),
       };
     }
     case "rare_joker_zero_money": {
@@ -1264,7 +1304,7 @@ export function applySpectralEffect(
         edition: "base",
         sellValue: getSellValue(picked.cost),
       };
-      return { ...state, consumables, money: 0, jokers: [...state.jokers, joker] };
+      return { ...state, consumables, money: 0, lastSpectralSummary: `Created ${picked.name}, set money to $0`, jokers: [...state.jokers, joker] };
     }
     case "negative_joker_minus_hand": {
       const eligible = state.jokers.filter((j) => j.edition === "base");
@@ -1273,6 +1313,8 @@ export function applySpectralEffect(
       return {
         ...state,
         consumables,
+        spectralHandSizePenalty: (state.spectralHandSizePenalty ?? 0) + 1,
+        lastSpectralSummary: `Added Negative to ${JOKER_DEFS[target.id].name} (−1 hand size)`,
         jokers: state.jokers.map((j) => j.instanceId === target.instanceId ? { ...j, edition: "negative" } : j),
       };
     }
@@ -1286,7 +1328,7 @@ export function applySpectralEffect(
         ...src,
         id: `${src.id}-cryptid-${state.ante}-${idx}`,
       }));
-      return { ...state, consumables, hand: [...state.hand, ...copies] };
+      return { ...state, consumables, lastSpectralSummary: `Created ${copies.length} copies of ${cardLabel(src)}`, hand: [...state.hand, ...copies] };
     }
     case "destroy_random_money": {
       const pool = state.hand.length > 0 ? state.hand : state.drawPile;
@@ -1294,15 +1336,62 @@ export function applySpectralEffect(
       return {
         ...state,
         consumables,
+        lastSpectralSummary: `Destroyed ${doomed.size} card${doomed.size === 1 ? "" : "s"}, +$${effect.money}`,
         money: state.money + effect.money,
         hand: state.hand.filter((c) => !doomed.has(c.id)),
         drawPile: state.drawPile.filter((c) => !doomed.has(c.id)),
       };
     }
-    default: {
-      // Familiar/Grim/Incantation/Sigil/Ouija/Ankh/Hex consume cleanly
-      void SPECTRAL_DEFS;
-      return { ...state, consumables };
+    case "add_enhanced_face":
+    case "add_enhanced_aces":
+    case "add_enhanced_numbers": {
+      if (!state.hand.length) return state;
+      const destroyed = pickRandom(state.hand, rng);
+      const pool = createStandardDeck().filter(({ rank }) => {
+        if (effect.kind === "add_enhanced_face") return rank >= 11 && rank <= 13;
+        if (effect.kind === "add_enhanced_aces") return rank === 14;
+        return rank <= 10;
+      });
+      const added = Array.from({ length: effect.count }, (_, i) => ({
+        ...pickRandom(pool, rng),
+        id: JSON.stringify([spectralId, destroyed.id, i]),
+        enhancement: pickRandom(["bonus", "mult", "wild", "glass", "steel", "gold", "lucky"] as const, rng),
+      }));
+      return {
+        ...state, consumables,
+        hand: [...state.hand.filter((card) => card !== destroyed), ...added],
+        lastSpectralSummary: `Destroyed ${cardLabel(destroyed)}, added ${added.map(cardLabel).join(", ")}`,
+      };
+    }
+    case "all_one_suit": {
+      if (!state.hand.length) return state;
+      const suit = pickRandom(["spades", "hearts", "clubs", "diamonds"] as const, rng);
+      return { ...state, consumables, hand: state.hand.map((c) => ({ ...c, suit })), lastSpectralSummary: `Changed hand to ${suit}` };
+    }
+    case "all_one_rank_minus_hand": {
+      if (!state.hand.length) return state;
+      const rank = pickRandom(createStandardDeck(), rng).rank;
+      return {
+        ...state, consumables, hand: state.hand.map((c) => ({ ...c, rank })),
+        spectralHandSizePenalty: (state.spectralHandSizePenalty ?? 0) + 1,
+        lastSpectralSummary: `Changed hand to rank ${rankLabel(rank)} (−1 hand size)`,
+      };
+    }
+    case "copy_joker_destroy_others":
+    case "polychrome_joker_destroy_others": {
+      const copy = effect.kind === "copy_joker_destroy_others";
+      const eligible = copy ? state.jokers : state.jokers.filter((j) => j.edition === "base");
+      if (!eligible.length) return state;
+      const target = pickRandom(eligible, rng);
+      const name = JOKER_DEFS[target.id].name;
+      const jokers: Joker[] = copy
+        ? [target, { ...target, instanceId: target.instanceId + "-ankh", edition: target.edition === "negative" ? "base" : target.edition }]
+        : [{ ...target, edition: "polychrome" }];
+      return {
+        ...state, consumables, jokers,
+        lastSpectralSummary: (copy ? `Copied ${name}` : `Added Polychrome to ${name}`) +
+          (state.jokers.length > 1 ? ", destroyed other Jokers" : ""),
+      };
     }
   }
 }

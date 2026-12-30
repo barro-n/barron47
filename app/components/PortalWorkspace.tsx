@@ -135,7 +135,7 @@ function AppBody({
   }
 }
 
-const CODEBASE_LOC = 87412;
+const CODEBASE_LOC = 89946;
 const HANDWRITTEN_LOC = 105;
 
 function useCountUp(target: number, duration = 2200): number {
@@ -186,7 +186,7 @@ function CodebaseLocTicker() {
           <span className="portal-loc-unit">LINES</span>
         </div>
         <div className="portal-loc-quote">
-          &ldquo;The more lines of code the better&rdquo; - Elon Musk
+          &ldquo;You should be linemaxxing at all times&rdquo; - Dr. Christopher Bourke
         </div>
       </div>
 

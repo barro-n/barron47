@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { listCanvasBackups, readCanvasBackup, writeDailyCanvasBackup } from "../app/lib/canvas-backup.ts";
 import {
   addCanvasStroke,
   clearCanvasDoc,
@@ -64,4 +65,29 @@ test("canvas store persists strokes, supports delta polling, undo ownership, and
     else process.env.DATA_DIR = prevDataDir;
     rmSync(tmpDir, { recursive: true, force: true });
   }
+});
+
+test("daily canvas backup writes once per day, prunes old snapshots, and restores cleanly", () => {
+  const backupDir = mkdtempSync(path.join(os.tmpdir(), "barron47-canvas-backup-"));
+  const sampleDoc = { version: 1, nextSeq: 2, resetAt: null, strokes: [{ id: "s1", seq: 1 }] };
+
+  const day1 = new Date("2026-12-28T12:00:00.000Z");
+  const first = writeDailyCanvasBackup(backupDir, sampleDoc, { now: day1, retentionDays: 2 });
+  assert.equal(first.written, true);
+  assert.equal(first.filename, "canvas-backup-2026-12-28.json");
+
+  const duplicate = writeDailyCanvasBackup(backupDir, sampleDoc, { now: day1, retentionDays: 2 });
+  assert.equal(duplicate.written, false);
+
+  writeDailyCanvasBackup(backupDir, sampleDoc, { now: new Date("2026-12-29T12:00:00.000Z"), retentionDays: 2 });
+  writeDailyCanvasBackup(backupDir, sampleDoc, { now: new Date("2026-12-30T12:00:00.000Z"), retentionDays: 2 });
+
+  const list = listCanvasBackups(backupDir);
+  assert.equal(list.length, 2);
+  assert.deepEqual(list.map((b) => b.dateKey), ["2026-12-30", "2026-12-29"]);
+
+  const restored = readCanvasBackup(backupDir, "canvas-backup-2026-12-30.json");
+  assert.deepEqual(restored, sampleDoc);
+
+  rmSync(backupDir, { recursive: true, force: true });
 });

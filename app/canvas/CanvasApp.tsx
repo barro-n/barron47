@@ -17,7 +17,53 @@ const MAX_ZOOM = 6;
 const POLL_INTERVAL_MS = 1200;
 
 type CanvasBrush = "pen" | "marker" | "spray" | "calligraphy" | "neon" | "eraser";
+type ShapeMode = "freehand" | "line" | "rect" | "circle";
 type CanvasPoint = [number, number];
+
+type SavedStrokePayload = {
+  brush: CanvasBrush;
+  color: string;
+  size: number;
+  points: CanvasPoint[];
+};
+
+const SHAPES: Array<{ id: ShapeMode; label: string }> = [
+  { id: "freehand", label: "Free" },
+  { id: "line", label: "Line" },
+  { id: "rect", label: "Rect" },
+  { id: "circle", label: "Circle" },
+];
+
+function buildShapePoints(mode: ShapeMode, start: CanvasPoint, end: CanvasPoint): CanvasPoint[] {
+  const clampPt = (x: number, y: number): CanvasPoint => [
+    Math.max(0, Math.min(WORLD_WIDTH, Math.round(x * 10) / 10)),
+    Math.max(0, Math.min(WORLD_HEIGHT, Math.round(y * 10) / 10)),
+  ];
+  const [x0, y0] = start;
+  const [x1, y1] = end;
+  if (mode === "line") return [clampPt(x0, y0), clampPt(x1, y1)];
+  if (mode === "rect") {
+    return [
+      clampPt(x0, y0),
+      clampPt(x1, y0),
+      clampPt(x1, y1),
+      clampPt(x0, y1),
+      clampPt(x0, y0),
+    ];
+  }
+  // Circle / ellipse inscribed in drag box
+  const cx = (x0 + x1) / 2;
+  const cy = (y0 + y1) / 2;
+  const rx = Math.abs(x1 - x0) / 2;
+  const ry = Math.abs(y1 - y0) / 2;
+  const pts: CanvasPoint[] = [];
+  const steps = 32;
+  for (let i = 0; i <= steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    pts.push(clampPt(cx + Math.cos(a) * rx, cy + Math.sin(a) * ry));
+  }
+  return pts;
+}
 
 type CanvasStroke = {
   id: string;
@@ -48,12 +94,35 @@ const BRUSHES: Array<{ id: CanvasBrush; label: string }> = [
 
 const SIZE_PRESETS = [2, 8, 24, 64, 160, 320];
 
-const PALETTE = [
-  "#000000", "#374151", "#6b7280", "#9ca3af", "#d1d5db", "#ffffff",
-  "#4a0f1c", "#6d1a2c", "#dc2626", "#f97316", "#f59e0b", "#facc15",
-  "#84cc16", "#16a34a", "#059669", "#14b8a6", "#06b6d4", "#0284c7",
-  "#2563eb", "#4f46e5", "#7c3aed", "#9333ea", "#db2777", "#fb7185",
-  "#78350f", "#a16207", "#d97706", "#fda4af",
+const PALETTE: Array<{ hex: string; name: string }> = [
+  { hex: "#000000", name: "Black" },
+  { hex: "#374151", name: "Charcoal" },
+  { hex: "#6b7280", name: "Slate" },
+  { hex: "#9ca3af", name: "Silver" },
+  { hex: "#d1d5db", name: "Light Gray" },
+  { hex: "#ffffff", name: "White" },
+  { hex: "#4a0f1c", name: "Deep Maroon" },
+  { hex: "#6d1a2c", name: "Maroon" },
+  { hex: "#dc2626", name: "Crimson" },
+  { hex: "#f97316", name: "Orange" },
+  { hex: "#f59e0b", name: "Amber" },
+  { hex: "#facc15", name: "Gold" },
+  { hex: "#84cc16", name: "Lime" },
+  { hex: "#16a34a", name: "Green" },
+  { hex: "#059669", name: "Emerald" },
+  { hex: "#14b8a6", name: "Teal" },
+  { hex: "#06b6d4", name: "Cyan" },
+  { hex: "#0284c7", name: "Sky Blue" },
+  { hex: "#2563eb", name: "Royal Blue" },
+  { hex: "#4f46e5", name: "Indigo" },
+  { hex: "#7c3aed", name: "Violet" },
+  { hex: "#9333ea", name: "Purple" },
+  { hex: "#db2777", name: "Magenta" },
+  { hex: "#fb7185", name: "Rose" },
+  { hex: "#78350f", name: "Dark Brown" },
+  { hex: "#a16207", name: "Ochre" },
+  { hex: "#d97706", name: "Warm Amber" },
+  { hex: "#fda4af", name: "Peach" },
 ];
 
 /** Deterministic pseudo-random generator seeded by stroke ID so spray art renders identically for everyone. */
@@ -218,6 +287,7 @@ export default function CanvasApp() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
 
   const [brush, setBrush] = useState<CanvasBrush>("pen");
+  const [shapeMode, setShapeMode] = useState<ShapeMode>("freehand");
   const [color, setColor] = useState("#6d1a2c");
   const [size, setSize] = useState(6);
   const [toolMode, setToolMode] = useState<"draw" | "pan">("draw");
@@ -232,14 +302,14 @@ export default function CanvasApp() {
   const [strokeCount, setStrokeCount] = useState(0);
   const [lastAuthor, setLastAuthor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<"saved" | "syncing" | "error">("saved");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
   const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
   const [cursorPos, setCursorPos] = useState<{ x: number; y: number } | null>(null);
   const [bootProgress, setBootProgress] = useState(15);
   const [ready, setReady] = useState(false);
-  const [resizing, setResizing] = useState(false);
   const readyRef = useRef(false);
-  const resizeTimerRef = useRef<number | null>(null);
   const [clearModalOpen, setClearModalOpen] = useState(false);
   const [clearConfirmText, setClearConfirmText] = useState("");
   const [clearing, setClearing] = useState(false);
@@ -249,7 +319,13 @@ export default function CanvasApp() {
   const lastSeqRef = useRef(0);
   const resetAtRef = useRef<string | null>(null);
   const myStrokeIdsRef = useRef<string[]>([]);
+  const redoStackRef = useRef<SavedStrokePayload[]>([]);
+  const pendingPostsRef = useRef(0);
   const activeStrokeRef = useRef<CanvasStroke | null>(null);
+  const shapeOriginRef = useRef<CanvasPoint | null>(null);
+  const activePointersRef = useRef<Map<number, { x: number; y: number; pointerType: string }>>(new Map());
+  const suppressDrawUntilAllUpRef = useRef(false);
+  const pinchRef = useRef<{ dist: number; midX: number; midY: number } | null>(null);
   const panDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const rafRef = useRef<number | null>(null);
 
@@ -474,21 +550,13 @@ export default function CanvasApp() {
         scheduleRender();
         return;
       }
-      setResizing(true);
-      if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
-      resizeTimerRef.current = window.setTimeout(() => {
-        resizeTimerRef.current = null;
-        applyView(zoomRef.current, panRef.current);
-        renderViewport();
-        window.requestAnimationFrame(() => {
-          setResizing(false);
-        });
-      }, 160);
+      applyView(zoomRef.current, panRef.current);
+      renderViewport();
     });
     if (vp) observer.observe(vp);
 
     const pollId = window.setInterval(() => {
-      if (!document.hidden && !activeStrokeRef.current) {
+      if (!document.hidden && !activeStrokeRef.current && pendingPostsRef.current === 0) {
         void fetchDelta(false);
       }
     }, POLL_INTERVAL_MS);
@@ -496,7 +564,6 @@ export default function CanvasApp() {
     return () => {
       active = false;
       window.clearTimeout(initTimer);
-      if (resizeTimerRef.current !== null) window.clearTimeout(resizeTimerRef.current);
       window.clearInterval(pollId);
       observer.disconnect();
       if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
@@ -554,12 +621,12 @@ export default function CanvasApp() {
     [applyView, getMinZoom],
   );
 
-  // Wheel: Ctrl/Cmd+wheel (pinch) zooms at cursor, normal wheel pans smoothly in all directions!
-  // Hold Shift to pan horizontally on mice without side-scroll.
+  // Wheel: Ctrl/Cmd+wheel (pinch) zooms smoothly at cursor; normal wheel pans.
   const handleWheel = (e: ReactWheelEvent<HTMLDivElement>) => {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) {
-      const factor = Math.exp(-e.deltaY * 0.01);
+      const clampedDelta = Math.max(-40, Math.min(40, e.deltaY));
+      const factor = Math.exp(-clampedDelta * 0.004);
       zoomAt(factor, e.clientX, e.clientY);
       return;
     }
@@ -572,6 +639,30 @@ export default function CanvasApp() {
   };
 
   const handlePointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    activePointersRef.current.set(e.pointerId, {
+      x: e.clientX,
+      y: e.clientY,
+      pointerType: e.pointerType,
+    });
+
+    // Multi-touch (2+ fingers): immediately cancel any active stroke and enter pinch-zoom/pan!
+    if (activePointersRef.current.size >= 2) {
+      activeStrokeRef.current = null;
+      shapeOriginRef.current = null;
+      panDragRef.current = null;
+      suppressDrawUntilAllUpRef.current = true;
+      const pts = Array.from(activePointersRef.current.values());
+      const [p0, p1] = pts;
+      pinchRef.current = {
+        dist: Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y)),
+        midX: (p0.x + p1.x) / 2,
+        midY: (p0.y + p1.y) / 2,
+      };
+      setIsPanning(true);
+      scheduleRender();
+      return;
+    }
+
     const isMiddleOrRight = e.button === 1 || e.button === 2;
     if (effectivePanMode || isMiddleOrRight) {
       e.preventDefault();
@@ -586,12 +677,18 @@ export default function CanvasApp() {
       return;
     }
 
-    if (e.button !== 0 || !currentUser) return;
+    if (e.button !== 0 || !currentUser || suppressDrawUntilAllUpRef.current) return;
     const pt = clientToWorld(e.clientX, e.clientY);
     if (!pt) return;
 
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
+
+    const startPt: CanvasPoint = [
+      Math.max(0, Math.min(WORLD_WIDTH, Math.round(pt[0] * 10) / 10)),
+      Math.max(0, Math.min(WORLD_HEIGHT, Math.round(pt[1] * 10) / 10)),
+    ];
+    shapeOriginRef.current = shapeMode === "freehand" ? null : startPt;
 
     const localStroke: CanvasStroke = {
       id: `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -599,12 +696,7 @@ export default function CanvasApp() {
       brush,
       color,
       size,
-      points: [
-        [
-          Math.max(0, Math.min(WORLD_WIDTH, Math.round(pt[0] * 10) / 10)),
-          Math.max(0, Math.min(WORLD_HEIGHT, Math.round(pt[1] * 10) / 10)),
-        ],
-      ],
+      points: [startPt],
       author: currentUser?.username || "guest",
       userId: currentUser?.id || null,
       createdAt: new Date().toISOString(),
@@ -614,10 +706,48 @@ export default function CanvasApp() {
   };
 
   const handlePointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, {
+        x: e.clientX,
+        y: e.clientY,
+        pointerType: e.pointerType,
+      });
+    }
+
     const vp = viewportRef.current;
-    if (vp) {
+    if (vp && e.pointerType !== "touch") {
       const rect = vp.getBoundingClientRect();
       setCursorPos({ x: e.clientX - rect.left, y: e.clientY - rect.top });
+    }
+
+    // Two-finger pinch-zoom + pan
+    if (activePointersRef.current.size >= 2 && pinchRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const [p0, p1] = pts;
+      const dist = Math.max(1, Math.hypot(p1.x - p0.x, p1.y - p0.y));
+      const midX = (p0.x + p1.x) / 2;
+      const midY = (p0.y + p1.y) / 2;
+
+      const prevPinch = pinchRef.current;
+      const factor = dist / prevPinch.dist;
+      const dx = midX - prevPinch.midX;
+      const dy = midY - prevPinch.midY;
+
+      if (vp) {
+        const rect = vp.getBoundingClientRect();
+        const focalX = midX - rect.left;
+        const focalY = midY - rect.top;
+        const oldZoom = zoomRef.current;
+        const newZoom = Math.max(getMinZoom(), Math.min(MAX_ZOOM, oldZoom * factor));
+        const worldX = (focalX - panRef.current.x) / oldZoom;
+        const worldY = (focalY - panRef.current.y) / oldZoom;
+        applyView(newZoom, {
+          x: focalX - worldX * newZoom + dx,
+          y: focalY - worldY * newZoom + dy,
+        });
+      }
+      pinchRef.current = { dist, midX, midY };
+      return;
     }
 
     if (panDragRef.current) {
@@ -628,6 +758,7 @@ export default function CanvasApp() {
       return;
     }
 
+    if (suppressDrawUntilAllUpRef.current) return;
     const active = activeStrokeRef.current;
     if (!active) return;
     const pt = clientToWorld(e.clientX, e.clientY);
@@ -636,6 +767,13 @@ export default function CanvasApp() {
       Math.max(0, Math.min(WORLD_WIDTH, Math.round(pt[0] * 10) / 10)),
       Math.max(0, Math.min(WORLD_HEIGHT, Math.round(pt[1] * 10) / 10)),
     ];
+
+    if (shapeOriginRef.current && shapeMode !== "freehand") {
+      active.points = buildShapePoints(shapeMode, shapeOriginRef.current, clamped);
+      scheduleRender();
+      return;
+    }
+
     const prev = active.points[active.points.length - 1];
     if (prev && Math.hypot(clamped[0] - prev[0], clamped[1] - prev[1]) < 1.5 / zoomRef.current) return;
 
@@ -643,23 +781,46 @@ export default function CanvasApp() {
     scheduleRender();
   };
 
-  const finishPointer = () => {
+  const finishPointer = (e?: ReactPointerEvent<HTMLDivElement>) => {
+    if (e) {
+      activePointersRef.current.delete(e.pointerId);
+    } else {
+      activePointersRef.current.clear();
+    }
+
+    if (activePointersRef.current.size < 2) {
+      pinchRef.current = null;
+    }
+
+    if (activePointersRef.current.size === 0) {
+      suppressDrawUntilAllUpRef.current = false;
+    }
+
     if (panDragRef.current) {
       panDragRef.current = null;
       setIsPanning(false);
       return;
     }
 
+    if (activePointersRef.current.size === 0) {
+      setIsPanning(false);
+    }
+
     const active = activeStrokeRef.current;
     if (!active) return;
     activeStrokeRef.current = null;
+    shapeOriginRef.current = null;
 
     const tempId = active.id;
     strokesRef.current.push(active);
     setStrokeCount(strokesRef.current.length);
     setLastAuthor(active.author);
+    redoStackRef.current = [];
+    setCanRedo(false);
     scheduleRender();
 
+    pendingPostsRef.current += 1;
+    setSyncState("syncing");
     void fetch("/api/canvas", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -678,6 +839,7 @@ export default function CanvasApp() {
         };
         if (!res.ok || !data.stroke) {
           setError(data.error || "Failed to save stroke.");
+          setSyncState("error");
           return;
         }
         const saved = data.stroke;
@@ -687,22 +849,81 @@ export default function CanvasApp() {
         myStrokeIdsRef.current.push(saved.id);
         setCanUndo(Boolean(currentUser) && myStrokeIdsRef.current.length > 0);
         setError(null);
+        setSyncState("saved");
       })
-      .catch(() => setError("Network error saving stroke."));
+      .catch(() => {
+        setError("Network error saving stroke.");
+        setSyncState("error");
+      })
+      .finally(() => {
+        pendingPostsRef.current = Math.max(0, pendingPostsRef.current - 1);
+      });
   };
 
-  const handleUndo = async () => {
+  const handleUndo = useCallback(async () => {
     const id = myStrokeIdsRef.current.pop();
     if (!id) return;
     setCanUndo(myStrokeIdsRef.current.length > 0);
+    const undone = strokesRef.current.find((s) => s.id === id);
+    if (undone) {
+      redoStackRef.current.push({
+        brush: undone.brush,
+        color: undone.color,
+        size: undone.size,
+        points: undone.points,
+      });
+      setCanRedo(true);
+    }
+    setSyncState("syncing");
     const res = await fetch(`/api/canvas/${encodeURIComponent(id)}`, { method: "DELETE" });
     if (!res.ok) {
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       setError(data.error || "Could not undo stroke.");
+      setSyncState("error");
       return;
     }
     await fetchDelta(true);
-  };
+    setSyncState("saved");
+  }, [fetchDelta]);
+
+  const handleRedo = useCallback(async () => {
+    const next = redoStackRef.current.pop();
+    setCanRedo(redoStackRef.current.length > 0);
+    if (!next || !currentUser) return;
+    setSyncState("syncing");
+    const res = await fetch("/api/canvas", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(next),
+    });
+    const data = (await res.json().catch(() => ({}))) as { stroke?: CanvasStroke; error?: string };
+    if (!res.ok || !data.stroke) {
+      setError(data.error || "Could not redo stroke.");
+      setSyncState("error");
+      return;
+    }
+    myStrokeIdsRef.current.push(data.stroke.id);
+    setCanUndo(true);
+    await fetchDelta(true);
+    setSyncState("saved");
+  }, [currentUser, fetchDelta]);
+
+  useEffect(() => {
+    const onShortcut = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT")) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) void handleRedo();
+        else void handleUndo();
+      } else if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        void handleRedo();
+      }
+    };
+    window.addEventListener("keydown", onShortcut);
+    return () => window.removeEventListener("keydown", onShortcut);
+  }, [handleUndo, handleRedo]);
 
   const handleConfirmClear = async () => {
     if (clearConfirmText.trim().toUpperCase() !== "CLEAR" || clearing) return;
@@ -737,7 +958,7 @@ export default function CanvasApp() {
 
   return (
     <div className="canvas-app" style={{ position: "relative" }}>
-      {(!ready || resizing) && (
+      {!ready && (
         <div
           style={{
             position: "absolute",
@@ -748,7 +969,7 @@ export default function CanvasApp() {
             placeItems: "center",
           }}
         >
-          <AppLoadingBar name="Canvas" progress={resizing ? undefined : bootProgress} />
+          <AppLoadingBar name="Canvas" progress={bootProgress} />
         </div>
       )}
       <div className="canvas-toolbar" role="toolbar" aria-label="Canvas drawing tools">
@@ -799,7 +1020,39 @@ export default function CanvasApp() {
         </div>
 
         <div className="canvas-tool-group">
+          <span className="canvas-group-label">Shape</span>
+          {SHAPES.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              className={`canvas-btn${shapeMode === s.id && !effectivePanMode ? " active" : ""}`}
+              onClick={() => {
+                if (!currentUser) {
+                  setAuthPromptOpen(true);
+                  return;
+                }
+                setShapeMode(s.id);
+                setToolMode("draw");
+              }}
+            >
+              {s.label}
+            </button>
+          ))}
+        </div>
+
+        <div className="canvas-tool-group">
           <span className="canvas-group-label">Size</span>
+          <div className="canvas-brush-preview" title={`Active: ${brush} (${size}px)`} aria-hidden="true">
+            <span
+              style={{
+                width: Math.max(4, Math.min(20, size * 0.25)),
+                height: Math.max(4, Math.min(20, size * 0.25)),
+                borderRadius: "50%",
+                background: brush === "eraser" ? "#ffffff" : color,
+                border: brush === "eraser" ? "1px solid #111111" : "none",
+              }}
+            />
+          </div>
           <input
             type="range"
             min={1}
@@ -827,13 +1080,14 @@ export default function CanvasApp() {
           <div className="canvas-swatches">
             {PALETTE.map((sw) => (
               <button
-                key={sw}
+                key={sw.hex}
                 type="button"
-                aria-label={`Color ${sw}`}
-                className={`canvas-swatch${color.toLowerCase() === sw ? " active" : ""}`}
-                style={{ backgroundColor: sw }}
+                title={sw.name}
+                aria-label={`${sw.name} (${sw.hex})`}
+                className={`canvas-swatch${color.toLowerCase() === sw.hex ? " active" : ""}`}
+                style={{ backgroundColor: sw.hex }}
                 onClick={() => {
-                  setColor(sw);
+                  setColor(sw.hex);
                   if (brush === "eraser") setBrush("pen");
                   setToolMode("draw");
                 }}
@@ -854,18 +1108,49 @@ export default function CanvasApp() {
         </div>
 
         <div className="canvas-tool-group" style={{ marginLeft: "auto" }}>
-          <button type="button" className="canvas-btn" onClick={() => zoomAt(1 / 1.25)}>
+          <button type="button" className="canvas-btn" aria-label="Zoom out" onClick={() => zoomAt(1 / 1.15)}>
             −
           </button>
-          <span className="canvas-size-readout">{Math.round(zoom * 100)}%</span>
-          <button type="button" className="canvas-btn" onClick={() => zoomAt(1.25)}>
+          <select
+            aria-label="Zoom level"
+            className="canvas-btn"
+            value=""
+            onChange={(e) => {
+              const v = e.target.value;
+              if (v === "fit") centerView();
+              else if (v) zoomAt(Number(v) / zoomRef.current);
+            }}
+          >
+            <option value="">{Math.round(zoom * 100)}%</option>
+            <option value="0.25">25%</option>
+            <option value="0.5">50%</option>
+            <option value="1">100%</option>
+            <option value="2">200%</option>
+            <option value="fit">Fit All</option>
+          </select>
+          <button type="button" className="canvas-btn" aria-label="Zoom in" onClick={() => zoomAt(1.15)}>
             +
           </button>
           <button type="button" className="canvas-btn" onClick={centerView}>
-            Fit All
+            Fit
           </button>
-          <button type="button" className="canvas-btn" disabled={!canUndo} onClick={() => void handleUndo()}>
+          <button
+            type="button"
+            className="canvas-btn"
+            disabled={!canUndo}
+            title="Undo your own last stroke (Ctrl/Cmd+Z)"
+            onClick={() => void handleUndo()}
+          >
             Undo
+          </button>
+          <button
+            type="button"
+            className="canvas-btn"
+            disabled={!canRedo}
+            title="Redo your undone stroke (Ctrl/Cmd+Shift+Z)"
+            onClick={() => void handleRedo()}
+          >
+            Redo
           </button>
           <button type="button" className="canvas-btn" onClick={handleExportPng}>
             PNG
@@ -893,9 +1178,9 @@ export default function CanvasApp() {
         onPointerMove={handlePointerMove}
         onPointerUp={finishPointer}
         onPointerCancel={finishPointer}
-        onPointerLeave={() => {
+        onPointerLeave={(e) => {
           setCursorPos(null);
-          finishPointer();
+          finishPointer(e);
         }}
         onContextMenu={(e) => e.preventDefault()}
       >
@@ -926,9 +1211,9 @@ export default function CanvasApp() {
               Sign in to draw
             </a>
           )}
-          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}>
+          <span className={`canvas-sync-pill ${syncState}`}>
             <span className="canvas-live-dot" />
-            <strong>LIVE</strong>
+            <strong>{syncState === "syncing" ? "SYNCING…" : syncState === "error" ? "SYNC ERR" : "SAVED"}</strong>
           </span>
           <span>{strokeCount.toLocaleString()} strokes</span>
           {lastAuthor && <span>Last: <b>{lastAuthor}</b></span>}

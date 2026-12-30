@@ -710,6 +710,23 @@ const WeaponStatBars = memo(function WeaponStatBars({ weaponId }: { weaponId: We
   );
 });
 
+const PFP_COLORS = [
+  "#3b82f6",
+  "#eab308",
+  "#ef4444",
+  "#10b981",
+  "#a855f7",
+  "#f97316",
+  "#06b6d4",
+  "#ec4899",
+];
+
+function getPfpBg(row: DmScoreboardRow): string {
+  if (row.isPlayer) return "linear-gradient(145deg, #2563eb 0%, #1d4ed8 100%)";
+  const base = PFP_COLORS[(row.colorIndex ?? 0) % PFP_COLORS.length];
+  return `linear-gradient(145deg, ${base} 0%, #111827 120%)`;
+}
+
 export function DmApp({ visible = true }: DmAppProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const canvasHostRef = useRef<HTMLDivElement | null>(null);
@@ -937,7 +954,6 @@ export function DmApp({ visible = true }: DmAppProps) {
   const isLowHp = snapshot.hp <= 30;
   const isLowAmmo =
     !activeWeapon.isMelee && snapshot.mag <= Math.max(2, Math.ceil(activeWeapon.magSize * 0.25));
-  const leaderScore = snapshot.leaderScore ?? 0;
   const relay = RELAYS[snapshot.relayIndex];
   const nextRelay = RELAYS[(snapshot.relayIndex + 1) % RELAYS.length];
   const relayStatusLabel = {
@@ -949,8 +965,6 @@ export function DmApp({ visible = true }: DmAppProps) {
   const isPublicDm = snapshot.mode === "public-dm";
   const lobbyPlayerCount = snapshot.lobbyPlayerCount ?? lobbyStatus.playerCount;
   const lobbyMaxPlayers = snapshot.lobbyMaxPlayers ?? lobbyStatus.maxPlayers;
-  const playerBarPct = Math.min(100, (snapshot.playerScore / Math.max(1, snapshot.scoreLimit)) * 100);
-  const leaderBarPct = Math.min(100, (leaderScore / Math.max(1, snapshot.scoreLimit)) * 100);
   const activeStreak = snapshot.streak ?? 0;
 
   return (
@@ -1059,60 +1073,46 @@ export function DmApp({ visible = true }: DmAppProps) {
             />
           </div>
 
-          {/* Top Center — CS2 CT vs T Score Strip + Clock + Relay */}
+          {/* Top Center — CS2 Deathmatch Timer + Player PFP & Score Strip */}
           <div className="dm-hud-tc">
-            <div className="dm-match-strip">
-              <div className="dm-ms-side is-ct">
-                <div className="dm-ms-score">{snapshot.playerScore}</div>
-                <div className="dm-ms-meta">
-                  <span>YOU</span>
-                  <span className="dm-ms-pips">
-                    {[0, 1, 2].map((i) => (
-                      <i
-                        key={i}
-                        className={snapshot.playerScore >= ((i + 1) * snapshot.scoreLimit) / 3 ? "is-on" : ""}
-                      />
-                    ))}
-                  </span>
-                </div>
-                <div className="dm-ms-track">
-                  <div className="dm-ms-fill is-ct" style={{ width: `${playerBarPct}%` }} />
-                </div>
-              </div>
-
-              <div className="dm-ms-clock">
+            <div className="dm-cs2-top-hud">
+              <div className="dm-cs2-clock">
                 {isPublicDm ? (
                   <>
-                    <div className="dm-ms-time dm-ms-live">
-                      <span className="dm-live-dot" />
-                      {lobbyPlayerCount}/{lobbyMaxPlayers}
-                    </div>
-                    <div className="dm-ms-limit">PUBLIC DM</div>
+                    <span className="dm-live-dot" />
+                    <span className="dm-cs2-clock-val">{lobbyPlayerCount}/{lobbyMaxPlayers}</span>
+                    <span className="dm-cs2-clock-sub">FFA DM</span>
                   </>
                 ) : (
                   <>
-                    <div className="dm-ms-time">{formatClock(snapshot.matchTimeRemaining)}</div>
-                    <div className="dm-ms-limit">FT {snapshot.scoreLimit}</div>
+                    <span className="dm-cs2-clock-val">{formatClock(snapshot.matchTimeRemaining)}</span>
+                    <span className="dm-cs2-clock-sub">FT {snapshot.scoreLimit}</span>
                   </>
                 )}
               </div>
 
-              <div className="dm-ms-side is-t">
-                <div className="dm-ms-score">{leaderScore}</div>
-                <div className="dm-ms-meta">
-                  <span className="dm-ms-pips">
-                    {[0, 1, 2].map((i) => (
-                      <i
-                        key={i}
-                        className={leaderScore >= ((i + 1) * snapshot.scoreLimit) / 3 ? "is-on" : ""}
-                      />
-                    ))}
-                  </span>
-                  <span className="dm-ms-leader-name">{snapshot.leaderName || "LEAD"}</span>
-                </div>
-                <div className="dm-ms-track">
-                  <div className="dm-ms-fill is-t" style={{ width: `${leaderBarPct}%` }} />
-                </div>
+              <div className="dm-cs2-ffa-strip" aria-label="Player scores">
+                {snapshot.scoreboard.slice(0, 12).map((row, idx) => {
+                  const isLeader = idx === 0 && row.score > 0;
+                  const initials = (row.isPlayer ? "YOU" : row.name)
+                    .replace(/[^a-zA-Z0-9]/g, "")
+                    .slice(0, 2)
+                    .toUpperCase() || "P";
+                  return (
+                    <div
+                      key={row.id}
+                      className={`dm-cs2-pfp-tile${row.isPlayer ? " is-self" : ""}${isLeader ? " is-leader" : ""}${!row.alive ? " is-dead" : ""}`}
+                      title={`${row.isPlayer ? "YOU" : row.name} — ${row.score} pts (${row.kills}K / ${row.deaths}D)`}
+                    >
+                      <div className="dm-cs2-pfp-box" style={{ background: getPfpBg(row) }}>
+                        <span className="dm-cs2-pfp-initials">{initials}</span>
+                        {isLeader && <span className="dm-cs2-pfp-crown" aria-hidden="true">★</span>}
+                        {!row.alive && <span className="dm-cs2-pfp-dead" aria-hidden="true">✕</span>}
+                      </div>
+                      <div className="dm-cs2-pfp-score">{row.score}</div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
 

@@ -1,6 +1,6 @@
-import { HAND_TABLE, JOKER_DEFS } from "./content.ts";
+import { createStandardDeck, HAND_TABLE, JOKER_DEFS } from "./content.ts";
 import { createSeededRng, pickRandom } from "./rng.ts";
-import type { Edition, Enhancement, HandId, JokerDef, JokerId, JokerRarity, Suit } from "./types.ts";
+import type { Card, Edition, Enhancement, HandId, JokerDef, JokerId, JokerRarity, Suit } from "./types.ts";
 
 const PLANET_NAMES: Record<HandId, string> = {
   high_card: "Pluto",
@@ -99,6 +99,7 @@ type ShopEdition = Edition;
 
 export type ShopOffer =
   | ConsumableOffer
+  | { kind: "card"; id: string; card: Card; cost: number }
   | {
       kind: "joker";
       id: string;
@@ -115,6 +116,8 @@ type ShopOptions = {
   ownedConsumables?: readonly ConsumableOffer[];
   grosMichelExtinct?: boolean;
   extraSlots?: number;
+  magicTrick?: boolean;
+  illusion?: boolean;
 };
 
 const EDITION_COST: Record<ShopEdition, number> = {
@@ -156,7 +159,7 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
     const jokerWeight = jokers.length > 0 ? 5 : 0;
     const tarotWeight = tarots.length > 0 ? 2 : 0;
     const planetWeight = planets.length > 0 ? 2 : 0;
-    const totalWeight = jokerWeight + tarotWeight + planetWeight;
+    const totalWeight = jokerWeight + tarotWeight + planetWeight + (options.magicTrick ? 2 : 0);
     if (totalWeight === 0) break;
 
     const slotRoll = rng() * totalWeight;
@@ -171,6 +174,14 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
         kind: "joker", id, jokerId: joker.id, name: joker.name, rarity: joker.rarity,
         edition, cost: joker.cost + EDITION_COST[edition],
       });
+    } else if (slotRoll >= jokerWeight + tarotWeight + planetWeight) {
+      const card = { ...pickRandom(createStandardDeck(), rng), id };
+      if (options.illusion) {
+        if (rng() < 0.4) card.enhancement = pickRandom(["bonus", "mult", "wild", "glass", "steel", "stone", "gold", "lucky"] as const, rng);
+        if (rng() < 0.08) card.edition = pickRandom(["foil", "holographic", "polychrome"] as const, rng);
+        if (rng() < 0.2) card.seal = pickRandom(["red", "blue", "gold", "purple"] as const, rng);
+      }
+      offers.push({ kind: "card", id, card, cost: 1 + Math.floor(rng() * 3) });
     } else if (slotRoll >= jokerWeight + tarotWeight) {
       const index = Math.floor(rng() * planets.length);
       const [planet] = planets.splice(index, 1);

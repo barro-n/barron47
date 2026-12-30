@@ -324,4 +324,56 @@ export const highcardAudio = {
       setTimeout(() => playTone(freq, 0.2, "triangle", 0.06), i * 65);
     });
   },
+  setMusic(enabled: boolean, mood: MusicMood) {
+    updateMusicLoop(enabled, mood);
+  },
 };
+
+export type MusicMood = "menu" | "shop" | "play" | "boss" | "endless";
+
+const MOOD_PATTERNS: Record<MusicMood, { stepMs: number; notes: readonly number[]; bass: readonly number[]; wave: OscillatorType }> = {
+  menu: { stepMs: 420, notes: [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0], bass: [130.81, 0, 146.83, 0], wave: "sine" },
+  shop: { stepMs: 360, notes: [293.66, 349.23, 440.0, 523.25, 440.0, 349.23, 329.63, 392.0], bass: [146.83, 0, 164.81, 0], wave: "triangle" },
+  play: { stepMs: 310, notes: [261.63, 311.13, 392.0, 466.16, 392.0, 311.13, 293.66, 349.23], bass: [130.81, 130.81, 155.56, 146.83], wave: "triangle" },
+  boss: { stepMs: 240, notes: [220.0, 261.63, 311.13, 329.63, 261.63, 220.0, 196.0, 246.94], bass: [110.0, 110.0, 98.0, 103.83], wave: "sawtooth" },
+  endless: { stepMs: 220, notes: [329.63, 392.0, 493.88, 587.33, 659.25, 587.33, 493.88, 392.0], bass: [164.81, 196.0, 146.83, 185.0], wave: "triangle" },
+};
+
+let musicActive = false;
+let currentMood: MusicMood = "menu";
+
+function stopMusicLoop() {
+  if (musicTimer !== null) {
+    window.clearInterval(musicTimer);
+    musicTimer = null;
+  }
+  musicActive = false;
+}
+
+function tickMusic() {
+  if (!musicActive) return;
+  const ctx = getCtx();
+  if (!ctx || ctx.state === "suspended") return;
+  const pat = MOOD_PATTERNS[currentMood];
+  const note = pat.notes[musicStep % pat.notes.length];
+  const bass = pat.bass[musicStep % pat.bass.length];
+  const gainScale = currentMood === "boss" ? 0.014 : 0.018;
+  if (note > 0) playTone(note, pat.stepMs / 1100, pat.wave, gainScale);
+  if (bass > 0 && musicStep % 2 === 0) playTone(bass, pat.stepMs / 750, "sine", 0.024);
+  musicStep += 1;
+}
+
+function updateMusicLoop(enabled: boolean, mood: MusicMood) {
+  if (typeof window === "undefined") return;
+  if (!enabled) {
+    stopMusicLoop();
+    return;
+  }
+  if (musicActive && currentMood === mood) return;
+  stopMusicLoop();
+  currentMood = mood;
+  musicActive = true;
+  musicStep = 0;
+  const pat = MOOD_PATTERNS[mood];
+  musicTimer = window.setInterval(tickMusic, pat.stepMs);
+}

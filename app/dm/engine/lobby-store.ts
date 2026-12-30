@@ -23,6 +23,7 @@ export interface DmLobbyVec3 {
 export interface DmLobbyPlayerSummary {
   id: string;
   name: string;
+  score: number;
   kills: number;
   deaths: number;
   colorIndex: number;
@@ -148,6 +149,7 @@ interface LobbyPlayerRecord {
   id: string;
   token: string;
   name: string;
+  score: number;
   kills: number;
   deaths: number;
   colorIndex: number;
@@ -263,12 +265,14 @@ function buildStatus(): DmLobbyStatus {
     list.push({
       id: rec.id,
       name: rec.name,
+      score: rec.score,
       kills: rec.kills,
       deaths: rec.deaths,
       colorIndex: rec.colorIndex,
     });
   }
   list.sort((a, b) => {
+    if (b.score !== a.score) return b.score - a.score;
     if (b.kills !== a.kills) return b.kills - a.kills;
     if (a.deaths !== b.deaths) return a.deaths - b.deaths;
     return a.name.localeCompare(b.name);
@@ -292,6 +296,7 @@ function playerSnapshot(player: LobbyPlayerRecord, nowMs: number): DmLobbyRemote
     ...player.pose,
     id: player.id,
     name: player.name,
+    score: player.score,
     kills: player.kills,
     deaths: player.deaths,
     colorIndex: player.colorIndex,
@@ -350,6 +355,7 @@ export function joinLobby(
     id,
     token,
     name,
+    score: 0,
     kills: 0,
     deaths: 0,
     colorIndex,
@@ -450,6 +456,7 @@ function applyAction(actor: LobbyPlayerRecord, event: unknown, nowMs: number): D
     target.respawnAt = nowMs + LOBBY_RESPAWN_MS;
     target.lastDeath = { killerName: actor.name, weaponId, headshot };
     actor.kills++;
+    actor.score += headshot ? 12 : 10;
     actor.hp = Math.min(100, actor.hp + 25);
     actor.armor = Math.min(100, actor.armor + 15);
     pushEvent(actor, { type: "kill", victimId: target.id, victimName: target.name, weaponId, headshot }, nowMs);

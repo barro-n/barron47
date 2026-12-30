@@ -274,6 +274,10 @@ export default function AdminPage() {
   const isContentTab = tab === "upload" || tab === "server-file" || tab === "article" || tab === "index";
   const [chatCount, setChatCount] = useState<number>(0);
   const [chatBackupDir, setChatBackupDir] = useState<string>("/var/lib/barron47/chat-backups");
+  const [canvasBackupDir, setCanvasBackupDir] = useState<string>("./data/canvas-backups");
+  const [canvasStrokeCount, setCanvasStrokeCount] = useState(0);
+  const [canvasBackups, setCanvasBackups] = useState<Array<{ filename: string; dateKey: string; bytes: number }>>([]);
+  const [canvasBackupBusy, setCanvasBackupBusy] = useState(false);
   const [chatBackups, setChatBackups] = useState<ChatBackupEntry[]>([]);
   const [chatBusy, setChatBusy] = useState<boolean>(false);
   const [chatConfirmClear, setChatConfirmClear] = useState<boolean>(false);
@@ -1300,6 +1304,20 @@ export default function AdminPage() {
                   if (Array.isArray(data.backups)) setChatBackups(data.backups);
                 })
                 .catch(() => {});
+              void fetch("/api/admin/canvas-backups", { cache: "no-store" })
+                .then((res) => (res.ok ? res.json() : null))
+                .then((raw) => {
+                  const data = raw as {
+                    strokeCount?: number;
+                    backupDir?: string;
+                    backups?: Array<{ filename: string; dateKey: string; bytes: number }>;
+                  } | null;
+                  if (!data) return;
+                  if (typeof data.strokeCount === "number") setCanvasStrokeCount(data.strokeCount);
+                  if (typeof data.backupDir === "string") setCanvasBackupDir(data.backupDir);
+                  if (Array.isArray(data.backups)) setCanvasBackups(data.backups);
+                })
+                .catch(() => {});
             }}
           >
             Chat
@@ -2178,6 +2196,86 @@ export default function AdminPage() {
                           {formatFileSize(b.sizeBytes)} · {new Date(b.createdAt).toLocaleString()}
                         </div>
                       </div>
+                    </article>
+                  ))}
+                </div>
+              )}
+
+              <div className="admin-panel-head" style={{ marginTop: "18px" }}>
+                <h2>Daily Canvas Backups ({canvasStrokeCount} live strokes)</h2>
+                <span>{canvasBackups.length}</span>
+              </div>
+              <p style={{ fontSize: "12px", opacity: 0.75, margin: "4px 0 8px" }}>
+                Folder: <code>{canvasBackupDir}</code> (automatic 1×/day, 30-day retention)
+              </p>
+              <div style={{ display: "flex", gap: "8px", marginBottom: "10px" }}>
+                <button
+                  type="button"
+                  className="admin-btn"
+                  disabled={canvasBackupBusy}
+                  onClick={() => {
+                    setCanvasBackupBusy(true);
+                    void fetch("/api/admin/canvas-backups", {
+                      method: "POST",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ action: "backup" }),
+                    })
+                      .then(async (res) => {
+                        const data = (await res.json()) as {
+                          error?: string;
+                          strokeCount?: number;
+                          backupFile?: string;
+                          backupDir?: string;
+                          backups?: Array<{ filename: string; dateKey: string; bytes: number }>;
+                        };
+                        if (!res.ok) throw new Error(data.error || "Canvas backup failed.");
+                        if (typeof data.strokeCount === "number") setCanvasStrokeCount(data.strokeCount);
+                        if (typeof data.backupDir === "string") setCanvasBackupDir(data.backupDir);
+                        if (Array.isArray(data.backups)) setCanvasBackups(data.backups);
+                        setStatusMessage(`Saved canvas backup ${data.backupFile ?? ""}`);
+                      })
+                      .catch((err) => setStatusMessage(err instanceof Error ? err.message : "Canvas backup failed."))
+                      .finally(() => setCanvasBackupBusy(false));
+                  }}
+                >
+                  {canvasBackupBusy ? "Working…" : "Backup Canvas Now"}
+                </button>
+              </div>
+              {canvasBackups.length === 0 ? (
+                <p style={{ fontSize: "13px", opacity: 0.75 }}>No canvas backups yet.</p>
+              ) : (
+                <div className="admin-index-list">
+                  {canvasBackups.map((b) => (
+                    <article key={b.filename} className="admin-index-card">
+                      <div>
+                        <strong>{b.filename}</strong>
+                        <div style={{ fontSize: "12px", opacity: 0.75 }}>
+                          {formatFileSize(b.bytes)} · {b.dateKey}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="admin-btn-ghost"
+                        disabled={canvasBackupBusy}
+                        onClick={() => {
+                          setCanvasBackupBusy(true);
+                          void fetch("/api/admin/canvas-backups", {
+                            method: "POST",
+                            headers: { "Content-Type": "application/json" },
+                            body: JSON.stringify({ action: "restore", filename: b.filename }),
+                          })
+                            .then(async (res) => {
+                              const data = (await res.json()) as { error?: string; strokeCount?: number };
+                              if (!res.ok) throw new Error(data.error || "Restore failed.");
+                              if (typeof data.strokeCount === "number") setCanvasStrokeCount(data.strokeCount);
+                              setStatusMessage(`Restored canvas from ${b.filename} (${data.strokeCount ?? 0} strokes)`);
+                            })
+                            .catch((err) => setStatusMessage(err instanceof Error ? err.message : "Restore failed."))
+                            .finally(() => setCanvasBackupBusy(false));
+                        }}
+                      >
+                        Restore
+                      </button>
                     </article>
                   ))}
                 </div>

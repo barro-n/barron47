@@ -89,6 +89,8 @@ import {
   inferUserTier,
 } from "../app/lib/user-auth";
 import { writeNonOverlappingChatBackup } from "../app/lib/chat-backup";
+import { getCanvasBackupDir, listCanvasBackups, readCanvasBackup, writeDailyCanvasBackup } from "../app/lib/canvas-backup";
+import { restoreCanvasDocFromBackup } from "../app/lib/canvas-store";
 import {
   checkBarronGptAvailable,
   generateBarronReplyAsync,
@@ -1414,6 +1416,67 @@ export function handleLocalContentRequest(
       const id = decodeURIComponent(url.pathname.slice("/api/admin/roles/".length));
       const result = handleAdminDeleteRole(id);
       sendJson(res, result.status, result.body);
+      return;
+    }
+  }
+
+  // 5d. Admin Canvas daily backups (list, manual snapshot, restore)
+  if (url.pathname === "/api/admin/canvas-backups") {
+    const auth = authorizeAdminMutation(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+
+    const backupDir = getCanvasBackupDir();
+    if (req.method === "GET") {
+      try {
+        const current = getCanvasDelta(0);
+        sendJson(
+          res,
+          200,
+          { strokeCount: current.strokes.length, backupDir, backups: listCanvasBackups(backupDir) },
+          { "Cache-Control": "no-store" },
+        );
+      } catch (err) {
+        sendJson(res, 500, { error: err instanceof Error ? err.message : "Could not inspect canvas backups." });
+      }
+      return;
+    }
+
+    if (req.method === "POST") {
+      void readRequestBody(req)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { action?: string; filename?: string }) : {};
+          if (body.action === "restore" && typeof body.filename === "string") {
+            const doc = readCanvasBackup(backupDir, body.filename);
+            if (!doc) {
+              sendJson(res, 404, { error: "Backup file not found or invalid." });
+              return;
+            }
+            const restored = restoreCanvasDocFromBackup(doc);
+            sendJson(res, 200, {
+              ok: true,
+              strokeCount: restored.count,
+              backupDir,
+              backups: listCanvasBackups(backupDir),
+            });
+            return;
+          }
+          const current = getCanvasDelta(0);
+          const result = writeDailyCanvasBackup(backupDir, current, { force: true });
+          sendJson(res, 200, {
+            ok: true,
+            strokeCount: current.strokes.length,
+            backupFile: result.filename,
+            backupDir,
+            backups: listCanvasBackups(backupDir),
+          });
+        })
+        .catch((err) => {
+          sendJson(res, 400, { error: err instanceof Error ? err.message : "Canvas backup action failed." });
+        });
       return;
     }
   }

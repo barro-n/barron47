@@ -8,6 +8,7 @@ import {
   buyShopItem,
   buyVoucher,
   createRun,
+  getBossDescription,
   getMaxJokers,
   nextRound,
   playSelectedHand,
@@ -47,6 +48,25 @@ test("catalogs match target counts: 22 Tarots, 17 Spectrals, 24 Tags (15 Ante 1)
   assert.equal(bosses.filter((b) => b.finisher).length, 5);
   assert.equal(Object.values(JOKER_DEFS).length, 62);
   assert.equal(Object.values(JOKER_DEFS).filter((j) => j.rarity === "legendary").length, 5);
+});
+
+test("The Ox keeps the hand that led at ante start when another hand overtakes it", () => {
+  const run = createRun(5);
+  assert.equal(run.oxHandId, "high_card");
+  const small = nextRound({ ...run, ante: 5, blind: "boss", phase: "shop", handCounts: { flush: 1 } });
+  assert.equal(small.bossBlind, "the_ox");
+  assert.equal(small.oxHandId, "flush");
+  assert.equal(getBossDescription("the_ox", small.oxHandId), "Playing Flush sets money to $0.");
+
+  let playing = selectBlind(small);
+  for (let i = 0; i < 2; i++) playing = playSelectedHand(playing, [playing.hand[0].id]);
+  assert.equal(playing.handCounts.high_card, 2);
+  const big = nextRound({ ...playing, phase: "shop" });
+  const boss = selectBlind(nextRound({ ...big, phase: "shop" }));
+  assert.equal(boss.oxHandId, "flush");
+  assert.equal(playSelectedHand(boss, [boss.hand[0].id]).money, boss.money);
+  const flush = run.drawPile.filter((card) => card.suit === "hearts" && [2, 4, 6, 8, 10].includes(card.rank));
+  assert.equal(playSelectedHand({ ...boss, hand: flush }, flush.map((card) => card.id)).money, 0);
 });
 
 test("Mime retriggers Gold cards and Blue seals left-to-right at end of round", () => {

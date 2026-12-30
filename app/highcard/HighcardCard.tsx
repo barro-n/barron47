@@ -184,6 +184,48 @@ const SEAL_COLOR: Record<Card["seal"], string> = {
   purple: "#7c3aed",
 };
 
+const ENHANCEMENT_INFO: Record<Exclude<Card["enhancement"], "none">, { label: string; desc: string }> = {
+  bonus: { label: "Bonus", desc: "+30 Chips" },
+  mult: { label: "Mult", desc: "+4 Mult" },
+  wild: { label: "Wild", desc: "Counts as every suit" },
+  glass: { label: "Glass", desc: "X2 Mult, 1 in 4 chance to shatter" },
+  steel: { label: "Steel", desc: "X1.5 Mult while held in hand" },
+  stone: { label: "Stone", desc: "+50 Chips, no rank or suit" },
+  gold: { label: "Gold", desc: "+$3 if held in hand at end of round" },
+  lucky: { label: "Lucky", desc: "1 in 5: +20 Mult · 1 in 15: +$20" },
+};
+
+const EDITION_INFO: Record<Exclude<Card["edition"], "base">, { label: string; desc: string }> = {
+  foil: { label: "Foil", desc: "+50 Chips" },
+  holographic: { label: "Holographic", desc: "+10 Mult" },
+  polychrome: { label: "Polychrome", desc: "X1.5 Mult" },
+  negative: { label: "Negative", desc: "+1 Slot" },
+};
+
+const SEAL_INFO: Record<Exclude<Card["seal"], "none">, { label: string; desc: string }> = {
+  gold: { label: "Gold Seal", desc: "+$3 when scored" },
+  red: { label: "Red Seal", desc: "Retrigger this card 1 time" },
+  blue: { label: "Blue Seal", desc: "Creates Planet if held at end of round" },
+  purple: { label: "Purple Seal", desc: "Creates Tarot when discarded" },
+};
+
+export function getCardModifierLines(card: Card): Array<{ label: string; desc: string }> {
+  const lines: Array<{ label: string; desc: string }> = [];
+  if (card.enhancement !== "none") {
+    lines.push(ENHANCEMENT_INFO[card.enhancement]);
+  }
+  if (card.edition !== "base") {
+    lines.push(EDITION_INFO[card.edition]);
+  }
+  if (card.seal !== "none") {
+    lines.push(SEAL_INFO[card.seal]);
+  }
+  if (card.debuffed) {
+    lines.push({ label: "Debuffed", desc: "abilities & chips disabled" });
+  }
+  return lines;
+}
+
 function PixelSuit({ suit, size = 12, color }: { suit: Suit; size?: number; color: string }) {
   const rows = SUIT_BITMAPS[suit];
   return (
@@ -290,13 +332,16 @@ export function HighcardCard({
     .filter(Boolean)
     .join(" ");
 
+  const modifierLines = getCardModifierLines(card);
+  const cardTitle = isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`;
+
   const modParts = [
     card.enhancement !== "none" ? `${card.enhancement} enhancement` : null,
     card.edition !== "base" ? `${card.edition} edition` : null,
     card.seal !== "none" ? `${card.seal} seal` : null,
     card.debuffed ? "debuffed" : null,
   ].filter(Boolean);
-  const titleText = `${isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`}${
+  const titleText = `${cardTitle}${
     modParts.length > 0 ? ` — ${modParts.join(", ")}` : ""
   }`;
 
@@ -307,7 +352,7 @@ export function HighcardCard({
       disabled={disabled}
       draggable={draggable}
       aria-pressed={selected}
-      aria-label={isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`}
+      aria-label={cardTitle}
       title={titleText}
       onClick={onClick}
       onDragStart={onDragStart}
@@ -325,6 +370,17 @@ export function HighcardCard({
         } as React.CSSProperties
       }
     >
+      {modifierLines.length > 0 && (
+        <span className="hc-card-hover-tip" role="tooltip">
+          <strong className="hc-card-hover-tip-title">{cardTitle}</strong>
+          {modifierLines.map((line) => (
+            <span key={line.label} className="hc-card-hover-tip-line">
+              <span className="hc-card-hover-tip-label">{line.label}:</span> {line.desc}
+            </span>
+          ))}
+        </span>
+      )}
+
       {popup && (
         <span className={`hc-popup tone-${popup.tone}`} aria-live="polite">
           {popup.label}

@@ -66,6 +66,8 @@ interface RemotePlayerEntity {
   name: string;
   model: DmBotModelKind;
   weaponId: WeaponId;
+  score: number;
+  colorIndex: number;
   kills: number;
   deaths: number;
   alive: boolean;
@@ -1206,11 +1208,17 @@ export class DmEngine {
   }
 
   private scoreOf(id: string): number {
+    if (this.mode === "public-dm") {
+      if (id === "player") return this.playerKills * 10 + this.playerHeadshots * 2;
+      const remote = this.remotePlayers.get(id);
+      return remote ? (remote.score ?? remote.kills * 10) : 0;
+    }
     const kills = id === "player" ? this.playerKills : (this.botById.get(id)?.kills ?? 0);
     return kills + (this.relayPoints.get(id) ?? 0);
   }
 
   private checkScoreLimit(id: string): void {
+    if (this.mode === "public-dm") return;
     if (this.scoreOf(id) >= SCORE_LIMIT) this.endMatch();
   }
 
@@ -2418,13 +2426,14 @@ export class DmEngine {
           id: remote.id,
           name: remote.name,
           isPlayer: false,
-          score: remote.kills,
+          score: remote.score ?? remote.kills * 10,
           kills: remote.kills,
           deaths: remote.deaths,
           headshots: 0,
           weapon: remote.weaponId,
           alive: remote.alive,
           model: remote.model,
+          colorIndex: remote.colorIndex,
         });
       }
     } else {
@@ -2717,6 +2726,8 @@ export class DmEngine {
       const weaponId = this.lobbyWeapon(p.weaponId);
       const remote = this.remotePlayers.get(p.id) ?? this.createRemotePlayer(p.id, p.name, model, weaponId);
       remote.name = p.name;
+      remote.score = p.score ?? p.kills * 10;
+      remote.colorIndex = p.colorIndex ?? 0;
       remote.kills = p.kills;
       remote.deaths = p.deaths;
       remote.weaponId = weaponId;
@@ -2895,6 +2906,8 @@ export class DmEngine {
       name,
       model,
       weaponId,
+      score: 0,
+      colorIndex: 0,
       kills: 0,
       deaths: 0,
       alive: true,

@@ -12,8 +12,8 @@
 
 .canvas-toolbar {
   align-items: center;
-  background: #ece9d8;
-  border-bottom: 2px solid #4a0f1c;
+  background: #f4f4f6;
+  border-bottom: 2px solid #6d1a2c;
   display: flex;
   flex-wrap: wrap;
   gap: 8px 12px;
@@ -28,7 +28,7 @@
 }
 
 .canvas-group-label {
-  color: #4a0f1c;
+  color: #6d1a2c;
   font-size: 10px;
   font-weight: bold;
   letter-spacing: 0.04em;
@@ -37,29 +37,36 @@
 }
 
 .canvas-btn {
-  background: linear-gradient(180deg, #ffffff 0%, #d4d0c8 100%);
-  border-top: 1px solid #ffffff;
-  border-left: 1px solid #ffffff;
-  border-right: 1px solid #404040;
-  border-bottom: 1px solid #404040;
-  color: #111111;
+  background: linear-gradient(180deg, #ffffff 0%, #e8e8ec 100%);
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
+  color: #000000;
   cursor: pointer;
   font-family: inherit;
   font-size: 11px;
   font-weight: bold;
-  min-height: 24px;
-  padding: 2px 7px;
+  min-height: 28px;
+  padding: 3px 9px;
   white-space: nowrap;
 }
 
-.canvas-btn:hover {
-  background: #f9f7f2;
+.canvas-btn:hover:not(:disabled) {
+  background: #ffffff;
+  border-color: #6d1a2c;
   color: #6d1a2c;
 }
 
+.canvas-btn:focus-visible,
+.canvas-swatch:focus-visible,
+.canvas-color-picker:focus-visible,
+.canvas-size-slider:focus-visible {
+  outline: 2px solid #6d1a2c;
+  outline-offset: 1px;
+}
+
 .canvas-btn.active {
-  background: linear-gradient(180deg, #a23049 0%, #6d1a2c 100%);
-  border-color: #4a0f1c;
+  background: linear-gradient(180deg, #8a2339 0%, #6d1a2c 100%);
+  border-color: #6d1a2c;
   color: #ffffff;
 }
 
@@ -74,8 +81,9 @@
   color: #991b1b;
 }
 
-.canvas-btn-danger:hover {
+.canvas-btn-danger:hover:not(:disabled) {
   background: #fee2e2;
+  border-color: #991b1b;
   color: #7f1d1d;
 }
 
@@ -83,30 +91,46 @@
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 2px;
-  max-width: 268px;
+  gap: 3px;
+  max-width: 340px;
 }
 
 .canvas-swatch {
-  border: 1px solid #444444;
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
   cursor: pointer;
-  height: 15px;
+  height: 20px;
   padding: 0;
-  width: 15px;
+  width: 20px;
 }
 
 .canvas-swatch.active {
+  border-color: #000000;
   outline: 2px solid #000000;
   outline-offset: 1px;
   z-index: 1;
 }
 
 .canvas-color-picker {
-  border: 1px solid #404040;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
   cursor: pointer;
-  height: 22px;
-  padding: 0;
-  width: 24px;
+  height: 26px;
+  padding: 1px;
+  width: 28px;
+}
+
+.canvas-brush-preview {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 3px;
+  display: inline-flex;
+  flex-shrink: 0;
+  height: 26px;
+  justify-content: center;
+  width: 26px;
 }
 
 .canvas-size-slider {
@@ -162,21 +186,53 @@
 
 .canvas-statusbar {
   align-items: center;
-  background: #ece9d8;
-  border-top: 1px solid #a87b86;
-  color: #333333;
+  background: #f4f4f6;
+  border-top: 1px solid #d4d4d8;
+  color: #000000;
   display: flex;
   flex-wrap: wrap;
   font-size: 11px;
   gap: 8px 14px;
   justify-content: space-between;
-  padding: 4px 10px;
+  padding: 5px 10px;
 }
 
 .canvas-status-group {
   align-items: center;
   display: flex;
   gap: 10px;
+}
+
+.canvas-sync-pill {
+  align-items: center;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 999px;
+  color: #000000;
+  display: inline-flex;
+  font-size: 10px;
+  font-weight: bold;
+  gap: 5px;
+  line-height: 1;
+  padding: 3px 8px;
+}
+
+.canvas-sync-pill.saved {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #166534;
+}
+
+.canvas-sync-pill.syncing {
+  background: #e8e8ec;
+  border-color: #d4d4d8;
+  color: #6d1a2c;
+}
+
+.canvas-sync-pill.error {
+  background: #fef2f2;
+  border-color: #fecaca;
+  color: #991b1b;
 }
 
 .canvas-live-dot {
@@ -191,4 +247,18 @@
 .canvas-status-err {
   color: #991b1b;
   font-weight: bold;
+}
+
+@media (max-width: 780px), (pointer: coarse) {
+  .canvas-btn {
+    min-height: 34px;
+    padding: 4px 10px;
+  }
+}
+
+@media (pointer: coarse) {
+  .canvas-swatch {
+    height: 26px;
+    width: 26px;
+  }
 }

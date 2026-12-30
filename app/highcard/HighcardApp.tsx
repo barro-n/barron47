@@ -26,11 +26,14 @@ import {
   discardSelected,
   getBaseDiscards,
   getBaseHands,
+  getBossDescription,
   getInterestCap,
   getMaxConsumables,
   getMaxHandSize,
   getMaxJokers,
+  getOxPenalizedHands,
   getRerollDiscount,
+  markPackOpened,
   nextRound,
   playSelectedHand,
   reorderHand,
@@ -78,7 +81,8 @@ import {
 } from "./collection";
 import { formatRank, HighcardCard } from "./HighcardCard";
 import { HighcardTutorial } from "./HighcardTutorial";
-import { getTagDef } from "@/app/highcard/engine/tags";
+import { SPECTRAL_DEFS } from "@/app/highcard/engine/spectral";
+import { getTagDef, TAG_DEFS } from "@/app/highcard/engine/tags";
 import { getJokerSprite, getPlanetSprite, getSpectralSprite, getTagSprite, getTarotSprite } from "./pixel-art";
 import { PixelSpriteView } from "./PixelSpriteView";
 import {
@@ -165,12 +169,28 @@ export default function HighcardApp() {
     } catch { /* ignore */ }
     return true;
   });
+  const musicOn = true;
+  const [inspectedDeckCard, setInspectedDeckCard] = useState<string | null>(null);
   useEffect(() => {
     try {
       globalThis.localStorage?.setItem("barron47-highcard-prefs-v1", JSON.stringify({ speed, soundOn }));
     } catch { /* ignore */ }
   }, [speed, soundOn]);
   const [view, setView] = useState<"title" | "game">("title");
+  useEffect(() => {
+    const mood =
+      view === "title"
+        ? "menu"
+        : run.endless
+          ? "endless"
+          : run.blind === "boss" && run.phase === "playing"
+            ? "boss"
+            : run.phase === "shop"
+              ? "shop"
+              : "play";
+    highcardAudio.setMusic(musicOn && soundOn, mood);
+    return () => highcardAudio.setMusic(false, "menu");
+  }, [view, run.endless, run.blind, run.phase, musicOn, soundOn]);
   const [tutorial, setTutorial] = useState<"first-play" | "replay" | null>(null);
   const [titleJokers, setTitleJokers] = useState<JokerId[]>([]);
   const [seedInput, setSeedInput] = useState("");
@@ -216,7 +236,7 @@ export default function HighcardApp() {
   const [dismissRotatePrompt, setDismissRotatePrompt] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const rootRef = useRef<HTMLDivElement | null>(null);
-  const [collTab, setCollTab] = useState<"jokers" | "planets" | "tarots" | "badges" | "vouchers" | "bosses" | "modifiers">("jokers");
+  const [collTab, setCollTab] = useState<"jokers" | "planets" | "tarots" | "spectrals" | "vouchers" | "tags" | "bosses" | "modifiers" | "badges">("jokers");
   const [infoTab, setInfoTab] = useState<"hands" | "vouchers" | "blinds">("hands");
   const [shaking, setShaking] = useState(false);
   const [burstKey, setBurstKey] = useState<number>(0);
@@ -849,7 +869,7 @@ export default function HighcardApp() {
       }
       setRun(next);
       setSelectedIds([]);
-      setStatusBanner(`Used ${item.name}!`);
+      setStatusBanner(next.lastSpectralSummary ? `${item.name}: ${next.lastSpectralSummary}` : `Used ${item.name}!`);
       if (soundOn) highcardAudio.tarot();
       return;
     }
@@ -1027,8 +1047,11 @@ export default function HighcardApp() {
       return;
     }
     const cost = pack.cost;
-    if (run.money < cost || boughtPacks.has(pack.id)) return;
-    setRun((prev) => ({ ...prev, money: prev.money - cost }));
+    const alreadyOpened = boughtPacks.has(pack.id) || (run.shop?.openedPackIds?.includes(pack.id) ?? false);
+    if (run.money < cost || alreadyOpened) return;
+    const nextRun = markPackOpened(run, pack.id, cost);
+    if (nextRun === run) return;
+    setRun(nextRun);
     setBoughtPacks((prev) => new Set([...prev, pack.id]));
     const choices = rollPackChoices(
       `${run.seed}-${run.ante}-${run.blind}-${pack.id}`,
@@ -1053,12 +1076,36 @@ export default function HighcardApp() {
   const handleApplyArcanaTarot = () => {
     if (!arcanaTarget) return;
     const { tarot, sampleCards, selectedIds: targetIds } = arcanaTarget;
-    const neededMax = tarot.effect.kind === "copy" ? 2 : tarot.effect.kind === "enhance" || tarot.effect.kind === "suit" || tarot.effect.kind === "rank_up" ? tarot.effect.maxCards : 0;
+    const neededMax =
+      tarot.effect.kind === "copy"
+        ? 2
+        : tarot.effect.kind === "enhance" ||
+            tarot.effect.kind === "suit" ||
+            tarot.effect.kind === "rank_up" ||
+            tarot.effect.kind === "destroy"
+          ? tarot.effect.maxCards
+          : 0;
     if (targetIds.length === 0 || targetIds.length > neededMax) return;
     if (tarot.effect.kind === "copy" && targetIds.length !== 2) return;
 
     const orderedSelected = sampleCards.filter((card) => targetIds.includes(card.id));
     setRun((prev) => {
+      if (tarot.effect.kind === "destroy") {
+        const doomed = new Set(targetIds);
+        const destroyedFaces = [...prev.hand, ...prev.drawPile, ...prev.discardPile].filter(
+          (c) => doomed.has(c.id) && c.enhancement !== "stone" && c.rank >= 11 && c.rank <= 13,
+        ).length;
+        const jokers = destroyedFaces > 0
+          ? prev.jokers.map((j) => j.id === "canio" ? { ...j, counter: (j.counter ?? 0) + destroyedFaces } : j)
+          : prev.jokers;
+        return {
+          ...prev,
+          jokers,
+          drawPile: prev.drawPile.filter((c) => !doomed.has(c.id)),
+          hand: prev.hand.filter((c) => !doomed.has(c.id)),
+          discardPile: prev.discardPile.filter((c) => !doomed.has(c.id)),
+        };
+      }
       const applyToCard = (card: Card): Card => {
         if (tarot.effect.kind === "copy") {
           const [left, right] = orderedSelected;
@@ -1077,7 +1124,17 @@ export default function HighcardApp() {
         discardPile: prev.discardPile.map(applyToCard),
       };
     });
-    setStatusBanner(`Used ${tarot.name}!`);
+    const arcanaSummary =
+      tarot.effect.kind === "destroy"
+        ? `Destroyed ${targetIds.length} card${targetIds.length > 1 ? "s" : ""}`
+        : tarot.effect.kind === "enhance"
+          ? `Enhanced ${targetIds.length} card${targetIds.length > 1 ? "s" : ""} → ${tarot.effect.enhancement}`
+          : tarot.effect.kind === "suit"
+            ? `Changed ${targetIds.length} card${targetIds.length > 1 ? "s" : ""} → ${tarot.effect.suit}`
+            : tarot.effect.kind === "rank_up"
+              ? `Raised rank on ${targetIds.length} card${targetIds.length > 1 ? "s" : ""}`
+              : "Copied card onto left target";
+    setStatusBanner(`${tarot.name}: ${arcanaSummary}`);
     setCollection((prev) => {
       const next = discoverTarot(prev, tarot.tarotId);
       saveCollection(next);
@@ -1147,9 +1204,9 @@ export default function HighcardApp() {
         saveCollection(updated);
         return updated;
       });
-      setStatusBanner(`Used ${choice.name}!`);
-    } else {
-      // Arcana Tarot: apply immediately!
+      setStatusBanner(next.lastSpectralSummary ? `${choice.name}: ${next.lastSpectralSummary}` : `Used ${choice.name}!`);
+    } else if (choice.kind === "tarot") {
+      // Arcana Tarot: delegate non-targeted / pack tarots to applyTarotCard so items & effects persist properly!
       if (
         choice.effect.kind === "double_money" ||
         choice.effect.kind === "joker_value" ||
@@ -1159,22 +1216,18 @@ export default function HighcardApp() {
         choice.effect.kind === "wheel_edition" ||
         choice.effect.kind === "spawn_joker"
       ) {
-        const bonus =
-          choice.effect.kind === "double_money"
-            ? Math.min(20, run.money)
-            : choice.effect.kind === "joker_value"
-              ? Math.min(50, run.jokers.reduce((sum, joker) => sum + joker.sellValue, 0))
-              : 0;
-        if (bonus > 0) {
-          setRun((prev) => ({ ...prev, money: prev.money + bonus }));
-          setStatusBanner(`${choice.name}: +$${bonus}!`);
-        } else {
-          setStatusBanner(`Used ${choice.name}!`);
+        const next = applyTarotCard(run, choice);
+        if (next === run) {
+          setStatusBanner(`${choice.name}: could not apply (check available slots).`);
+          if (soundOn) highcardAudio.error();
+          return;
         }
+        setRun(next);
+        setStatusBanner(next.lastTarotSummary ? `${choice.name}: ${next.lastTarotSummary}` : `Used ${choice.name}!`);
         setCollection((prev) => {
-          const next = discoverTarot(prev, choice.tarotId);
-          saveCollection(next);
-          return next;
+          const updated = discoverTarot(prev, choice.tarotId);
+          saveCollection(updated);
+          return updated;
         });
       } else {
         const sampleCards =
@@ -1550,7 +1603,7 @@ export default function HighcardApp() {
             <span style={{ width: `${collProgress.pct}%` }} />
           </div>
           <div className="hc-coll-tabs">
-            {(["jokers", "planets", "tarots", "badges", "vouchers", "bosses", "modifiers"] as const).map((tab) => (
+            {(["jokers", "planets", "tarots", "spectrals", "vouchers", "tags", "bosses", "modifiers", "badges"] as const).map((tab) => (
               <button
                 key={tab}
                 type="button"
@@ -1563,13 +1616,17 @@ export default function HighcardApp() {
                     ? `Planets (${collection.discoveredPlanets.length}/${PLANET_DEFS.length})`
                     : tab === "tarots"
                       ? `Tarots (${collection.discoveredTarots.length}/${TAROT_DEFS.length})`
-                      : tab === "badges"
-                        ? `Badges (${collection.unlockedAchievements.length}/${ACHIEVEMENTS.length})`
+                      : tab === "spectrals"
+                        ? `Spectrals (${collection.discoveredSpectrals?.length ?? 0}/${SPECTRAL_DEFS.length})`
                         : tab === "vouchers"
-                          ? `Vouchers (${Object.keys(VOUCHER_DEFS).length})`
-                          : tab === "bosses"
-                            ? `Bosses (${Object.keys(BOSS_BLINDS).length})`
-                            : "Modifiers"}
+                          ? `Vouchers (${collection.discoveredVouchers?.length ?? 0}/${Object.keys(VOUCHER_DEFS).length})`
+                          : tab === "tags"
+                            ? `Tags (${Object.keys(TAG_DEFS).length})`
+                            : tab === "bosses"
+                              ? `Bosses (${Object.keys(BOSS_BLINDS).length})`
+                              : tab === "badges"
+                                ? `Badges (${collection.unlockedAchievements.length}/${ACHIEVEMENTS.length})`
+                                : "Modifiers"}
               </button>
             ))}
           </div>
@@ -1639,12 +1696,42 @@ export default function HighcardApp() {
             </div>
           )}
 
+          {collTab === "spectrals" && (
+            <div className="hc-coll-grid">
+              {SPECTRAL_DEFS.map((s) => {
+                const found = collection.discoveredSpectrals?.includes(s.spectralId) ?? false;
+                return (
+                  <div key={s.spectralId} className={`hc-coll-item${found ? "" : " locked"}`}>
+                    <PixelSpriteView sprite={getSpectralSprite(s.spectralId)} size={28} small locked={!found} />
+                    <div className="hc-coll-item-name">{found ? s.name : "???"}</div>
+                    <div className="hc-coll-item-desc">{found ? s.description : "Spectral"}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
           {collTab === "vouchers" && (
             <div className="hc-coll-grid">
-              {Object.values(VOUCHER_DEFS).map((v) => (
-                <div key={v.id} className="hc-coll-item">
-                  <div className="hc-coll-item-name">{v.name}</div>
-                  <div className="hc-coll-item-desc">${v.cost} · {v.description}</div>
+              {Object.values(VOUCHER_DEFS).map((v) => {
+                const found = collection.discoveredVouchers?.includes(v.id) ?? false;
+                return (
+                  <div key={v.id} className={`hc-coll-item${found ? "" : " locked"}`}>
+                    <div className="hc-coll-item-name">{found ? v.name : "???"}</div>
+                    <div className="hc-coll-item-desc">{found ? `$${v.cost} · ${v.description}` : "Discover by purchasing"}</div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {collTab === "tags" && (
+            <div className="hc-coll-grid">
+              {Object.values(TAG_DEFS).map((tag) => (
+                <div key={tag.id} className="hc-coll-item">
+                  <PixelSpriteView sprite={getTagSprite(tag.id)} size={24} small />
+                  <div className="hc-coll-item-name">{tag.name}</div>
+                  <div className="hc-coll-item-desc">Ante {tag.minAnte}+ · {tag.description}</div>
                 </div>
               ))}
             </div>
@@ -1918,10 +2005,19 @@ export default function HighcardApp() {
     );
   }
 
+  const anteThemeClass = run.endless
+    ? "ante-endless"
+    : run.ante >= 8
+      ? "ante-late"
+      : run.ante >= 4
+        ? "ante-mid"
+        : "";
+  const bossThemeClass = run.blind === "boss" && run.phase === "playing" ? "is-boss-blind" : "";
+
   return (
     <div
       ref={rootRef}
-      className={`hc-root${shaking ? " hc-shake" : ""}${activeBoss ? " hc-boss-active" : ""}`}
+      className={`hc-root ${anteThemeClass} ${bossThemeClass}${shaking ? " hc-shake" : ""}${activeBoss ? " hc-boss-active" : ""}`}
       data-boss={activeBoss ?? undefined}
       style={{ zoom: Math.round(autoFitScale * uiScale * 100) / 100 } as React.CSSProperties}
     >
@@ -1956,7 +2052,7 @@ export default function HighcardApp() {
           </div>
           <div className="hc-blind-name">{blindLabel}</div>
           {run.blind === "boss" && (
-            <div className="hc-blind-desc">{BOSS_BLINDS[run.bossBlind].description}</div>
+            <div className="hc-blind-desc">{getBossDescription(run.bossBlind, run.oxHandId)}</div>
           )}
           <div className="hc-target-row">
             <span>Score at least</span>
@@ -2121,17 +2217,50 @@ export default function HighcardApp() {
                         })()}
                       </>
                     )}
-                    <button
-                      type="button"
-                      className="hc-joker-sell"
-                      disabled={isScoring}
-                      onClick={() => {
-                        setRun((prev) => sellJoker(prev, joker.instanceId));
-                        if (soundOn) highcardAudio.sell();
-                      }}
-                    >
-                      Sell ${joker.sellValue}
-                    </button>
+                    <div style={{ display: "flex", gap: "4px", width: "100%", alignItems: "center" }}>
+                      {idx > 0 && (
+                        <button
+                          type="button"
+                          className="hc-btn-sub"
+                          style={{ padding: "1px 5px", fontSize: "10px" }}
+                          aria-label={`Move ${def.name} left`}
+                          disabled={isEndOfRound}
+                          onClick={() => {
+                            setRun((prev) => reorderJokers(prev, idx, idx - 1));
+                            if (soundOn) highcardAudio.reorder();
+                          }}
+                        >
+                          ‹
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="hc-joker-sell"
+                        style={{ flex: 1 }}
+                        disabled={isScoring}
+                        onClick={() => {
+                          setRun((prev) => sellJoker(prev, joker.instanceId));
+                          if (soundOn) highcardAudio.sell();
+                        }}
+                      >
+                        Sell ${joker.sellValue}
+                      </button>
+                      {idx < run.jokers.length - 1 && (
+                        <button
+                          type="button"
+                          className="hc-btn-sub"
+                          style={{ padding: "1px 5px", fontSize: "10px" }}
+                          aria-label={`Move ${def.name} right`}
+                          disabled={isEndOfRound}
+                          onClick={() => {
+                            setRun((prev) => reorderJokers(prev, idx, idx + 1));
+                            if (soundOn) highcardAudio.reorder();
+                          }}
+                        >
+                          ›
+                        </button>
+                      )}
+                    </div>
                   </div>
                 );
               })}
@@ -2229,7 +2358,7 @@ export default function HighcardApp() {
                       {kind === "small" ? "Small Blind" : kind === "big" ? "Big Blind" : boss!.name}
                     </div>
                     <div className="hc-blind-opt-target">{formatScore(target)}</div>
-                    {boss && <div className="hc-blind-opt-desc">{boss.description}</div>}
+                    {boss && <div className="hc-blind-opt-desc">{getBossDescription(run.bossBlind, run.oxHandId)}</div>}
                     {isCurrent && (
                       <div className="hc-overlay-actions">
                         <button
@@ -2349,6 +2478,30 @@ export default function HighcardApp() {
                   <div className="hc-shop-empty">Sold out! Reroll or continue.</div>
                 ) : (
                   run.shop.offers.map((offer) => {
+                    if (offer.kind === "card") {
+                      return (
+                        <div key={offer.id} className="hc-shop-item kind-card" style={{ alignItems: "center" }}>
+                          <div className="hc-shop-badge">CARD</div>
+                          <HighcardCard card={offer.card} compact disabled />
+                          <button
+                            type="button"
+                            className="hc-btn-play sm"
+                            style={{ width: "100%" }}
+                            disabled={run.money < offer.cost}
+                            onClick={() => {
+                              const next = buyShopItem(run, offer.id);
+                              if (next !== run) {
+                                setRun(next);
+                                setStatusBanner(`Added ${formatRank(offer.card.rank)} of ${offer.card.suit} to deck!`);
+                                if (soundOn) highcardAudio.buy();
+                              }
+                            }}
+                          >
+                            Buy ${offer.cost}
+                          </button>
+                        </div>
+                      );
+                    }
                     const desc =
                       offer.kind === "joker"
                         ? JOKER_DEFS[offer.jokerId].description
@@ -2447,7 +2600,7 @@ export default function HighcardApp() {
 
               <div className="hc-shop-extras">
                 {shopPacks.map((pack) => {
-                  const sold = boughtPacks.has(pack.id);
+                  const sold = boughtPacks.has(pack.id) || (run.shop?.openedPackIds?.includes(pack.id) ?? false);
                   const cost = pack.cost;
                   return (
                     <div key={pack.id} className={`hc-pack-card kind-${pack.kind}`}>
@@ -2640,32 +2793,38 @@ export default function HighcardApp() {
                 </button>
               ))}
             </div>
-            {infoTab === "hands" && (
-              <>
-                <div className="hc-hand-table">
-                  {HAND_ORDER.map((id: HandId) => {
-                    const def = HAND_TABLE[id];
-                    const lv = run.handLevels[id] ?? 1;
-                    const st = getHandStatsForLevel(id, lv);
-                    return (
-                      <div key={id} className="hc-hand-table-row">
-                        <span>
-                          {def.name} <small>Lv.{lv}</small>
-                        </span>
-                        <span className="hc-hand-table-nums">
-                          <span className="hc-pill hc-pill-chips sm">{st.chips}</span>
-                          <span>×</span>
-                          <span className="hc-pill hc-pill-mult sm">{st.mult}</span>
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <div className="hc-modal-foot">
-                  Best Ante: {bestStats.bestAnte || 1} · Highest Hand: {bestStats.highestHand.toLocaleString()} · Wins: {bestStats.wins}
-                </div>
-              </>
-            )}
+            {infoTab === "hands" && (() => {
+              const oxHands = getOxPenalizedHands(run.handCounts);
+              return (
+                <>
+                  <div className="hc-hand-table">
+                    {HAND_ORDER.map((id: HandId) => {
+                      const def = HAND_TABLE[id];
+                      const lv = run.handLevels[id] ?? 1;
+                      const st = getHandStatsForLevel(id, lv);
+                      const played = run.handCounts[id] ?? 0;
+                      const isOxTarget = run.bossBlind === "the_ox" && oxHands.includes(id);
+                      return (
+                        <div key={id} className="hc-hand-table-row">
+                          <span>
+                            {def.name} <small>Lv.{lv} · Played {played}</small>
+                            {isOxTarget && <small style={{ color: "#fb7185", marginLeft: 6 }}>[Ox $0]</small>}
+                          </span>
+                          <span className="hc-hand-table-nums">
+                            <span className="hc-pill hc-pill-chips sm">{st.chips}</span>
+                            <span>×</span>
+                            <span className="hc-pill hc-pill-mult sm">{st.mult}</span>
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="hc-modal-foot">
+                    Best Ante: {bestStats.bestAnte || 1} · Highest Hand: {formatScore(bestStats.highestHand)} · Wins: {bestStats.wins}
+                  </div>
+                </>
+              );
+            })()}
             {infoTab === "vouchers" && (
               <div style={{ display: "grid", gap: "8px" }}>
                 <div className="hc-modal-foot">
@@ -2694,7 +2853,11 @@ export default function HighcardApp() {
               const smallTagDef = run.smallTag ? getTagDef(run.smallTag) : null;
               const bigTagDef = run.bigTag ? getTagDef(run.bigTag) : null;
               const statusFor = (kind: "small" | "big" | "boss") => {
-                if (run.blind === kind) return run.phase === "playing" ? "ACTIVE" : "UP NEXT";
+                if (run.blind === kind) {
+                  if (run.phase === "playing") return "ACTIVE";
+                  if (run.phase === "shop" || run.phase === "round_eval" || run.phase === "victory") return "CLEARED";
+                  return "UP NEXT";
+                }
                 if (kind === "small" && (run.blind === "big" || run.blind === "boss")) {
                   return run.skippedBlinds?.includes("small") ? "SKIPPED" : "CLEARED";
                 }
@@ -2726,7 +2889,7 @@ export default function HighcardApp() {
                   <div className="hc-ach-row unlocked">
                     <div>
                       <div className="hc-coll-item-name">{BOSS_BLINDS[run.bossBlind].name}</div>
-                      <div className="hc-coll-item-desc">{BOSS_BLINDS[run.bossBlind].description}</div>
+                      <div className="hc-coll-item-desc">{getBossDescription(run.bossBlind, run.oxHandId)}</div>
                     </div>
                     <span className="hc-ach-badge">{statusFor("boss")}</span>
                   </div>
@@ -2786,7 +2949,7 @@ export default function HighcardApp() {
                     Back
                   </button>
                 ) : (
-                  <button type="button" className="hc-btn-sub" onClick={() => { setOpenPack(null); setPackMinimized(false); }}>
+                  <button type="button" className="hc-btn-sub" onClick={() => { setOpenPack(null); setPackMinimized(false); setStatusBanner(null); }}>
                     Skip
                   </button>
                 )}
@@ -2867,14 +3030,15 @@ export default function HighcardApp() {
             ) : (
               <div className="hc-shop-offers">
                 {openPack.choices.map((choice) => {
-                  if ("rank" in choice) {
+                  if ("rank" in choice || choice.kind === "card") {
+                    const cardObj = "rank" in choice ? choice : choice.card;
                     return (
                       <div key={choice.id} className="hc-shop-item" style={{ alignItems: "center" }}>
-                        <HighcardCard card={choice} compact disabled />
+                        <HighcardCard card={cardObj} compact disabled />
                         <button
                           type="button"
                           className="hc-btn-play sm"
-                          onClick={() => handlePickPackChoice(choice)}
+                          onClick={() => handlePickPackChoice(cardObj)}
                         >
                           Add to Deck
                         </button>
@@ -2926,11 +3090,14 @@ export default function HighcardApp() {
           <div className="hc-modal" style={{ maxWidth: "620px" }} onClick={(e) => e.stopPropagation()}>
             <div className="hc-modal-head">
               <strong>
-                Deck Viewer · Draw {run.drawPile.length} · Hand {run.hand.length} · Discard {run.discardPile.length}
+                Deck Viewer · Draw Pile ({run.drawPile.length}) · Hand ({run.hand.length}) · Discard ({run.discardPile.length})
               </strong>
               <button type="button" className="hc-btn-sub" onClick={() => setShowDeck(false)}>
                 Close
               </button>
+            </div>
+            <div className="hc-modal-foot" style={{ minHeight: "20px", color: "#fde68a" }}>
+              {inspectedDeckCard ?? "Hover, focus, or tap any card below to inspect its modifiers."}
             </div>
             {(["spades", "hearts", "clubs", "diamonds"] as const).map((suit) => {
               const suitCards = sortCards(
@@ -2966,6 +3133,9 @@ export default function HighcardApp() {
                             }`}
                             title={desc}
                             aria-label={desc}
+                            onMouseEnter={() => setInspectedDeckCard(desc)}
+                            onFocus={() => setInspectedDeckCard(desc)}
+                            onClick={() => setInspectedDeckCard(desc)}
                           >
                             {formatRank(c.rank)}
                             {c.edition !== "base" && <small className="hc-deck-tag">✦</small>}

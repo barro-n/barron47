@@ -1,4 +1,7 @@
+import { getCanvasBackupDir, writeDailyCanvasBackup } from "./canvas-backup.ts";
 import { readJsonSafe, statJsonFile, writeJsonAtomic } from "./json-store.ts";
+
+let lastBackedUpDateKey = "";
 
 export const CANVAS_WIDTH = 6000;
 export const CANVAS_HEIGHT = 4000;
@@ -121,6 +124,15 @@ function saveCanvasDoc(doc: CanvasDocument): void {
   canvasCache = stat
     ? { filePath, mtimeMs: stat.mtimeMs, size: stat.size, doc }
     : null;
+  const todayKey = new Date().toISOString().slice(0, 10);
+  if (lastBackedUpDateKey !== todayKey && doc.strokes.length > 0) {
+    try {
+      writeDailyCanvasBackup(getCanvasBackupDir(), doc);
+      lastBackedUpDateKey = todayKey;
+    } catch {
+      // Never fail live drawing writes if backup directory is unavailable.
+    }
+  }
 }
 
 export function getCanvasDelta(sinceSeq: number): {
@@ -263,6 +275,14 @@ export function deleteCanvasStroke(
 }
 
 export function clearCanvasDoc(): { resetAt: string } {
+  try {
+    const current = loadCanvasDoc({ strict: false });
+    if (current.strokes.length > 0) {
+      writeDailyCanvasBackup(getCanvasBackupDir(), current, { force: true });
+    }
+  } catch {
+    // Best-effort pre-clear snapshot
+  }
   const resetAt = new Date().toISOString();
   saveCanvasDoc({
     version: 1,
@@ -271,4 +291,14 @@ export function clearCanvasDoc(): { resetAt: string } {
     strokes: [],
   });
   return { resetAt };
+}
+
+export function restoreCanvasDocFromBackup(rawDoc: unknown): { ok: boolean; count: number } {
+  const normalized = normalizeCanvasDoc((rawDoc && typeof rawDoc === "object" ? rawDoc : null) as Partial<CanvasDocument> | null);
+  const resetAt = new Date().toISOString();
+  saveCanvasDoc({
+    ...normalized,
+    resetAt,
+  });
+  return { ok: true, count: normalized.strokes.length };
 }

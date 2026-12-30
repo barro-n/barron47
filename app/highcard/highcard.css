@@ -98,7 +98,9 @@
   padding: 10px;
   display: flex;
   flex-direction: column;
-  gap: 9px;
+  gap: 8px;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .hc-blind-card {
@@ -318,6 +320,49 @@
   display: block;
 }
 
+/* Custom game-styled scrollbars across Collection, Deck, Info, Shop & Table */
+.hc-root ::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.hc-root ::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.85);
+  border-radius: 4px;
+}
+
+.hc-root ::-webkit-scrollbar-thumb {
+  background: #475569;
+  border-radius: 4px;
+  border: 1px solid #1e293b;
+}
+
+.hc-root ::-webkit-scrollbar-thumb:hover {
+  background: #facc15;
+}
+
+.hc-root * {
+  scrollbar-width: thin;
+  scrollbar-color: #475569 rgba(15, 23, 42, 0.85);
+}
+
+/* Progressive visual themes by Ante & Boss Blind */
+.hc-root.ante-mid {
+  background: radial-gradient(circle at 60% 42%, #0f3d2e 0%, #08231a 60%, #05130e 100%);
+}
+
+.hc-root.ante-late {
+  background: radial-gradient(circle at 60% 42%, #3b2a0f 0%, #1c1408 60%, #0d0904 100%);
+}
+
+.hc-root.ante-endless {
+  background: radial-gradient(circle at 60% 42%, #241342 0%, #120924 60%, #080412 100%);
+}
+
+.hc-root.is-boss-blind {
+  box-shadow: inset 0 0 0 2px rgba(225, 29, 72, 0.55), inset 0 0 42px rgba(159, 18, 57, 0.25);
+}
+
 /* Non-blocking viewport-bounded pack tray (reachable at 100% zoom in 1024x660 & fullscreen) */
 .hc-pack-tray {
   position: fixed;
@@ -406,6 +451,8 @@
   justify-content: space-between;
   padding: 10px 14px 12px;
   min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
   gap: 8px;
 }
 
@@ -502,6 +549,8 @@
 }
 
 .hc-banner {
+  position: relative;
+  z-index: 98;
   background: rgba(0, 0, 0, 0.72);
   border: 1px solid #facc15;
   color: #fef08a;
@@ -595,6 +644,59 @@
     inset 0 0 0 1px rgba(255, 255, 255, 0.9),
     0 6px 0 #0f172a,
     0 12px 20px rgba(0, 0, 0, 0.48);
+}
+
+.hc-card-hover-tip {
+  display: none;
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: 210px;
+  padding: 6px 8px;
+  border-radius: 6px;
+  border: 1px solid #facc15;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 11px;
+  line-height: 1.3;
+  text-align: left;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.58);
+  pointer-events: none;
+  z-index: 85;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.hc-card:hover:has(.hc-card-hover-tip),
+.hc-card:focus-visible:has(.hc-card-hover-tip) {
+  z-index: 20;
+}
+
+.hc-card:hover .hc-card-hover-tip,
+.hc-card:focus-visible .hc-card-hover-tip {
+  display: flex;
+}
+
+.hc-card-hover-tip-title {
+  color: #fde047;
+  font-size: 11px;
+  font-weight: 700;
+  border-bottom: 1px solid rgba(250, 204, 21, 0.25);
+  padding-bottom: 2px;
+  margin-bottom: 1px;
+}
+
+.hc-card-hover-tip-line {
+  display: block;
+  color: #e2e8f0;
+  white-space: normal;
+}
+
+.hc-card-hover-tip-label {
+  color: #ffffff;
+  font-weight: 700;
 }
 
 .hc-card-frame {
@@ -1032,6 +1134,7 @@
 
 .hc-consumables {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   min-height: 92px;
   align-items: stretch;
@@ -1039,9 +1142,9 @@
 
 .hc-consumable {
   position: relative;
-  flex: 1 1 0;
-  min-width: 0;
-  max-width: 108px;
+  flex: 1 1 98px;
+  min-width: 96px;
+  max-width: 118px;
   border-radius: 8px;
   padding: 6px;
   display: flex;
@@ -1200,14 +1303,12 @@
 }
 
 .hc-root.hc-title-screen {
-  grid-template: minmax(min-content, 1fr) / minmax(0, 1fr);
-  place-items: safe center center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
   min-height: 0;
   height: 100%;
-  overflow-y: auto;
-  overflow-x: hidden;
-  /* Leave room for the part of the logo that extends above the panel. */
-  padding: 36px 12px 12px;
+  overflow: hidden;
+  padding: 22px 12px 10px;
   box-sizing: border-box;
 }
 
