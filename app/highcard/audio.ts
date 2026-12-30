@@ -2,20 +2,50 @@ let audioCtx: AudioContext | null = null;
 let sfxVolume = 0.75;
 let musicVolume = 0.35;
 let musicWanted = false;
-let bgmAudio: HTMLAudioElement | null = null;
+let bgmBuffer: AudioBuffer | null = null;
+let bgmLoadPromise: Promise<AudioBuffer | null> | null = null;
+let bgmSource: AudioBufferSourceNode | null = null;
+let bgmGain: GainNode | null = null;
 let autoplayUnlockAttached = false;
 
 const BGM_SRC = "/highcard/bgm.mp3";
+// Exact 32-bar beat-aligned loop points (skips 95ms leading silence, loops before bar 33 downbeat at 69.99s)
+const BGM_LOOP_START = 0.095;
+const BGM_LOOP_END = 69.985;
 
-function getBgmAudio(): HTMLAudioElement | null {
-  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
-  if (!bgmAudio) {
-    bgmAudio = new Audio(BGM_SRC);
-    bgmAudio.loop = true;
-    bgmAudio.preload = "auto";
-    bgmAudio.volume = Math.max(0, Math.min(1, musicVolume));
+function getBgmGain(ctx: AudioContext): GainNode {
+  if (bgmGain && bgmGain.context === ctx) return bgmGain;
+  bgmGain = ctx.createGain();
+  bgmGain.gain.value = Math.max(0, Math.min(1, musicVolume));
+  bgmGain.connect(ctx.destination);
+  return bgmGain;
+}
+
+function loadBgmBuffer(ctx: AudioContext): Promise<AudioBuffer | null> {
+  if (bgmBuffer) return Promise.resolve(bgmBuffer);
+  if (bgmLoadPromise) return bgmLoadPromise;
+  if (typeof fetch === "undefined") return Promise.resolve(null);
+  bgmLoadPromise = fetch(BGM_SRC)
+    .then((res) => (res.ok ? res.arrayBuffer() : null))
+    .then((buf) => (buf ? ctx.decodeAudioData(buf) : null))
+    .then((decoded) => {
+      if (decoded) bgmBuffer = decoded;
+      return decoded;
+    })
+    .catch(() => null);
+  return bgmLoadPromise;
+}
+
+function stopBgmSource() {
+  if (bgmSource) {
+    try {
+      bgmSource.stop();
+      bgmSource.disconnect();
+    } catch {
+      // Already stopped
+    }
+    bgmSource = null;
   }
-  return bgmAudio;
 }
 
 function detachAutoplayUnlock() {
@@ -38,21 +68,50 @@ function attachAutoplayUnlock() {
 }
 
 function syncBgmPlayback() {
-  const el = getBgmAudio();
-  if (!el) return;
-  el.volume = Math.max(0, Math.min(1, musicVolume));
+  const ctx = getCtx();
+  if (!ctx) return;
+  const gain = getBgmGain(ctx);
+  const targetVol = musicWanted ? Math.max(0, Math.min(1, musicVolume)) : 0;
+  gain.gain.setTargetAtTime(targetVol, ctx.currentTime, 0.02);
+
   if (!musicWanted || musicVolume <= 0.001) {
     detachAutoplayUnlock();
-    if (!el.paused) el.pause();
+    stopBgmSource();
     return;
   }
-  if (el.paused) {
-    void el.play().then(() => {
-      detachAutoplayUnlock();
-    }).catch(() => {
-      attachAutoplayUnlock();
-    });
+
+  if (ctx.state === "suspended") {
+    attachAutoplayUnlock();
+    void ctx.resume().then(() => {
+      if (ctx.state === "running") {
+        detachAutoplayUnlock();
+        syncBgmPlayback();
+      }
+    }).catch(() => {});
+    return;
   }
+
+  if (bgmSource) return;
+
+  void loadBgmBuffer(ctx).then((decoded) => {
+    if (!decoded || !musicWanted || musicVolume <= 0.001 || bgmSource) return;
+    if (ctx.state !== "running") {
+      attachAutoplayUnlock();
+      return;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = decoded;
+    src.loop = true;
+    const loopStart = Math.min(BGM_LOOP_START, Math.max(0, decoded.duration - 1));
+    const loopEnd = Math.min(BGM_LOOP_END, decoded.duration);
+    if (loopEnd > loopStart + 1) {
+      src.loopStart = loopStart;
+      src.loopEnd = loopEnd;
+    }
+    src.connect(getBgmGain(ctx));
+    src.start(0, loopStart);
+    bgmSource = src;
+  });
 }
 
 function getCtx(): AudioContext | null {

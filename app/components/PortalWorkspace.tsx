@@ -208,7 +208,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
-  const [minimizeResources, setMinimizeResources] = useState(true);
+  const [minimizeResources, setMinimizeResources] = useState(false);
   const desktopEffects = hydrated && !minimizeResources;
   const [sessionChecked, setSessionChecked] = useState(false);
   const [devMode, setDevMode] = useState(false);
@@ -523,7 +523,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         setWindows(restored);
         setFocusId(restored.filter((win) => !win.minimized).at(-1)?.id ?? null);
       }
-      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) !== "0"); }
+      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) === "1"); }
       catch { /* Default to minimal desktop if storage is unavailable. */ }
       setHydrated(true);
     });
