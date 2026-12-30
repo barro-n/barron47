@@ -72,14 +72,27 @@
   gap: 10px;
 }
 
+.portal-header::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -3px;
+  height: 3px;
+  background: #6d1a2c;
+  pointer-events: none;
+  z-index: 6;
+}
+
 .portal-brand-gif {
   height: 68px;
   width: auto;
   display: block;
   border: 0;
   margin: -6px 0 -26px;
+  clip-path: inset(0 0 19px 0);
   position: relative;
-  z-index: 5;
+  z-index: 1;
   pointer-events: none;
 }
 
@@ -902,57 +915,121 @@
   z-index: 52;
 }
 
+/* NYC Subway / MTA-style header codebase tickers */
+.portal-loc-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 8px;
+  margin-left: 10px;
+  flex-shrink: 1;
+  min-width: 0;
+}
+
 .portal-loc-ticker {
-  position: fixed;
-  right: 16px;
-  bottom: 46px;
-  z-index: 48;
-  width: min(260px, calc(100vw - 32px));
-  padding: 10px 12px;
-  background: #000000;
-  border: 1px solid #6d1a2c;
-  border-left: 3px solid #6d1a2c;
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  padding: 4px 10px;
+  background: #0b0b0d;
+  border: 1px solid #3730a3;
+  border-top: 2px solid #818cf8;
+  border-radius: 3px;
+  box-shadow: inset 0 1px 0 rgba(129, 140, 248, 0.16), 0 2px 6px rgba(0, 0, 0, 0.45);
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
   color: #ffffff;
-  font-family: Tahoma, Verdana, Arial, sans-serif;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+  max-width: min(360px, 42vw);
+  overflow: hidden;
+  flex-shrink: 1;
+}
+
+.portal-loc-ticker-sm {
+  max-width: min(210px, 24vw);
+  flex-shrink: 0;
+  opacity: 0;
+  transform: translateX(-6px);
+  pointer-events: none;
+  transition: opacity 180ms ease, transform 180ms ease;
+}
+
+.portal-loc-group:hover .portal-loc-ticker-sm,
+.portal-loc-group:focus-within .portal-loc-ticker-sm {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.portal-loc-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.portal-loc-bullet {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #4338ca 0%, #6d28d9 100%);
+  color: #ffffff;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  flex: 0 0 auto;
 }
 
 .portal-loc-kicker {
-  font-size: 9px;
-  font-weight: bold;
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
-  color: #d4d4d8;
-  margin-bottom: 3px;
-}
-
-.portal-loc-value {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  margin-bottom: 6px;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #f4f4f6;
 }
 
 .portal-loc-number {
-  font-size: 20px;
-  font-weight: bold;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 700;
   line-height: 1;
-  color: #ffffff;
+  letter-spacing: 0.02em;
+  color: #a5b4fc;
+  text-shadow: 0 0 8px rgba(109, 40, 217, 0.7);
   font-variant-numeric: tabular-nums;
 }
 
 .portal-loc-unit {
-  font-size: 11px;
-  color: #e8e8ec;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #a1a1aa;
 }
 
 .portal-loc-quote {
-  padding-top: 6px;
+  padding-top: 2px;
   border-top: 1px solid #27272a;
-  font-size: 11px;
+  font-size: 9px;
+  font-weight: 500;
   font-style: italic;
-  line-height: 1.35;
+  line-height: 1.2;
   color: #d4d4d8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.portal-loc-mobile-tab {
+  display: none;
+}
+
+@media (max-width: 960px) {
+  .portal-loc-ticker-sm {
+    display: none;
+  }
 }
 
 /* Keep desktop controls above falling flakes while full-screen apps retain the foreground. */
@@ -1168,7 +1245,16 @@
 }
 
 @media (max-width: 780px) {
+  .portal-root {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
   .portal-header {
+    position: relative;
+    z-index: 70 !important;
+    overflow: visible !important;
     flex-wrap: nowrap;
     padding: 7px 10px;
     gap: 8px;
@@ -1177,6 +1263,59 @@
   .portal-brand-wrap {
     min-width: 0;
     flex-shrink: 1;
+    overflow: visible !important;
+  }
+
+  .earth-globe-controls,
+  .portal-dev-switcher,
+  .portal-dev-toggle,
+  .portal-snow-ground-canvas,
+  .portal-hc-toast {
+    display: none !important;
+  }
+
+  .portal-loc-group {
+    margin-left: 6px;
+    gap: 0;
+  }
+
+  .portal-loc-mobile-tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 14px;
+    min-height: 28px;
+    padding: 0;
+    background: linear-gradient(180deg, #4338ca 0%, #6d28d9 100%);
+    border: 1px solid #3730a3;
+    border-top: 2px solid #818cf8;
+    border-radius: 3px;
+    color: #ffffff;
+    font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    line-height: 1;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+
+  .portal-loc-group:not(.is-mobile-open) .portal-loc-ticker {
+    display: none;
+  }
+
+  .portal-loc-group.is-mobile-open .portal-loc-ticker {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    z-index: 75;
+    max-width: none;
+    width: 100%;
+    border-radius: 0;
+    border-left: none;
+    border-right: none;
+    padding: 6px 12px;
+    box-shadow: 0 6px 16px rgba(0, 0, 0, 0.55);
   }
 
   .portal-brand-logo {
@@ -1226,11 +1365,19 @@
     height: 20px;
   }
 
+  .portal-rail ul {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
+  }
+
   .portal-page {
-    flex: 0 0 auto;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
     grid-template-columns: 1fr;
-    padding: 10px 10px 10px;
-    gap: 10px;
+    padding: 8px 10px;
+    gap: 8px;
   }
 
   .portal-rail {
@@ -1238,9 +1385,9 @@
   }
 
   .portal-rail ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 4px 12px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 4px 10px;
     margin-bottom: 8px;
   }
 
@@ -1262,14 +1409,15 @@
   }
 
   .portal-footer {
+    position: static !important;
     margin-top: auto;
     flex-direction: row;
-    flex-wrap: wrap;
+    flex-wrap: nowrap;
     justify-content: space-between;
     align-items: center;
-    gap: 10px;
-    padding: 10px 12px max(10px, env(safe-area-inset-bottom));
-    font-size: 11px;
+    gap: 4px;
+    padding: 6px 8px max(6px, env(safe-area-inset-bottom));
+    font-size: 10px;
     white-space: nowrap;
   }
 
@@ -1277,9 +1425,22 @@
     display: none;
   }
 
+  .portal-footer-actions,
+  .portal-footer-end {
+    flex-wrap: nowrap;
+    gap: 4px;
+  }
+
   .portal-footer-btn {
+    padding: 3px 6px;
+    font-size: 10px;
     white-space: nowrap;
     flex-shrink: 0;
+  }
+
+  .portal-footer-credit {
+    font-size: 10px;
+    white-space: nowrap;
   }
 
   /* Full-screen app windows on mobile — hide the window manager bar and show only a compact close button */
@@ -1351,18 +1512,21 @@
     display: none;
   }
 
-  /* Mobile-friendly Site Chat dock */
+  /* Mobile-friendly Site Chat dock — focused bottom-right above footer */
   .win-chat {
-    right: 8px;
-    bottom: calc(36px + max(10px, env(safe-area-inset-bottom)));
-    left: 8px;
-    width: auto !important;
-    max-height: 58dvh;
+    position: fixed !important;
+    right: 8px !important;
+    bottom: calc(36px + max(6px, env(safe-area-inset-bottom))) !important;
+    left: auto !important;
+    width: min(320px, calc(100vw - 16px)) !important;
+    max-height: 44dvh;
+    margin: 0 !important;
+    z-index: 50;
   }
 
   .win-chat.minimized {
-    left: auto;
-    right: 8px;
+    left: auto !important;
+    right: 8px !important;
     width: auto !important;
     min-width: 132px;
   }
@@ -1404,6 +1568,67 @@
 
 /* Full-screen app windows with close-only button on landscape phones */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
+  .portal-root {
+    height: 100dvh;
+    max-height: 100dvh;
+    overflow: hidden;
+  }
+
+  .portal-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding: 6px 8px;
+  }
+
+  .portal-rail {
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  .earth-globe-controls,
+  .portal-hc-toast,
+  .portal-dev-switcher,
+  .portal-dev-toggle,
+  .portal-snow-ground-canvas {
+    display: none !important;
+  }
+
+  .portal-footer {
+    position: static !important;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 10px max(4px, env(safe-area-inset-bottom));
+  }
+
+  .portal-footer-brand {
+    display: none;
+  }
+
+  .portal-footer-btn {
+    padding: 3px 6px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+
+  .win-chat {
+    position: fixed !important;
+    right: 8px !important;
+    bottom: calc(30px + max(4px, env(safe-area-inset-bottom))) !important;
+    left: auto !important;
+    width: min(300px, 44vw) !important;
+    max-height: calc(100dvh - 104px) !important;
+    margin: 0 !important;
+    z-index: 50;
+  }
+
+  .win-chat.minimized {
+    width: auto !important;
+    min-width: 132px;
+  }
+
   .win-app {
     left: 0 !important;
     top: 0 !important;

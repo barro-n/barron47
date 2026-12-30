@@ -136,19 +136,19 @@ function AppBody({
 }
 
 const CODEBASE_LOC = 87412;
+const HANDWRITTEN_LOC = 105;
 
-function CodebaseLocTicker() {
+function useCountUp(target: number, duration = 2200): number {
   const [displayed, setDisplayed] = useState(0);
 
   useEffect(() => {
     const start = performance.now();
-    const duration = 900;
     let rafId = 0;
 
     const tick = (now: number) => {
       const progress = Math.min(1, (now - start) / duration);
       const eased = 1 - Math.pow(1 - progress, 3);
-      setDisplayed(Math.round(CODEBASE_LOC * eased));
+      setDisplayed(Math.round(target * eased));
       if (progress < 1) {
         rafId = window.requestAnimationFrame(tick);
       }
@@ -156,19 +156,49 @@ function CodebaseLocTicker() {
 
     rafId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(rafId);
-  }, []);
+  }, [target, duration]);
+
+  return displayed;
+}
+
+function CodebaseLocTicker() {
+  const totalLines = useCountUp(CODEBASE_LOC, 2200);
+  const handwrittenLines = useCountUp(HANDWRITTEN_LOC, 2200);
+  const [mobileOpen, setMobileOpen] = useState(false);
 
   return (
-    <aside className="portal-loc-ticker" aria-label="barron47 codebase lines of code">
-      <div className="portal-loc-kicker">barron47 codebase</div>
-      <div className="portal-loc-value">
-        <span className="portal-loc-number">{displayed.toLocaleString("en-US")}</span>
-        <span className="portal-loc-unit">lines of code</span>
+    <div className={`portal-loc-group${mobileOpen ? " is-mobile-open" : ""}`}>
+      <button
+        type="button"
+        className="portal-loc-mobile-tab"
+        aria-expanded={mobileOpen}
+        aria-label={mobileOpen ? "Collapse codebase ticker" : "Expand codebase ticker"}
+        onClick={() => setMobileOpen((prev) => !prev)}
+      >
+        <span aria-hidden="true">{mobileOpen ? "‹" : "›"}</span>
+      </button>
+
+      <div className="portal-loc-ticker" aria-label="barron47 codebase lines of code">
+        <div className="portal-loc-top">
+          <span className="portal-loc-bullet" aria-hidden="true">L</span>
+          <span className="portal-loc-kicker">barron47 codebase:</span>
+          <span className="portal-loc-number">{totalLines.toLocaleString("en-US")}</span>
+          <span className="portal-loc-unit">LINES</span>
+        </div>
+        <div className="portal-loc-quote">
+          &ldquo;The more lines of code the better&rdquo; - Elon Musk
+        </div>
       </div>
-      <div className="portal-loc-quote">
-        &ldquo;The more lines of code the better&rdquo; - Elon Musk
+
+      <div className="portal-loc-ticker portal-loc-ticker-sm" aria-label="hand written lines of code">
+        <div className="portal-loc-top">
+          <span className="portal-loc-bullet" aria-hidden="true">H</span>
+          <span className="portal-loc-kicker">hand written:</span>
+          <span className="portal-loc-number">{handwrittenLines.toLocaleString("en-US")}</span>
+          <span className="portal-loc-unit">LINES</span>
+        </div>
       </div>
-    </aside>
+    </div>
   );
 }
 
@@ -602,6 +632,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             className="portal-brand-gif"
             />
           )}
+          <CodebaseLocTicker />
         </div>
         <div className="portal-header-links">
           <button
@@ -856,8 +887,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       })}
 
       <SiteChat />
-
-      {hydrated && minimizeResources && <CodebaseLocTicker />}
 
       {desktopEffects && showcardSlides.length > 0 && (() => {
         const activeIdx = promoSlide % showcardSlides.length;

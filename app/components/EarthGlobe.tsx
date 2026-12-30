@@ -196,6 +196,8 @@ export default function EarthGlobe() {
   const [stories, setStories] = useState<GlobeNewsStory[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
   const [newsEnabled, setNewsEnabled] = useState(true);
+  const [isMobileViewport, setIsMobileViewport] = useState(false);
+  const effectiveNewsEnabled = newsEnabled && !isMobileViewport;
   const [mapReady, setMapReady] = useState(false);
   const [lincolnStories, setLincolnStories] = useState<LincolnNewsItem[]>([]);
   const [nearLincoln, setNearLincoln] = useState(false);
@@ -207,6 +209,17 @@ export default function EarthGlobe() {
   const newsEnabledRef = useRef(true);
 
   useEffect(() => {
+    const syncViewport = () => {
+      const isPortraitMobile = window.innerWidth <= 780;
+      const isLandscapeMobile = window.innerHeight <= 540 && window.matchMedia("(pointer: coarse)").matches;
+      setIsMobileViewport(isPortraitMobile || isLandscapeMobile);
+    };
+    syncViewport();
+    window.addEventListener("resize", syncViewport);
+    return () => window.removeEventListener("resize", syncViewport);
+  }, []);
+
+  useEffect(() => {
     storiesRef.current = stories;
   }, [stories]);
 
@@ -215,8 +228,8 @@ export default function EarthGlobe() {
   }, [visibleIds]);
 
   useEffect(() => {
-    newsEnabledRef.current = newsEnabled;
-  }, [newsEnabled]);
+    newsEnabledRef.current = effectiveNewsEnabled;
+  }, [effectiveNewsEnabled]);
 
   const setLeaderRef = useCallback(
     (id: string, key: keyof LeaderLineRefs, el: SVGElement | null) => {
@@ -514,6 +527,7 @@ export default function EarthGlobe() {
     const container = wrapRef.current;
     if (!container) return;
 
+    const isMobileInit = window.innerWidth <= 780;
     const map = new maplibregl.Map({
       container,
       style: {
@@ -553,6 +567,9 @@ export default function EarthGlobe() {
             id: "dark-labels-layer",
             type: "raster",
             source: "esri-dark-labels",
+            layout: {
+              visibility: isMobileInit ? "none" : "visible",
+            },
             paint: {
               "raster-saturation": -1,
               "raster-contrast": 0.25,
@@ -561,9 +578,9 @@ export default function EarthGlobe() {
           },
         ],
       },
-      center: DEFAULT_CENTER,
-      zoom: DEFAULT_ZOOM,
-      minZoom: 1.2,
+      center: isMobileInit ? [-40, 46] : DEFAULT_CENTER,
+      zoom: isMobileInit ? 0.9 : DEFAULT_ZOOM,
+      minZoom: isMobileInit ? 0.6 : 1.2,
       maxZoom: 16,
       attributionControl: false,
     });
@@ -741,10 +758,19 @@ export default function EarthGlobe() {
       });
     }
 
-    const visibility = newsEnabled && stories.length > 0 ? "visible" : "none";
+    const visibility = effectiveNewsEnabled && stories.length > 0 ? "visible" : "none";
     for (const layerId of [NEWS_GLOW_LAYER_ID, NEWS_CORE_LAYER_ID, NEWS_HIT_LAYER_ID]) {
       if (map.getLayer(layerId)) {
         map.setLayoutProperty(layerId, "visibility", visibility);
+      }
+    }
+    const labelVisibility = isMobileViewport ? "none" : "visible";
+    if (map.getLayer("dark-labels-layer")) {
+      map.setLayoutProperty("dark-labels-layer", "visibility", labelVisibility);
+    }
+    for (const layer of map.getStyle()?.layers ?? []) {
+      if (layer.type === "symbol" && !layer.id.startsWith("earth-news")) {
+        map.setLayoutProperty(layer.id, "visibility", labelVisibility);
       }
     }
 
@@ -752,13 +778,13 @@ export default function EarthGlobe() {
     return () => {
       window.cancelAnimationFrame(raf);
     };
-  }, [mapReady, newsEnabled, stories, updateOverlay]);
+  }, [mapReady, effectiveNewsEnabled, isMobileViewport, stories, updateOverlay]);
 
   // Re-position overlays whenever the visible ID list or toggle updates
   useEffect(() => {
     const raf = window.requestAnimationFrame(() => updateOverlay());
     return () => window.cancelAnimationFrame(raf);
-  }, [visibleIds, newsEnabled, updateOverlay]);
+  }, [visibleIds, effectiveNewsEnabled, updateOverlay]);
 
   const storyMap = new Map(stories.map((s) => [s.id, s]));
   const visibleStories = visibleIds
@@ -774,7 +800,7 @@ export default function EarthGlobe() {
         aria-label="Interactive 3D Earth globe"
       />
 
-      {newsEnabled && nearLincoln && lincolnStories.length > 0 ? (
+      {effectiveNewsEnabled && nearLincoln && lincolnStories.length > 0 ? (
         <aside className="earth-lincoln-news" aria-label="Local Lincoln, Nebraska news">
           <div className="earth-lincoln-head">
             <span className="earth-news-country">LINCOLN, NE</span>
@@ -841,7 +867,7 @@ export default function EarthGlobe() {
       </svg>
 
       {/* Up to 3 simultaneously visible story callout cards anchored near their subject countries */}
-      {newsEnabled &&
+      {effectiveNewsEnabled &&
         visibleStories.map((story) => {
           const relativeTime = formatRelativeTime(story.pubDate);
           return (
