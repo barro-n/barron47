@@ -415,18 +415,14 @@ export default function IptvApp() {
     }, 8000);
   }, [pinnedChannel, tunePinned]);
 
-  const togglePlay = useCallback(() => {
+  const startPlayback = useCallback(() => {
     const video = videoRef.current;
     if (!video) return;
     if (video.paused) {
       userPausedRef.current = false;
       void video.play().catch(() => undefined);
-    } else {
-      userPausedRef.current = true;
-      clearStallTimer();
-      video.pause();
     }
-  }, [clearStallTimer]);
+  }, []);
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current;
@@ -596,15 +592,10 @@ export default function IptvApp() {
             if (playing) setControlsVisible(false);
           }}
           onClick={() => {
-            const isTouch =
-              typeof window !== "undefined" &&
-              window.matchMedia?.("(pointer: coarse)").matches;
-            if (isTouch && !controlsVisible && playing) {
-              scheduleHideControls();
-              return;
-            }
             scheduleHideControls();
-            togglePlay();
+            if (!playing) {
+              startPlayback();
+            }
           }}
           onDoubleClick={toggleFullscreen}
         >
@@ -697,23 +688,18 @@ export default function IptvApp() {
           <div className="svp-controls" onClick={(e) => e.stopPropagation()}>
             <div className="svp-bar-row">
               <div className="svp-group">
-                <button
-                  type="button"
-                  className="svp-btn"
-                  onClick={togglePlay}
-                  aria-label={playing ? "Pause" : "Play"}
-                >
-                  {playing ? (
-                    <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-                      <rect x="6" y="5" width="4" height="14" rx="1" />
-                      <rect x="14" y="5" width="4" height="14" rx="1" />
-                    </svg>
-                  ) : (
+                {!playing ? (
+                  <button
+                    type="button"
+                    className="svp-btn"
+                    onClick={startPlayback}
+                    aria-label="Play"
+                  >
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
                       <path d="M8 5v14l11-7z" />
                     </svg>
-                  )}
-                </button>
+                  </button>
+                ) : null}
 
                 <div className="svp-volume">
                   <button

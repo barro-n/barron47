@@ -236,13 +236,14 @@
 }
 
 .iptv-btn.is-accent {
-  background: #6d1a2c;
-  border-color: #6d1a2c;
+  background: #ff1ea1;
+  border-color: #ff1ea1;
   color: #ffffff;
 }
 
 .iptv-btn.is-accent:hover:not(:disabled) {
-  background: #842137;
+  background: #e0158e;
+  border-color: #e0158e;
 }
 
 .iptv-layout {
@@ -618,7 +619,7 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   color: #ffffff;
-  background: #6d1a2c;
+  background: #ff1ea1;
   padding: 2px 6px;
   border-radius: 3px;
 }
@@ -1063,8 +1064,8 @@
   margin-left: 6px;
   padding: 2px 8px;
   border-radius: 4px;
-  background: rgba(109, 26, 44, 0.9);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 30, 161, 0.22);
+  border: 1px solid rgba(255, 30, 161, 0.65);
   color: #ffffff;
   font-size: 11px;
   font-weight: 800;
@@ -1078,9 +1079,22 @@
   width: 7px;
   height: 7px;
   border-radius: 999px;
-  background: #ff2e55;
-  box-shadow: 0 0 8px rgba(255, 46, 85, 0.9);
+  background: #ff1ea1;
+  box-shadow: 0 0 8px rgba(255, 30, 161, 0.9);
   animation: iptv-live-pulse 1.6s ease-in-out infinite;
+}
+
+.iptv-root .svp-vol-slider {
+  accent-color: #ff1ea1;
+}
+
+.iptv-root .svp-btn:hover {
+  color: #ff1ea1;
+}
+
+.iptv-root .svp-btn:focus-visible {
+  outline: 2px solid #ff1ea1;
+  outline-offset: 2px;
 }
 
 @keyframes iptv-live-pulse {
