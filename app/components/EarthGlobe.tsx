@@ -181,6 +181,10 @@ function buildNewsGeoJson(
   };
 }
 
+// Feature flags: keep news tech intact so it can be re-enabled easily later.
+const GLOBE_NEWS_ENABLED = false;
+const GLOBE_LABELS_ENABLED = false;
+
 export default function EarthGlobe() {
   const starsRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -195,9 +199,9 @@ export default function EarthGlobe() {
 
   const [stories, setStories] = useState<GlobeNewsStory[]>([]);
   const [visibleIds, setVisibleIds] = useState<string[]>([]);
-  const [newsEnabled, setNewsEnabled] = useState(true);
+  const [newsEnabled, setNewsEnabled] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState(false);
-  const effectiveNewsEnabled = newsEnabled && !isMobileViewport;
+  const effectiveNewsEnabled = GLOBE_NEWS_ENABLED && newsEnabled && !isMobileViewport;
   const [mapReady, setMapReady] = useState(false);
   const [lincolnStories, setLincolnStories] = useState<LincolnNewsItem[]>([]);
   const [nearLincoln, setNearLincoln] = useState(false);
@@ -542,14 +546,18 @@ export default function EarthGlobe() {
             tileSize: 256,
             maxzoom: 16,
           },
-          "esri-dark-labels": {
-            type: "raster",
-            tiles: [
-              "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
-            ],
-            tileSize: 256,
-            maxzoom: 16,
-          },
+          ...(GLOBE_LABELS_ENABLED
+            ? {
+                "esri-dark-labels": {
+                  type: "raster" as const,
+                  tiles: [
+                    "https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Dark_Gray_Reference/MapServer/tile/{z}/{y}/{x}",
+                  ],
+                  tileSize: 256,
+                  maxzoom: 16,
+                },
+              }
+            : {}),
         },
         layers: [
           {
@@ -563,19 +571,20 @@ export default function EarthGlobe() {
               "raster-brightness-max": 0.95,
             },
           },
-          {
-            id: "dark-labels-layer",
-            type: "raster",
-            source: "esri-dark-labels",
-            layout: {
-              visibility: isMobileInit ? "none" : "visible",
-            },
-            paint: {
-              "raster-saturation": -1,
-              "raster-contrast": 0.25,
-              "raster-opacity": 0.95,
-            },
-          },
+          ...(GLOBE_LABELS_ENABLED
+            ? [
+                {
+                  id: "dark-labels-layer",
+                  type: "raster" as const,
+                  source: "esri-dark-labels",
+                  paint: {
+                    "raster-saturation": -1,
+                    "raster-contrast": 0.25,
+                    "raster-opacity": 0.95,
+                  },
+                },
+              ]
+            : []),
         ],
       },
       center: isMobileInit ? [-40, 46] : DEFAULT_CENTER,
@@ -764,7 +773,7 @@ export default function EarthGlobe() {
         map.setLayoutProperty(layerId, "visibility", visibility);
       }
     }
-    const labelVisibility = isMobileViewport ? "none" : "visible";
+    const labelVisibility = GLOBE_LABELS_ENABLED ? "visible" : "none";
     if (map.getLayer("dark-labels-layer")) {
       map.setLayoutProperty("dark-labels-layer", "visibility", labelVisibility);
     }

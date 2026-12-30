@@ -180,7 +180,7 @@ function CodebaseLocTicker() {
 
       <div className="portal-loc-ticker" aria-label="barron47 codebase lines of code">
         <div className="portal-loc-top">
-          <span className="portal-loc-bullet" aria-hidden="true">L</span>
+          <span className="portal-loc-bullet" aria-hidden="true" />
           <span className="portal-loc-kicker">barron47 codebase:</span>
           <span className="portal-loc-number">{totalLines.toLocaleString("en-US")}</span>
           <span className="portal-loc-unit">LINES</span>

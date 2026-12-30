@@ -910,6 +910,10 @@
   gap: 10px;
 }
 
+.earth-globe-controls {
+  display: none !important;
+}
+
 .portal-resource-toggle {
   position: relative;
   z-index: 52;
