@@ -2202,6 +2202,19 @@
   .hc-consumable:focus-within > .hc-joker-desc {
     display: block;
   }
+
+  .hc-joker:last-child > .hc-joker-desc,
+  .hc-consumable:last-child > .hc-joker-desc {
+    left: auto;
+    right: 0;
+    transform: none;
+  }
+
+  .hc-joker:first-child > .hc-joker-desc {
+    left: 0;
+    right: auto;
+    transform: none;
+  }
 }
 
 /* Additional polish: tactile card/shop lifts, living title screen & reduced-motion respect */

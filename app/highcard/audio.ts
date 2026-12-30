@@ -1,10 +1,59 @@
 let audioCtx: AudioContext | null = null;
-let musicBus: GainNode | null = null;
 let sfxVolume = 0.75;
 let musicVolume = 0.35;
-let musicTimer: number | null = null;
-let musicStep = 0;
-let musicBossMode = false;
+let musicWanted = false;
+let bgmAudio: HTMLAudioElement | null = null;
+let autoplayUnlockAttached = false;
+
+const BGM_SRC = "/highcard/bgm.mp3";
+
+function getBgmAudio(): HTMLAudioElement | null {
+  if (typeof window === "undefined" || typeof Audio === "undefined") return null;
+  if (!bgmAudio) {
+    bgmAudio = new Audio(BGM_SRC);
+    bgmAudio.loop = true;
+    bgmAudio.preload = "auto";
+    bgmAudio.volume = Math.max(0, Math.min(1, musicVolume));
+  }
+  return bgmAudio;
+}
+
+function detachAutoplayUnlock() {
+  if (!autoplayUnlockAttached || typeof window === "undefined") return;
+  autoplayUnlockAttached = false;
+  window.removeEventListener("pointerdown", handleAutoplayUnlock);
+  window.removeEventListener("keydown", handleAutoplayUnlock);
+}
+
+function handleAutoplayUnlock() {
+  detachAutoplayUnlock();
+  syncBgmPlayback();
+}
+
+function attachAutoplayUnlock() {
+  if (autoplayUnlockAttached || typeof window === "undefined") return;
+  autoplayUnlockAttached = true;
+  window.addEventListener("pointerdown", handleAutoplayUnlock, { passive: true });
+  window.addEventListener("keydown", handleAutoplayUnlock, { passive: true });
+}
+
+function syncBgmPlayback() {
+  const el = getBgmAudio();
+  if (!el) return;
+  el.volume = Math.max(0, Math.min(1, musicVolume));
+  if (!musicWanted || musicVolume <= 0.001) {
+    detachAutoplayUnlock();
+    if (!el.paused) el.pause();
+    return;
+  }
+  if (el.paused) {
+    void el.play().then(() => {
+      detachAutoplayUnlock();
+    }).catch(() => {
+      attachAutoplayUnlock();
+    });
+  }
+}
 
 function getCtx(): AudioContext | null {
   if (typeof window === "undefined") return null;
@@ -23,31 +72,6 @@ function getCtx(): AudioContext | null {
     void audioCtx.resume().catch(() => {});
   }
   return audioCtx;
-}
-
-/** Shared smoothed + gently compressed bus for music so overlapping chords never clip or crackle. */
-function getMusicBus(ctx: AudioContext): GainNode {
-  if (musicBus && musicBus.context === ctx) return musicBus;
-  const lp = ctx.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.value = 2200;
-  lp.Q.value = 0.5;
-
-  const comp = ctx.createDynamicsCompressor();
-  comp.threshold.value = -18;
-  comp.knee.value = 18;
-  comp.ratio.value = 4;
-  comp.attack.value = 0.02;
-  comp.release.value = 0.25;
-
-  const master = ctx.createGain();
-  master.gain.value = 0.85;
-
-  master.connect(lp);
-  lp.connect(comp);
-  comp.connect(ctx.destination);
-  musicBus = master;
-  return master;
 }
 
 function playTone(
@@ -115,84 +139,6 @@ function playNoise(
   source.stop(now + duration + 0.02);
 }
 
-// Late-night casino lounge progression (Dm9 -> G13 -> Cmaj9 -> A7alt)
-const LOUNGE_CHORDS: readonly number[][] = [
-  [146.83, 220.0, 261.63, 329.63, 440.0],
-  [196.0, 246.94, 329.63, 392.0, 493.88],
-  [130.81, 196.0, 246.94, 293.66, 392.0],
-  [110.0, 164.81, 207.65, 261.63, 329.63],
-];
-
-const BASS_ROOTS: readonly number[] = [73.42, 98.0, 65.41, 55.0];
-
-function playMusicBar() {
-  if (musicVolume <= 0.001) return;
-  const ctx = getCtx();
-  if (!ctx || ctx.state !== "running") return;
-
-  const bus = getMusicBus(ctx);
-  const idx = musicStep % LOUNGE_CHORDS.length;
-  const chord = LOUNGE_CHORDS[idx];
-  const bass = BASS_ROOTS[idx];
-  musicStep += 1;
-
-  const now = ctx.currentTime + 0.02;
-  const barLen = musicBossMode ? 2.0 : 2.5;
-  const cutoff = musicBossMode ? 920 : 640;
-
-  // Warm pad chord layer with smooth attack and zero-crossing release
-  chord.slice(0, 4).forEach((freq, i) => {
-    const osc = ctx.createOscillator();
-    const filter = ctx.createBiquadFilter();
-    const gain = ctx.createGain();
-    osc.type = i === 0 ? "triangle" : "sine";
-    osc.frequency.setValueAtTime(freq, now);
-    filter.type = "lowpass";
-    filter.frequency.setValueAtTime(cutoff, now);
-    const peak = (i === 0 ? 0.045 : 0.024) * musicVolume;
-    gain.gain.setValueAtTime(0, now);
-    gain.gain.linearRampToValueAtTime(peak, now + 0.35);
-    gain.gain.linearRampToValueAtTime(peak * 0.6, now + barLen * 0.55);
-    gain.gain.linearRampToValueAtTime(0, now + barLen);
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(bus);
-    osc.start(now);
-    osc.stop(now + barLen + 0.04);
-  });
-
-  // Smooth bass pulse (beats 1 & 3)
-  [0, barLen * 0.5].forEach((offset, beat) => {
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = "sine";
-    osc.frequency.setValueAtTime(beat === 0 ? bass : bass * 1.122, now + offset);
-    const peak = 0.062 * musicVolume;
-    gain.gain.setValueAtTime(0, now + offset);
-    gain.gain.linearRampToValueAtTime(peak, now + offset + 0.08);
-    gain.gain.linearRampToValueAtTime(0, now + offset + barLen * 0.44);
-    osc.connect(gain);
-    gain.connect(bus);
-    osc.start(now + offset);
-    osc.stop(now + offset + barLen * 0.48);
-  });
-
-  // Soft bell-like sparkle note (sine only, smooth envelope)
-  const arpFreq = chord[3 + (musicStep % 2)];
-  const arpAt = now + barLen * 0.62;
-  const arp = ctx.createOscillator();
-  const arpGain = ctx.createGain();
-  arp.type = "sine";
-  arp.frequency.setValueAtTime(arpFreq * 2, arpAt);
-  arpGain.gain.setValueAtTime(0, arpAt);
-  arpGain.gain.linearRampToValueAtTime(0.016 * musicVolume, arpAt + 0.04);
-  arpGain.gain.linearRampToValueAtTime(0, arpAt + 0.52);
-  arp.connect(arpGain);
-  arpGain.connect(bus);
-  arp.start(arpAt);
-  arp.stop(arpAt + 0.56);
-}
-
 export const highcardAudio = {
   setSfxVolume(vol: number) {
     if (!Number.isFinite(vol)) return;
@@ -201,28 +147,18 @@ export const highcardAudio = {
   setMusicVolume(vol: number) {
     if (!Number.isFinite(vol)) return;
     musicVolume = Math.max(0, Math.min(1, vol));
-    if (musicVolume <= 0.001) {
-      this.stopMusic();
-    }
+    syncBgmPlayback();
   },
   setMusicIntensity(boss: boolean) {
-    if (musicBossMode === boss) return;
-    musicBossMode = boss;
-    if (musicTimer !== null) {
-      this.stopMusic();
-      this.startMusic();
-    }
+    void boss;
   },
   startMusic() {
-    if (typeof window === "undefined" || musicTimer !== null || musicVolume <= 0.001) return;
-    playMusicBar();
-    musicTimer = window.setInterval(playMusicBar, musicBossMode ? 1950 : 2450);
+    musicWanted = true;
+    syncBgmPlayback();
   },
   stopMusic() {
-    if (musicTimer !== null && typeof window !== "undefined") {
-      window.clearInterval(musicTimer);
-      musicTimer = null;
-    }
+    musicWanted = false;
+    syncBgmPlayback();
   },
   select(up: boolean) {
     playTone(up ? 520 : 390, 0.055, "triangle", 0.06, up ? 640 : 320);
@@ -325,55 +261,10 @@ export const highcardAudio = {
     });
   },
   setMusic(enabled: boolean, mood: MusicMood) {
-    updateMusicLoop(enabled, mood);
+    void mood;
+    musicWanted = enabled;
+    syncBgmPlayback();
   },
 };
 
 export type MusicMood = "menu" | "shop" | "play" | "boss" | "endless";
-
-const MOOD_PATTERNS: Record<MusicMood, { stepMs: number; notes: readonly number[]; bass: readonly number[]; wave: OscillatorType }> = {
-  menu: { stepMs: 420, notes: [261.63, 329.63, 392.0, 493.88, 392.0, 329.63, 293.66, 392.0], bass: [130.81, 0, 146.83, 0], wave: "sine" },
-  shop: { stepMs: 360, notes: [293.66, 349.23, 440.0, 523.25, 440.0, 349.23, 329.63, 392.0], bass: [146.83, 0, 164.81, 0], wave: "triangle" },
-  play: { stepMs: 310, notes: [261.63, 311.13, 392.0, 466.16, 392.0, 311.13, 293.66, 349.23], bass: [130.81, 130.81, 155.56, 146.83], wave: "triangle" },
-  boss: { stepMs: 240, notes: [220.0, 261.63, 311.13, 329.63, 261.63, 220.0, 196.0, 246.94], bass: [110.0, 110.0, 98.0, 103.83], wave: "sawtooth" },
-  endless: { stepMs: 220, notes: [329.63, 392.0, 493.88, 587.33, 659.25, 587.33, 493.88, 392.0], bass: [164.81, 196.0, 146.83, 185.0], wave: "triangle" },
-};
-
-let musicActive = false;
-let currentMood: MusicMood = "menu";
-
-function stopMusicLoop() {
-  if (musicTimer !== null) {
-    window.clearInterval(musicTimer);
-    musicTimer = null;
-  }
-  musicActive = false;
-}
-
-function tickMusic() {
-  if (!musicActive) return;
-  const ctx = getCtx();
-  if (!ctx || ctx.state === "suspended") return;
-  const pat = MOOD_PATTERNS[currentMood];
-  const note = pat.notes[musicStep % pat.notes.length];
-  const bass = pat.bass[musicStep % pat.bass.length];
-  const gainScale = currentMood === "boss" ? 0.014 : 0.018;
-  if (note > 0) playTone(note, pat.stepMs / 1100, pat.wave, gainScale);
-  if (bass > 0 && musicStep % 2 === 0) playTone(bass, pat.stepMs / 750, "sine", 0.024);
-  musicStep += 1;
-}
-
-function updateMusicLoop(enabled: boolean, mood: MusicMood) {
-  if (typeof window === "undefined") return;
-  if (!enabled) {
-    stopMusicLoop();
-    return;
-  }
-  if (musicActive && currentMood === mood) return;
-  stopMusicLoop();
-  currentMood = mood;
-  musicActive = true;
-  musicStep = 0;
-  const pat = MOOD_PATTERNS[mood];
-  musicTimer = window.setInterval(tickMusic, pat.stepMs);
-}

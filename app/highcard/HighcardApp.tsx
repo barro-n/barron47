@@ -2177,11 +2177,6 @@ export default function HighcardApp() {
                       }
                       dragJokerIdx.current = null;
                     }}
-                    title={
-                      joker.faceDown
-                        ? "Hidden by Amber Acorn (drag to reorder)"
-                        : `${def.name}${joker.edition !== "base" ? ` (${joker.edition})` : ""} — ${def.description}`
-                    }
                   >
                     {pop && <span className={`hc-popup tone-${pop.tone}`}>{pop.label}</span>}
                     {joker.faceDown ? (
