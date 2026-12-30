@@ -44,7 +44,7 @@ export function isCardDebuffedByBoss(card: Card, bossBlind?: BossBlindId | null)
  * Resolve Blueprint / Brainstorm copying chains with cycle protection.
  * Returns the effective JokerId being triggered, or null if it copies nothing / loops.
  */
-function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId | null {
+export function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId | null {
   const visited = new Set<number>();
   let cursor = index;
 
@@ -65,27 +65,132 @@ function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId | null
   return null;
 }
 
+/** Jokers whose abilities cannot be copied by Blueprint or Brainstorm. */
+const NON_COPYABLE_JOKERS: ReadonlySet<JokerId> = new Set<JokerId>([
+  "chicot",
+  "perkeo",
+  "golden_joker",
+  "delayed_gratification",
+  "faceless_joker",
+  "egg",
+  "cloud_9",
+  "rocket",
+  "mail_in_rebate",
+  "satellite",
+  "to_the_moon",
+  "chaos_the_clown",
+  "splash",
+  "four_fingers",
+  "shortcut",
+  "oops_all_6s",
+]);
+
+export type CopyCompatibility = "compatible" | "incompatible" | "none";
+
+/**
+ * Determine whether a Blueprint or Brainstorm at `index` currently copies a valid Joker.
+ */
+export function getCopyCompatibility(jokers: Joker[], index: number): CopyCompatibility {
+  const joker = jokers[index];
+  if (!joker || (joker.id !== "blueprint" && joker.id !== "brainstorm")) return "none";
+  const targetId = resolveEffectiveJokerId(jokers, index);
+  if (!targetId || NON_COPYABLE_JOKERS.has(targetId)) return "incompatible";
+  return "compatible";
+}
+
+export type EndOfRoundStep = {
+  cardId: string;
+  jokerInstanceId?: string;
+  kind: "gold" | "blue_seal" | "retrigger" | "joker_money";
+  label: string;
+  value: number;
+};
+
+export type EndOfRoundResult = {
+  steps: EndOfRoundStep[];
+  moneyEarned: number;
+  blueSealTriggers: Array<{ cardId: string }>;
+};
+
+/**
+ * Evaluate held-in-hand end-of-round effects strictly left-to-right.
+ * Respects boss debuffs, Red Seal retriggers, and Mime (including Blueprint/Brainstorm copying Mime).
+ */
+export function evaluateEndOfRound(ctx: {
+  heldCards: Card[];
+  jokers: Joker[];
+  bossBlind?: BossBlindId | null;
+}): EndOfRoundResult {
+  const resolvedJokerIds = ctx.jokers.map((_, i) => resolveEffectiveJokerId(ctx.jokers, i));
+  const mimeCount = resolvedJokerIds.filter((id) => id === "mime").length;
+
+  const steps: EndOfRoundStep[] = [];
+  let moneyEarned = 0;
+  const blueSealTriggers: Array<{ cardId: string }> = [];
+
+  for (const card of ctx.heldCards) {
+    if (isCardDebuffedByBoss(card, ctx.bossBlind)) continue;
+    const retriggers = (card.seal === "red" ? 1 : 0) + mimeCount;
+    const totalRuns = 1 + retriggers;
+
+    for (let run = 0; run < totalRuns; run++) {
+      let triggered = false;
+      const announceRetrigger = () => {
+        if (run > 0 && !triggered) {
+          triggered = true;
+          steps.push({ cardId: card.id, kind: "retrigger", label: "Again!", value: run });
+        }
+      };
+
+      if (card.enhancement === "gold") {
+        announceRetrigger();
+        moneyEarned += 3;
+        steps.push({ cardId: card.id, kind: "gold", label: "+$3", value: 3 });
+      }
+
+      if (card.seal === "blue") {
+        announceRetrigger();
+        blueSealTriggers.push({ cardId: card.id });
+        steps.push({ cardId: card.id, kind: "blue_seal", label: "Planet!", value: 1 });
+      }
+    }
+  }
+
+  return { steps, moneyEarned, blueSealTriggers };
+}
+
 /**
  * Execute the exact Balatro scoring pipeline and return both the final score
  * and an ordered `ScoreStep[]` queue ready for animated playback.
  */
 export function scoreHand(ctx: ScoringContext): ScoringResult {
   const rng = ctx.rng ?? Math.random;
-  const probMult = Math.max(1, ctx.probabilityMultiplier ?? 1);
+  const oopsCount = ctx.jokers.filter((j) => j.id === "oops_all_6s").length;
+  const probMult = Math.max(1, ctx.probabilityMultiplier ?? 1) * Math.pow(2, oopsCount);
   const handsRemaining = ctx.handsRemaining ?? 1;
   const discardsRemaining = ctx.discardsRemaining ?? 0;
+
+  const hasChicot = ctx.jokers.some((j) => j.id === "chicot");
+  const effectiveBoss = hasChicot ? null : ctx.bossBlind;
 
   // Apply boss debuffs to copies without mutating caller state.
   const playedCards = ctx.playedCards.map((c) => ({
     ...c,
-    debuffed: isCardDebuffedByBoss(c, ctx.bossBlind),
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss),
   }));
   const heldCards = ctx.heldCards.map((c) => ({
     ...c,
-    debuffed: isCardDebuffedByBoss(c, ctx.bossBlind),
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss),
   }));
 
-  const hand = evaluateHand(playedCards, ctx.handOptions);
+  const handOptions = {
+    fourFingers: ctx.handOptions?.fourFingers || ctx.jokers.some((j) => j.id === "four_fingers"),
+    shortcut: ctx.handOptions?.shortcut || ctx.jokers.some((j) => j.id === "shortcut"),
+  };
+  const rawHand = evaluateHand(playedCards, handOptions);
+  const hand = ctx.jokers.some((j) => j.id === "splash")
+    ? { ...rawHand, scoringCards: playedCards, unscoredCards: [] }
+    : rawHand;
   const level = Math.max(1, ctx.handLevels[hand.handId] ?? 1);
   const baseStats = getHandStatsForLevel(hand.handId, level);
 
@@ -117,7 +222,7 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
   push("hand", "base", hand.handId, `${hand.name} (Lv.${level})`, 0);
 
   // Boss Blind: The Flint halves base Chips and Mult before cards score.
-  if (ctx.bossBlind === "the_flint") {
+  if (effectiveBoss === "the_flint") {
     chips = Math.max(1, Math.floor(chips / 2));
     mult = Math.max(1, Math.floor(mult / 2));
     push("boss", "boss_mod", "the_flint", "The Flint: Base Chips & Mult halved", 0.5);
@@ -227,6 +332,18 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
           if (firstFaceCardId && card.id === firstFaceCardId) {
             mult *= 2;
             push("joker", "x_mult", joker.instanceId, `${name}: X2 Mult`, 2);
+          }
+          break;
+        case "triboulet":
+          if (!isStoneCard(card) && (card.rank === 12 || card.rank === 13)) {
+            mult *= 2;
+            push("joker", "x_mult", joker.instanceId, `${name}: X2 Mult`, 2);
+          }
+          break;
+        case "business_card":
+          if (isFaceCard(card) && rng() < Math.min(1, probMult / 2)) {
+            moneyEarned += 2;
+            push("joker", "money", joker.instanceId, `${name}: +$2`, 2);
           }
           break;
       }
@@ -489,6 +606,15 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
           push("joker", "x_mult", joker.instanceId, `${effName}: X3 Mult`, 3);
         }
         break;
+      case "canio":
+      case "yorick": {
+        const xMult = 1 + (joker.counter ?? 0);
+        if (xMult > 1) {
+          mult *= xMult;
+          push("joker", "x_mult", joker.instanceId, `${effName}: X${xMult} Mult`, xMult);
+        }
+        break;
+      }
       case "acrobat":
         if (handsRemaining === 1) {
           mult *= 3;

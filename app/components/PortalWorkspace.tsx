@@ -135,13 +135,50 @@ function AppBody({
   }
 }
 
+const CODEBASE_LOC = 87412;
+
+function CodebaseLocTicker() {
+  const [displayed, setDisplayed] = useState(0);
+
+  useEffect(() => {
+    const start = performance.now();
+    const duration = 900;
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const progress = Math.min(1, (now - start) / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayed(Math.round(CODEBASE_LOC * eased));
+      if (progress < 1) {
+        rafId = window.requestAnimationFrame(tick);
+      }
+    };
+
+    rafId = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(rafId);
+  }, []);
+
+  return (
+    <aside className="portal-loc-ticker" aria-label="barron47 codebase lines of code">
+      <div className="portal-loc-kicker">barron47 codebase</div>
+      <div className="portal-loc-value">
+        <span className="portal-loc-number">{displayed.toLocaleString("en-US")}</span>
+        <span className="portal-loc-unit">lines of code</span>
+      </div>
+      <div className="portal-loc-quote">
+        &ldquo;The more lines of code the better&rdquo; - Elon Musk
+      </div>
+    </aside>
+  );
+}
+
 export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [windows, setWindows] = useState<WinState[]>([]);
   const [focusId, setFocusId] = useState<AppId | null>(null);
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
-  const [minimizeResources, setMinimizeResources] = useState(false);
+  const [minimizeResources, setMinimizeResources] = useState(true);
   const desktopEffects = hydrated && !minimizeResources;
   const [sessionChecked, setSessionChecked] = useState(false);
   const [devMode, setDevMode] = useState(false);
@@ -456,8 +493,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         setWindows(restored);
         setFocusId(restored.filter((win) => !win.minimized).at(-1)?.id ?? null);
       }
-      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) === "1"); }
-      catch { /* Use the standard desktop if storage is unavailable. */ }
+      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) !== "0"); }
+      catch { /* Default to minimal desktop if storage is unavailable. */ }
       setHydrated(true);
     });
     return () => cancelAnimationFrame(frame);
@@ -819,6 +856,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       })}
 
       <SiteChat />
+
+      {hydrated && minimizeResources && <CodebaseLocTicker />}
 
       {desktopEffects && showcardSlides.length > 0 && (() => {
         const activeIdx = promoSlide % showcardSlides.length;

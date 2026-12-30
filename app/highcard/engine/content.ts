@@ -117,7 +117,22 @@ export const BOSS_BLINDS: Record<BossBlindId, BossBlindDef> = {
   the_eye: { id: "the_eye", name: "The Eye", description: "No repeat hand types this round.", minAnte: 3, scoreMultiplier: 2 },
   the_mouth: { id: "the_mouth", name: "The Mouth", description: "Play only 1 hand type this round.", minAnte: 2, scoreMultiplier: 2 },
   the_flint: { id: "the_flint", name: "The Flint", description: "Base Chips and Mult are halved.", minAnte: 2, scoreMultiplier: 2 },
-  violet_vessel: { id: "violet_vessel", name: "Violet Vessel", description: "Very large blind.", minAnte: 8, scoreMultiplier: 6 },
+  violet_vessel: { id: "violet_vessel", name: "Violet Vessel", description: "Very large blind.", minAnte: 8, scoreMultiplier: 6, finisher: true },
+  // 9 additional standard Boss Blinds (23 standard total)
+  the_arm: { id: "the_arm", name: "The Arm", description: "Decrease level of played poker hand.", minAnte: 2, scoreMultiplier: 2 },
+  the_serpent: { id: "the_serpent", name: "The Serpent", description: "After Play or Discard, always draw 3 cards.", minAnte: 5, scoreMultiplier: 2 },
+  the_pillar: { id: "the_pillar", name: "The Pillar", description: "Cards played previously this Ante are debuffed.", minAnte: 1, scoreMultiplier: 2 },
+  the_house: { id: "the_house", name: "The House", description: "First hand is drawn face down.", minAnte: 2, scoreMultiplier: 2 },
+  the_mark: { id: "the_mark", name: "The Mark", description: "All face cards are drawn face down.", minAnte: 2, scoreMultiplier: 2 },
+  the_wheel: { id: "the_wheel", name: "The Wheel", description: "1 in 7 cards get drawn face down.", minAnte: 2, scoreMultiplier: 2 },
+  the_fish: { id: "the_fish", name: "The Fish", description: "Cards drawn face down after each hand played.", minAnte: 2, scoreMultiplier: 2 },
+  the_tooth: { id: "the_tooth", name: "The Tooth", description: "Lose $1 per card played.", minAnte: 3, scoreMultiplier: 2 },
+  the_manacle: { id: "the_manacle", name: "The Manacle", description: "-1 Hand Size.", minAnte: 1, scoreMultiplier: 2 },
+  // 4 additional Finisher Boss Blinds (5 finishers total, reserved for Ante 8, 16, 24, ...)
+  amber_acorn: { id: "amber_acorn", name: "Amber Acorn", description: "Flips and shuffles all Joker cards.", minAnte: 8, scoreMultiplier: 2, finisher: true },
+  verdant_leaf: { id: "verdant_leaf", name: "Verdant Leaf", description: "All cards debuffed until 1 Joker sold.", minAnte: 8, scoreMultiplier: 2, finisher: true },
+  crimson_heart: { id: "crimson_heart", name: "Crimson Heart", description: "One random Joker disabled every hand.", minAnte: 8, scoreMultiplier: 2, finisher: true },
+  cerulean_bell: { id: "cerulean_bell", name: "Cerulean Bell", description: "Forces 1 card to always be selected.", minAnte: 8, scoreMultiplier: 2, finisher: true },
 };
 
 /** Core 42-Joker catalog matching Balatro's exact mechanics and rarities. */
@@ -164,6 +179,28 @@ export const JOKER_DEFS: Record<JokerId, JokerDef> = {
   acrobat: { id: "acrobat", name: "Acrobat", rarity: "uncommon", cost: 6, description: "X3 Mult on final hand of round." },
   blueprint: { id: "blueprint", name: "Blueprint", rarity: "rare", cost: 10, description: "Copies ability of Joker to the right." },
   brainstorm: { id: "brainstorm", name: "Brainstorm", rarity: "rare", cost: 10, description: "Copies the ability of leftmost Joker." },
+  // Legendary Jokers (unlocked via The Soul spectral card)
+  canio: { id: "canio", name: "Canio", rarity: "legendary", cost: 20, description: "Gains X1 Mult when a face card is destroyed." },
+  triboulet: { id: "triboulet", name: "Triboulet", rarity: "legendary", cost: 20, description: "Played Kings and Queens each give X2 Mult when scored." },
+  yorick: { id: "yorick", name: "Yorick", rarity: "legendary", cost: 20, description: "Gains X1 Mult every 23 cards discarded." },
+  chicot: { id: "chicot", name: "Chicot", rarity: "legendary", cost: 20, description: "Disables effect of every Boss Blind." },
+  perkeo: { id: "perkeo", name: "Perkeo", rarity: "legendary", cost: 20, description: "Creates a Negative copy of 1 random consumable when leaving shop." },
+  // Wave 1 Econ & Utility Jokers (Phase 4)
+  golden_joker: { id: "golden_joker", name: "Golden Joker", rarity: "common", cost: 4, description: "Earn $4 at end of round." },
+  delayed_gratification: { id: "delayed_gratification", name: "Delayed Gratification", rarity: "common", cost: 4, description: "Earn $2 per discard if no discards are used by end of round." },
+  business_card: { id: "business_card", name: "Business Card", rarity: "common", cost: 4, description: "Played face cards have a 1 in 2 chance to give $2 when scored." },
+  faceless_joker: { id: "faceless_joker", name: "Faceless Joker", rarity: "common", cost: 4, description: "Earn $5 if 3 or more face cards are discarded at the same time." },
+  egg: { id: "egg", name: "Egg", rarity: "common", cost: 4, description: "Gains $3 of sell value at end of round." },
+  cloud_9: { id: "cloud_9", name: "Cloud 9", rarity: "uncommon", cost: 7, description: "Earn $1 for each 9 in your full deck at end of round." },
+  rocket: { id: "rocket", name: "Rocket", rarity: "uncommon", cost: 6, description: "Earn $1 at end of round. Payout increases by $2 when Boss Blind is defeated." },
+  mail_in_rebate: { id: "mail_in_rebate", name: "Mail-In Rebate", rarity: "common", cost: 4, description: "Earn $5 for each discarded Ace." },
+  satellite: { id: "satellite", name: "Satellite", rarity: "uncommon", cost: 6, description: "Earn $1 at end of round per unique hand leveled up this run." },
+  to_the_moon: { id: "to_the_moon", name: "To the Moon", rarity: "uncommon", cost: 5, description: "Earn an extra $1 of interest for every $5 you have at end of round." },
+  chaos_the_clown: { id: "chaos_the_clown", name: "Chaos the Clown", rarity: "common", cost: 4, description: "1 free Reroll per shop." },
+  splash: { id: "splash", name: "Splash", rarity: "common", cost: 3, description: "Every played card counts in scoring." },
+  four_fingers: { id: "four_fingers", name: "Four Fingers", rarity: "uncommon", cost: 7, description: "All Flushes and Straights can be made with 4 cards." },
+  shortcut: { id: "shortcut", name: "Shortcut", rarity: "uncommon", cost: 7, description: "Allows Straights to be made with gaps of 1 rank." },
+  oops_all_6s: { id: "oops_all_6s", name: "Oops! All 6s", rarity: "uncommon", cost: 4, description: "Doubles all listed probabilities (e.g. 1 in 4 → 2 in 4)." },
 };
 
 export const DECK_DEFS: Record<DeckId, DeckDef> = {

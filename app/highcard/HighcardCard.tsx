@@ -50,51 +50,109 @@ const SUIT_BITMAPS: Record<Suit, readonly string[]> = {
   ],
 };
 
-// Crisp 9x9 pixel emblems for Ace and court cards (J, Q, K)
+// Palette for 16x20 multi-tone court & Ace pixel art (suit color injected as "S")
+const COURT_PALETTE: Record<string, string> = {
+  K: "#171d29", // dark outline / eyes
+  D: "#4a2e19", // hair / beard / wood
+  H: "#f1c29b", // warm skin
+  h: "#d89c74", // skin shadow
+  G: "#e5a000", // gold
+  Y: "#facc15", // bright gold highlight
+  W: "#ffffff", // white collar / ermine / highlights
+  R: "#dc2626", // ruby accent / feather / lips
+  B: "#2563eb", // sapphire jewel
+  L: "#94a3b8", // steel blade
+};
+
+// Crisp 16x20 pixel-art portraits for court cards (J, Q, K) and Ace
 const COURT_BITMAPS: Partial<Record<Rank, readonly string[]>> = {
   11: [
-    "...###...",
-    "..#####..",
-    "..#.#.#..",
-    "..#####..",
-    "...###...",
-    ".#######.",
-    ".#.#.#.#.",
-    ".#.###.#.",
-    "..#####..",
+    ".....KK......K..",
+    "....KRRK....KWK.",
+    "...KRYRK...KWLK.",
+    "..KRRKKK...KWLLK",
+    ".KSSSSSSKK..KLLK",
+    ".KSSSSSSSSK..KLK",
+    ".KGGGGGGGGK..K..",
+    "..KDDDDDDDK..K..",
+    "..KDHHHHHHK..K..",
+    "..KHKHHKHHK..K..",
+    "..KHHHhHHHK..K..",
+    "..KHHhDhHHK..K..",
+    "...KHHHHHK...K..",
+    "..KWWWWWWWK..K..",
+    ".KWWKWGWKWKHHK..",
+    ".KSSSWGWWSSKHK..",
+    ".KSSSSGSSSSKKK..",
+    ".KSSGSGSGSSSK...",
+    ".KSSSGKGSSSSK...",
+    "..KKKKKKKKKKK...",
   ],
   12: [
-    "#.#.#.#.#",
-    "#########",
-    ".#######.",
-    "..#####..",
-    ".##.#.##.",
-    ".#######.",
-    "..#####..",
-    ".#######.",
-    "#########",
+    "..K....KK....K..",
+    "..KY..KYYK..YK..",
+    "..KYK.KRRK.KYK..",
+    "..KGGKGGGGKGGK..",
+    "..KGBGGRRGGBGK..",
+    "..KGGGGGGGGGGK..",
+    ".KDDDDDDDDDDDDK.",
+    ".KDDHHHHHHHHDDK.",
+    ".KDDHKHHHHKHDDK.",
+    ".KDDHHHHHHHHDDK.",
+    ".KDDHHHhhHHHDDK.",
+    ".KDDHHHRRHHHDDK.",
+    ".KDDDHHHHHHDDDK.",
+    "..KWWWKGGKWWWK..",
+    ".KWWSSKRRKSSWWK.",
+    ".KSSSSGGGGSSSSK.",
+    ".KSSSGSSSSGSSSK.",
+    "KSSSSGSSSSGSSSSK",
+    "KSSSGSSSSSSGSSSK",
+    ".KKKKKKKKKKKKKK.",
   ],
   13: [
-    "#..###..#",
-    "##.###.##",
-    "#########",
-    ".#######.",
-    ".#.#.#.#.",
-    ".#######.",
-    ".###.###.",
-    ".#######.",
-    "##.###.##",
+    "......KKKK......",
+    ".KK..KYYYYK..KK.",
+    ".KYKKYYRRYYKKYK.",
+    ".KGGKGGGGGGKGGK.",
+    ".KGRGGBBBBGGRGK.",
+    ".KYYYYYYYYYYYYK.",
+    "..KDDDDDDDDDDK..",
+    ".KDDHHHHHHHHDDK.",
+    ".KDDHKHHHHKHDDK.",
+    ".KDDHHHhhHHHDDK.",
+    ".KDDKDDDDDDKDDK.",
+    ".KDDDDhHHhDDDDK.",
+    "..KDDDDDDDDDDK..",
+    ".KWKKDDDDDDK.GK.",
+    "KWWKSSKGGKSSKYYK",
+    "KWKSSSSGGSSSKRYK",
+    "KWWSSSSGGSSSKGGK",
+    "KWWSSSSGGSSSSKGK",
+    "KWWSSSSGGSSSSKGK",
+    ".KKKKKKKKKKKKKK.",
   ],
   14: [
-    "...###...",
-    "..#...#..",
-    ".#..#..#.",
-    ".#.#.#.#.",
-    ".#######.",
-    ".#.....#.",
-    ".#.....#.",
-    "###...###",
-    ".........",
+    "..K....KK....K..",
+    "..KY..KYYK..YK..",
+    "..KYK.KRRK.KYK..",
+    "..KGGGGGGGGGGK..",
+    "..KYYYYYYYYYYK..",
+    "...KKKKKKKKKK...",
+    "......KKKK......",
+    ".....KSSSSK.....",
+    "....KSWSSWSK....",
+    "...KSSSKKSSSK...",
+    "...KSSK..KSSK...",
+    "..KSSSK..KSSSK..",
+    "..KSSSSSSSSSSK..",
+    "..KSGGGGGGGGSK..",
+    ".KSSSKKKKKKSSSK.",
+    ".KSSSK....KSSSK.",
+    "KSSSSK....KSSSSK",
+    "KSSSSK....KSSSSK",
+    "KGGGGK....KGGGGK",
+    ".KKKK......KKKK.",
   ],
 };
 
@@ -146,32 +204,24 @@ function PixelSuit({ suit, size = 12, color }: { suit: Suit; size?: number; colo
   );
 }
 
-function PixelCourt({ rank, color, accent }: { rank: Rank; color: string; accent: string }) {
+function PixelCourt({ rank, color, compact }: { rank: Rank; color: string; compact: boolean }) {
   const rows = COURT_BITMAPS[rank];
   if (!rows) return null;
   return (
     <svg
-      width={30}
-      height={30}
-      viewBox="0 0 9 9"
+      width={compact ? 30 : 40}
+      height={compact ? 38 : 50}
+      viewBox="0 0 16 20"
       shapeRendering="crispEdges"
       aria-hidden="true"
       className="hc-px-svg"
     >
       {rows.map((row, y) =>
         row.split("").map((ch, x) => {
-          if (ch !== "#") return null;
-          const isTop = y <= 1 && (rank === 12 || rank === 13);
-          return (
-            <rect
-              key={`${x}-${y}`}
-              x={x}
-              y={y}
-              width={1}
-              height={1}
-              fill={isTop ? accent : color}
-            />
-          );
+          if (ch === ".") return null;
+          const fill = ch === "S" ? color : COURT_PALETTE[ch];
+          if (!fill) return null;
+          return <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} fill={fill} />;
         }),
       )}
     </svg>
@@ -311,7 +361,7 @@ export function HighcardCard({
 
           <div className="hc-center">
             {isCourt ? (
-              <PixelCourt rank={card.rank} color={color} accent="#e5a000" />
+              <PixelCourt rank={card.rank} color={color} compact={compact} />
             ) : (
               <PixelSuit suit={card.suit} size={compact ? 22 : 28} color={color} />
             )}

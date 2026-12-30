@@ -1,5 +1,7 @@
 import { HAND_ORDER, JOKER_DEFS } from "./engine/content.ts";
+import { VOUCHER_DEFS, type VoucherId } from "./engine/packs.ts";
 import { TAROT_DEFS } from "./engine/shop.ts";
+import { SPECTRAL_DEFS, type SpectralId } from "./engine/spectral.ts";
 import type { HandId, JokerId } from "./engine/types.ts";
 
 export const HIGHCARD_COLLECTION_KEY = "barron47-highcard-collection-v1";
@@ -10,6 +12,8 @@ export type HighcardCollection = {
   discoveredJokers: JokerId[];
   discoveredPlanets: HandId[];
   discoveredTarots: string[];
+  discoveredVouchers?: VoucherId[];
+  discoveredSpectrals?: SpectralId[];
   unlockedAchievements: string[];
   maxMoney: number;
   maxHandScore: number;
@@ -20,6 +24,8 @@ export type HighcardCollection = {
 const JOKER_IDS = new Set(Object.values(JOKER_DEFS).map(({ id }) => id));
 const PLANET_IDS = new Set(HAND_ORDER);
 const TAROT_IDS = new Set(TAROT_DEFS.map(({ tarotId }) => tarotId));
+const VOUCHER_IDS = new Set(Object.keys(VOUCHER_DEFS) as VoucherId[]);
+const SPECTRAL_IDS = new Set(SPECTRAL_DEFS.map(({ spectralId }) => spectralId));
 const COLLECTION_TOTAL = JOKER_IDS.size + PLANET_IDS.size + TAROT_IDS.size;
 
 type AchievementRule = HighcardAchievementDef & {
@@ -113,6 +119,20 @@ export function discoverPlanet(c: HighcardCollection, handId: HandId): HighcardC
 export function discoverTarot(c: HighcardCollection, tarotId: string): HighcardCollection {
   if (!TAROT_IDS.has(tarotId) || c.discoveredTarots.includes(tarotId)) return c;
   return { ...c, discoveredTarots: [...c.discoveredTarots, tarotId] };
+}
+
+export function discoverVoucher(c: HighcardCollection, voucherId: VoucherId): HighcardCollection {
+  if (!VOUCHER_IDS.has(voucherId)) return c;
+  const current = c.discoveredVouchers ?? [];
+  if (current.includes(voucherId)) return c;
+  return { ...c, discoveredVouchers: [...current, voucherId] };
+}
+
+export function discoverSpectral(c: HighcardCollection, spectralId: SpectralId): HighcardCollection {
+  if (!SPECTRAL_IDS.has(spectralId)) return c;
+  const current = c.discoveredSpectrals ?? [];
+  if (current.includes(spectralId)) return c;
+  return { ...c, discoveredSpectrals: [...current, spectralId] };
 }
 
 export function evaluateAchievements(c: HighcardCollection, extra?: { playedHandId?: HandId }): HighcardCollection {

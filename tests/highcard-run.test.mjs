@@ -219,7 +219,7 @@ test("shop rolls two deterministic offers with rarity and edition weights", () =
     assert.ok(Math.abs(byRarity[rarity] / total - weight) < 0.025, rarity);
   }
   assert.deepEqual(kinds, new Set(["joker", "planet", "tarot"]));
-  assert.deepEqual(editions, new Set(["base", "foil", "holographic", "polychrome"]));
+  assert.deepEqual(editions, new Set(["base", "foil", "holographic", "polychrome", "negative"]));
 });
 
 test("rerolls scale per shop and skip tags award money or a free reroll", () => {
@@ -335,7 +335,7 @@ test("playing a secret hand unlocks its matching Planet", () => {
 });
 
 test("Tarots apply card effects and score-driven glass shatters stay out of the deck", () => {
-  assert.equal(TAROT_DEFS.length, 16);
+  assert.equal(TAROT_DEFS.length, 22);
   const justice = { ...TAROT_DEFS.find((tarot) => tarot.tarotId === "justice"), kind: "tarot", id: "justice-offer" };
   let broken;
   let shatterId;
@@ -545,7 +545,7 @@ test("clearing Ante 8 enters victory, and continuing opens the last shop before 
     assert.equal(state.ante, ante);
     assert.equal(state.blind, "small");
     assert.ok(BOSS_BLINDS[state.bossBlind].minAnte <= ante);
-    if (ante === 8) assert.equal(state.bossBlind, "violet_vessel");
+    if (ante === 8) assert.equal(BOSS_BLINDS[state.bossBlind].finisher, true);
     const boss = selectBlind(skipBlind(skipBlind(state)));
     const won = playSelectedHand(boss, cardIds(boss.hand.slice(0, 5)));
     assert.equal(won.phase, "round_eval");

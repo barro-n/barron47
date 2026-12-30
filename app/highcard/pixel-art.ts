@@ -124,7 +124,7 @@ function renderMotif([palette, bitmap]: Motif, scene: "joker" | "tarot"): PixelS
   return toSprite(grid, bg, border);
 }
 
-const JOKER_ART: Record<JokerId, Motif> = {
+const JOKER_ART: Partial<Record<JokerId, Motif>> & Record<string, Motif> = {
   // Jester cap and bells
   joker: [["#e34f79", "#59d6b8", "#942e60", "#ffe88b"], `
     .5......5..
@@ -627,7 +627,8 @@ const JOKER_ART: Record<JokerId, Motif> = {
 };
 
 export function getJokerSprite(id: JokerId): PixelSprite {
-  return renderMotif(JOKER_ART[id], "joker");
+  const motif = JOKER_ART[id] ?? unknownTarotMotif(`joker-${id}`);
+  return renderMotif(motif, "joker");
 }
 
 type PlanetStyle = {
@@ -1007,4 +1008,44 @@ function unknownTarotMotif(id: string): Motif {
 export function getTarotSprite(tarotId: string): PixelSprite {
   const motif = Object.hasOwn(TAROT_ART, tarotId) ? TAROT_ART[tarotId] : unknownTarotMotif(tarotId);
   return renderMotif(motif, "tarot");
+}
+
+export function getSpectralSprite(spectralId: string): PixelSprite {
+  const motif = spectralId === "soul"
+    ? ([violet, `
+      ...5252...
+      ..211112..
+      .21567512.
+      2157117512
+      2161441612
+      .21511512.
+      ..231132..
+      ...3333...
+      ....77....
+    `] as Motif)
+    : unknownTarotMotif(`spec-${spectralId}`);
+  return renderMotif(motif, "tarot");
+}
+
+export function getTagSprite(tagId: string): PixelSprite {
+  let seed = 0;
+  for (const ch of tagId) seed = (Math.imul(seed, 37) + (ch.codePointAt(0) ?? 0)) >>> 0;
+  const palettes = [gold, rose, jade, ice, violet, fire, bone];
+  const palette = palettes[seed % palettes.length];
+  const inner = ["1", "2", "4", "6"];
+  const c1 = inner[(seed >>> 2) & 3];
+  const c2 = inner[(seed >>> 4) & 3];
+  const c3 = inner[(seed >>> 6) & 3];
+  const motif: Motif = [palette, [
+    "...22222...",
+    "..2115112..",
+    `.211${c1}${c2}112.`,
+    `.21${c2}44${c3}12.`,
+    `.21${c3}44${c1}12.`,
+    `.211${c1}${c2}112.`,
+    "..2311132..",
+    "...23332...",
+    "....333....",
+  ].join("\n")];
+  return renderMotif(motif, "joker");
 }

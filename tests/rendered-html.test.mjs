@@ -37,7 +37,7 @@ test("server-renders the barron47 portal home page with no initial windows", asy
   assert.match(html, /<link[^>]+rel="icon"[^>]+favicon\.ico/i);
   assert.match(html, /<link[^>]+rel="apple-touch-icon"[^>]+apple-touch-icon\.png/i);
   assert.match(html, /barron47\.com/);
-  assert.match(html, /class="portal-root"/);
+  assert.match(html, /class="portal-root(?: minimal-desktop)?"/);
   assert.match(html, /class="portal-header"/);
   assert.match(html, /aria-label="Utility shortcuts"/);
   assert.match(html, /class="win-chat"/);
@@ -68,7 +68,7 @@ test("server-renders dedicated routes inside the new PortalWorkspace", async () 
     const response = await render(path);
     assert.equal(response.status, 200, `Expected 200 for ${path}`);
     const html = await response.text();
-    assert.match(html, /class="portal-root"/);
+    assert.match(html, /class="portal-root(?: minimal-desktop)?"/);
     assert.doesNotMatch(html, /class="pane focused/);
     assert.match(html, pattern);
   }

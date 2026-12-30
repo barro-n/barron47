@@ -24,6 +24,21 @@ type PublicProfile = {
   visibleScores?: { tetris?: boolean; typesite?: boolean; highcard?: boolean };
 };
 
+const profileActionStyle = {
+  display: "inline-flex",
+  alignItems: "center",
+  height: "28px",
+  padding: "0 14px",
+  background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
+  color: "#ffffff",
+  border: "1px solid #4a0f1c",
+  fontWeight: "bold",
+  textDecoration: "none",
+  fontSize: "11px",
+  boxSizing: "border-box",
+  fontFamily: "inherit",
+} as const;
+
 function formatLastOnline(iso: string | null): { text: string; online: boolean } | null {
   if (!iso) return null;
   const ms = Date.parse(iso);
@@ -48,6 +63,22 @@ export function ProfileView({
   const [profile, setProfile] = useState<PublicProfile | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isOwner, setIsOwner] = useState(false);
+
+  const [signingOut, setSigningOut] = useState(false);
+  const [signOutError, setSignOutError] = useState(false);
+
+  async function signOut() {
+    setSigningOut(true);
+    setSignOutError(false);
+    try {
+      const response = await fetch("/api/auth/logout", { method: "POST" });
+      if (!response.ok) throw new Error("Sign-out failed");
+      window.location.assign("/login");
+    } catch {
+      setSigningOut(false);
+      setSignOutError(true);
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -342,24 +373,26 @@ export function ProfileView({
               </div>
 
               {isOwner && (
-                <div style={{ display: "flex", justifyContent: "flex-end" }}>
+                <div style={{ display: "flex", justifyContent: "flex-end", gap: 6, flexWrap: "wrap" }}>
                   <Link
                     href="/account"
-                    style={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      height: "28px",
-                      padding: "0 14px",
-                      background: "linear-gradient(180deg, #a23049 0%, #6d1a2c 100%)",
-                      color: "#ffffff",
-                      border: "1px solid #4a0f1c",
-                      fontWeight: "bold",
-                      textDecoration: "none",
-                      fontSize: "11px",
-                    }}
+                    style={profileActionStyle}
                   >
                     Edit Profile
                   </Link>
+                  <button
+                    type="button"
+                    disabled={signingOut}
+                    onClick={() => void signOut()}
+                    style={{ ...profileActionStyle, cursor: signingOut ? "wait" : "pointer" }}
+                  >
+                    {signingOut ? "Signing out…" : "Sign Out"}
+                  </button>
+                  {signOutError && (
+                    <span role="alert" style={{ width: "100%", textAlign: "right" }}>
+                      Couldn’t sign out. Please try again.
+                    </span>
+                  )}
                 </div>
               )}
             </>

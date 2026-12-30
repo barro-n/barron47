@@ -902,6 +902,59 @@
   z-index: 52;
 }
 
+.portal-loc-ticker {
+  position: fixed;
+  right: 16px;
+  bottom: 46px;
+  z-index: 48;
+  width: min(260px, calc(100vw - 32px));
+  padding: 10px 12px;
+  background: #000000;
+  border: 1px solid #6d1a2c;
+  border-left: 3px solid #6d1a2c;
+  color: #ffffff;
+  font-family: Tahoma, Verdana, Arial, sans-serif;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.portal-loc-kicker {
+  font-size: 9px;
+  font-weight: bold;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #d4d4d8;
+  margin-bottom: 3px;
+}
+
+.portal-loc-value {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.portal-loc-number {
+  font-size: 20px;
+  font-weight: bold;
+  line-height: 1;
+  color: #ffffff;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-loc-unit {
+  font-size: 11px;
+  color: #e8e8ec;
+}
+
+.portal-loc-quote {
+  padding-top: 6px;
+  border-top: 1px solid #27272a;
+  font-size: 11px;
+  font-style: italic;
+  line-height: 1.35;
+  color: #d4d4d8;
+}
+
 /* Keep desktop controls above falling flakes while full-screen apps retain the foreground. */
 .portal-root:has(.portal-snow-canvas):not(:has(.win-app)) :is(.portal-footer-actions, .portal-footer-end) {
   position: relative;

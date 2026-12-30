@@ -37,7 +37,13 @@ type TarotEffect =
   | { kind: "rank_up"; maxCards: number }
   | { kind: "copy" }
   | { kind: "double_money" }
-  | { kind: "joker_value" };
+  | { kind: "joker_value" }
+  | { kind: "destroy"; maxCards: number }
+  | { kind: "last_consumable" }
+  | { kind: "spawn_planets"; count: number }
+  | { kind: "spawn_tarots"; count: number }
+  | { kind: "wheel_edition" }
+  | { kind: "spawn_joker" };
 
 type TarotDef = {
   tarotId: string;
@@ -47,33 +53,49 @@ type TarotDef = {
 };
 
 const TAROT_CATALOG = [
+  { tarotId: "fool", name: "The Fool", effect: { kind: "last_consumable" } },
   { tarotId: "magician", name: "The Magician", effect: { kind: "enhance", enhancement: "lucky", maxCards: 2 } },
+  { tarotId: "high_priestess", name: "The High Priestess", effect: { kind: "spawn_planets", count: 2 } },
   { tarotId: "empress", name: "The Empress", effect: { kind: "enhance", enhancement: "mult", maxCards: 2 } },
+  { tarotId: "emperor", name: "The Emperor", effect: { kind: "spawn_tarots", count: 2 } },
   { tarotId: "hierophant", name: "The Hierophant", effect: { kind: "enhance", enhancement: "bonus", maxCards: 2 } },
   { tarotId: "lovers", name: "The Lovers", effect: { kind: "enhance", enhancement: "wild", maxCards: 1 } },
   { tarotId: "chariot", name: "The Chariot", effect: { kind: "enhance", enhancement: "steel", maxCards: 1 } },
   { tarotId: "justice", name: "Justice", effect: { kind: "enhance", enhancement: "glass", maxCards: 1 } },
-  { tarotId: "tower", name: "The Tower", effect: { kind: "enhance", enhancement: "stone", maxCards: 1 } },
-  { tarotId: "devil", name: "The Devil", effect: { kind: "enhance", enhancement: "gold", maxCards: 1 } },
-  { tarotId: "death", name: "Death", effect: { kind: "copy" } },
-  { tarotId: "strength", name: "Strength", effect: { kind: "rank_up", maxCards: 2 } },
   { tarotId: "hermit", name: "The Hermit", effect: { kind: "double_money" } },
+  { tarotId: "wheel_of_fortune", name: "Wheel of Fortune", effect: { kind: "wheel_edition" } },
+  { tarotId: "strength", name: "Strength", effect: { kind: "rank_up", maxCards: 2 } },
+  { tarotId: "hanged_man", name: "The Hanged Man", effect: { kind: "destroy", maxCards: 2 } },
+  { tarotId: "death", name: "Death", effect: { kind: "copy" } },
   { tarotId: "temperance", name: "Temperance", effect: { kind: "joker_value" } },
-  { tarotId: "sun", name: "The Sun", effect: { kind: "suit", suit: "hearts", maxCards: 3 } },
-  { tarotId: "moon", name: "The Moon", effect: { kind: "suit", suit: "clubs", maxCards: 3 } },
+  { tarotId: "devil", name: "The Devil", effect: { kind: "enhance", enhancement: "gold", maxCards: 1 } },
+  { tarotId: "tower", name: "The Tower", effect: { kind: "enhance", enhancement: "stone", maxCards: 1 } },
   { tarotId: "star", name: "The Star", effect: { kind: "suit", suit: "diamonds", maxCards: 3 } },
+  { tarotId: "moon", name: "The Moon", effect: { kind: "suit", suit: "clubs", maxCards: 3 } },
+  { tarotId: "sun", name: "The Sun", effect: { kind: "suit", suit: "hearts", maxCards: 3 } },
+  { tarotId: "judgement", name: "Judgement", effect: { kind: "spawn_joker" } },
   { tarotId: "world", name: "The World", effect: { kind: "suit", suit: "spades", maxCards: 3 } },
 ] satisfies readonly Omit<TarotDef, "cost">[];
 
 export const TAROT_DEFS: readonly TarotDef[] = TAROT_CATALOG.map((tarot) => ({ ...tarot, cost: 3 }));
 
 export type ConsumableOffer =
-  | (PlanetDef & { kind: "planet"; id: string })
-  | (TarotDef & { kind: "tarot"; id: string });
+  | (PlanetDef & { kind: "planet"; id: string; negative?: boolean })
+  | (TarotDef & { kind: "tarot"; id: string; negative?: boolean })
+  | {
+      kind: "spectral";
+      id: string;
+      spectralId: string;
+      name: string;
+      cost: number;
+      description: string;
+      secret?: boolean;
+      negative?: boolean;
+    };
 
 type ShopRarity = Exclude<JokerRarity, "legendary">;
 
-type ShopEdition = Exclude<Edition, "negative">;
+type ShopEdition = Edition;
 
 export type ShopOffer =
   | ConsumableOffer
@@ -100,13 +122,15 @@ const EDITION_COST: Record<ShopEdition, number> = {
   foil: 2,
   holographic: 3,
   polychrome: 5,
+  negative: 5,
 };
 
 function rollEdition(rng: () => number): ShopEdition {
   const roll = rng();
-  if (roll < 0.003) return "polychrome";
-  if (roll < 0.017) return "holographic";
-  if (roll < 0.037) return "foil";
+  if (roll < 0.003) return "negative";
+  if (roll < 0.006) return "polychrome";
+  if (roll < 0.020) return "holographic";
+  if (roll < 0.040) return "foil";
   return "base";
 }
 

@@ -129,7 +129,29 @@ export type JokerId =
   | "blackboard"
   | "acrobat"
   | "blueprint"
-  | "brainstorm";
+  | "brainstorm"
+  // Legendary Jokers (Phase 3 — unlocked via The Soul)
+  | "canio"
+  | "triboulet"
+  | "yorick"
+  | "chicot"
+  | "perkeo"
+  // Wave 1 Econ & Utility Jokers (Phase 4)
+  | "golden_joker"
+  | "delayed_gratification"
+  | "business_card"
+  | "faceless_joker"
+  | "egg"
+  | "cloud_9"
+  | "rocket"
+  | "mail_in_rebate"
+  | "satellite"
+  | "to_the_moon"
+  | "chaos_the_clown"
+  | "splash"
+  | "four_fingers"
+  | "shortcut"
+  | "oops_all_6s";
 
 export type Joker = {
   instanceId: string;
@@ -163,7 +185,22 @@ export type BossBlindId =
   | "the_eye"
   | "the_mouth"
   | "the_flint"
-  | "violet_vessel";
+  // 9 additional standard Boss Blinds (23 standard total)
+  | "the_arm"
+  | "the_serpent"
+  | "the_pillar"
+  | "the_house"
+  | "the_mark"
+  | "the_wheel"
+  | "the_fish"
+  | "the_tooth"
+  | "the_manacle"
+  // 5 Finisher Boss Blinds (reserved solely for Ante 8, 16, 24, ...)
+  | "violet_vessel"
+  | "amber_acorn"
+  | "verdant_leaf"
+  | "crimson_heart"
+  | "cerulean_bell";
 
 export type BossBlindDef = {
   id: BossBlindId;
@@ -171,6 +208,7 @@ export type BossBlindDef = {
   description: string;
   minAnte: number;
   scoreMultiplier: number;
+  finisher?: boolean;
 };
 
 export type ScoreStepSource = "hand" | "card" | "held" | "joker" | "boss";
