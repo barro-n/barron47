@@ -33,6 +33,7 @@ import {
 } from "./engine";
 import "./tetris.css";
 
+const MUSIC_VOLUME_KEY = "barron47-tetris-music-volume";
 const HIGH_SCORE_KEY = "barron47-tetris-v1";
 const CELL_SIZE = 24;
 const DAS_MS = 167;
@@ -249,6 +250,25 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
   const [highScore, setHighScore] = useState(0);
   const [paused, setPaused] = useState(startPaused);
   const pausedRef = useRef(startPaused);
+  const musicRef = useRef<HTMLAudioElement>(null);
+  const [musicVolume, setMusicVolume] = useState(25);
+
+  useEffect(() => {
+    const music = musicRef.current;
+    if (!music) return;
+    music.volume = musicVolume / 100;
+    if (paused || hud.gameOver || musicVolume === 0 || document.hidden) music.pause();
+    else void music.play().catch(() => {});
+  }, [paused, hud.gameOver, musicVolume]);
+
+  function changeMusicVolume(value: number) {
+    setMusicVolume(value);
+    try {
+      localStorage.setItem(MUSIC_VOLUME_KEY, String(value));
+    } catch {
+      // The setting still applies for this game.
+    }
+  }
 
   // Auth, persistent leaderboard & pending score state
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
@@ -581,6 +601,10 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
     reducedMotionRef.current = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ?? false;
     const frame = window.requestAnimationFrame(() => {
       try {
+        const savedVolume = localStorage.getItem(MUSIC_VOLUME_KEY);
+        if (savedVolume !== null && /^\d{1,3}$/.test(savedVolume)) {
+          setMusicVolume(Math.min(100, Number(savedVolume)));
+        }
         const raw = Number(window.localStorage.getItem(HIGH_SCORE_KEY));
         if (Number.isFinite(raw) && raw > 0) setHighScore(raw);
       } catch {
@@ -1000,6 +1024,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
         }
       }}
     >
+      <audio ref={musicRef} src="/audio/tetris-loop.wav" loop preload="none" />
       <div ref={controlsRef} className="tetris-controls">
       {!tetrisReady && (
         <div
@@ -1049,6 +1074,14 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
             <button type="button" onClick={showLeaderboard ? closeLeaderboard : openLeaderboard}>
               {showLeaderboard ? "Back" : "Ranks"}
             </button>
+            <details className="tetris-settings" onKeyDown={(e) => e.stopPropagation()} onKeyUp={(e) => e.stopPropagation()}>
+              <summary>Settings</summary>
+              <label>
+                Music volume · {musicVolume}%
+                <input type="range" min="0" max="100" value={musicVolume}
+                  onChange={(e) => changeMusicVolume(e.currentTarget.valueAsNumber)} />
+              </label>
+            </details>
           </div>
         </aside>
 

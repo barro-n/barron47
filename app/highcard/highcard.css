@@ -363,24 +363,67 @@
   box-shadow: inset 0 0 0 2px rgba(225, 29, 72, 0.55), inset 0 0 42px rgba(159, 18, 57, 0.25);
 }
 
-/* Non-blocking viewport-bounded pack tray (reachable at 100% zoom in 1024x660 & fullscreen) */
+/* Non-blocking bottom-anchored pack tray so the Joker and Item rows stay visible & usable */
 .hc-pack-tray {
   position: fixed;
-  top: 50%;
+  top: auto;
+  bottom: 10px;
   left: 50%;
-  transform: translate(-50%, -50%);
+  transform: translateX(-50%);
   z-index: 90;
   width: min(760px, calc(100vw - 24px));
-  max-height: calc(100dvh - 24px);
+  max-height: calc(100dvh - 190px);
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 14px 16px;
+  padding: 12px 14px;
   border-radius: 12px;
   background: rgba(15, 23, 42, 0.98);
   border: 2px solid #facc15;
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.78);
   display: grid;
-  gap: 10px;
+  gap: 8px;
+}
+
+.hc-pack-diff-badge {
+  position: absolute;
+  top: -7px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 5;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 9px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.hc-pack-diff-badge.added {
+  background: #16a34a;
+  color: #ffffff;
+}
+
+.hc-pack-diff-badge.modified {
+  background: #2563eb;
+  color: #ffffff;
+}
+
+.hc-pack-diff-badge.destroyed {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.hc-pack-card-wrap {
+  position: relative;
+  display: inline-flex;
+  padding-top: 6px;
+}
+
+.hc-pack-card-wrap.destroyed {
+  opacity: 0.45;
+  filter: grayscale(0.6);
 }
 
 .hc-shop-panel.is-pack-open {
@@ -512,6 +555,29 @@
 }
 .hc-joker.rarity-rare {
   border-color: #dc2626;
+}
+
+.hc-joker.disabled {
+  border-color: #ef4444;
+  background: #2a171c;
+  color: #fecaca;
+  opacity: 0.72;
+}
+
+.hc-joker.disabled .hc-joker-desc {
+  color: #fca5a5;
+}
+
+.hc-joker-disabled-badge {
+  align-self: flex-start;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #dc2626;
+  color: #ffffff;
 }
 
 .hc-joker-name {
@@ -740,6 +806,34 @@
 
 .hc-card.debuffed {
   filter: grayscale(0.65);
+}
+
+.hc-card.face-down {
+  background: linear-gradient(135deg, #1d4ed8 0%, #1e3a8a 50%, #0f172a 100%);
+  border-color: #93c5fd;
+  color: #ffffff;
+}
+
+.hc-card-back {
+  flex: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  border: 1.5px dashed rgba(255, 255, 255, 0.5);
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(255, 255, 255, 0.08) 0 6px,
+    transparent 6px 12px
+  );
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.hc-card-back-inner {
+  font-size: 22px;
+  font-weight: 900;
+  color: rgba(255, 255, 255, 0.85);
 }
 
 .hc-card.enh-stone {
@@ -2550,4 +2644,34 @@
     padding-left: 12px;
     padding-right: 12px;
   }
+}
+
+/* Keep the first card reachable when a Serpent hand outgrows the table. */
+.hc-hand-row {
+  justify-content: safe center;
+}
+
+.hc-hand-row > .hc-card.selected.unscored {
+  opacity: 0.78;
+  border-color: #d4d4d8;
+  box-shadow: 0 0 0 2px #52525b;
+  transform: translateY(-8px);
+}
+
+.hc-forced-card {
+  position: absolute;
+  z-index: 12;
+  bottom: 3px;
+  left: 3px;
+  padding: 2px 4px;
+  border-radius: 3px;
+  color: white;
+  background: #164e85;
+  font: bold 9px/1.1 monospace;
+  letter-spacing: 0.04em;
+}
+
+.hc-banner.hc-warning {
+  border-color: #f87171;
+  color: #fecaca;
 }

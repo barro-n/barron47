@@ -155,11 +155,13 @@ export type JokerId =
 
 export type Joker = {
   faceDown?: boolean;
+  disabled?: boolean;
   instanceId: string;
   id: JokerId;
   edition: Edition;
   /** Dynamic value for scaling jokers (e.g., extra chips/mult). */
   counter?: number;
+  discardProgress?: number;
   sellValue: number;
 };
 

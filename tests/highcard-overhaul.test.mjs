@@ -2,23 +2,30 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BOSS_BLINDS, JOKER_DEFS } from "../app/highcard/engine/content.ts";
 import { formatMult, formatScore } from "../app/highcard/engine/format.ts";
-import { getEligibleVouchers, rollPackChoices, VOUCHER_DEFS } from "../app/highcard/engine/packs.ts";
+import { getEligibleVouchers, rollPackChoices, rollShopPacks, VOUCHER_DEFS } from "../app/highcard/engine/packs.ts";
 import {
   applySpectralEffect,
+  applyTarotCard,
   buyShopItem,
   buyVoucher,
+  canRerollBoss,
   createRun,
   getBossDescription,
   getMaxJokers,
+  getOrbitalHand,
   nextRound,
   playSelectedHand,
+  rerollBossBlind,
   selectBlind,
+  shiftPendingTagPack,
+  skipBlind,
   usePlanetCard,
 } from "../app/highcard/engine/run.ts";
 import { evaluateEndOfRound, getCopyCompatibility, scoreHand } from "../app/highcard/engine/scoring.ts";
 import { TAROT_DEFS } from "../app/highcard/engine/shop.ts";
 import { SPECTRAL_DEFS } from "../app/highcard/engine/spectral.ts";
 import { getEligibleTags, TAG_DEFS } from "../app/highcard/engine/tags.ts";
+import { recordRunProgress } from "../app/highcard/storage.ts";
 
 test("formatScore exponentiates starting at e11", () => {
   assert.equal(formatScore(99_999_999_999), "99,999,999,999");
@@ -203,4 +210,127 @@ test("Gold card money is paid BEFORE end-of-round interest calculation", () => {
   const afterShop = nextRound(won);
   assert.equal(afterShop.phase, "shop");
   assert.equal(afterShop.money, 6 + (won.roundPayout?.total ?? 0));
+});
+
+test("Spectral packs appear much less frequently than other packs", () => {
+  let spectralCount = 0;
+  let arcanaCount = 0;
+  const trials = 400;
+  for (let i = 0; i < trials; i++) {
+    const packs = rollShopPacks(`pack-freq-${i}`);
+    if (packs.some((p) => p.kind === "spectral")) spectralCount++;
+    if (packs.some((p) => p.kind === "arcana")) arcanaCount++;
+  }
+  assert.ok(spectralCount < arcanaCount / 2, `expected spectral (${spectralCount}) < arcana/2 (${arcanaCount / 2})`);
+});
+
+test("Face-down boss blinds (The House, The Mark, The Fish) draw cards face down", () => {
+  const house = selectBlind({ ...createRun("HOUSE-TEST"), blind: "boss", bossBlind: "the_house" });
+  assert.ok(house.hand.length > 0 && house.hand.every((c) => c.faceDown === true));
+
+  const mark = selectBlind({ ...createRun("MARK-TEST"), blind: "boss", bossBlind: "the_mark" });
+  for (const c of mark.hand) {
+    if (c.rank >= 11 && c.rank <= 13) assert.equal(c.faceDown, true);
+    else assert.ok(!c.faceDown);
+  }
+
+  const fishStart = selectBlind({ ...createRun("FISH-TEST"), blind: "boss", bossBlind: "the_fish" });
+  assert.ok(fishStart.hand.every((c) => !c.faceDown));
+  const playedId = fishStart.hand[0].id;
+  const fishAfter = playSelectedHand({ ...fishStart, target: 999_999 }, [playedId]);
+  const newlyDrawn = fishAfter.hand.filter((c) => !fishStart.hand.some((prev) => prev.id === c.id));
+  assert.equal(newlyDrawn.length, 1);
+  assert.equal(newlyDrawn[0].faceDown, true);
+});
+
+test("Crimson Heart disables one joker and scoring ignores it", () => {
+  const base = createRun("CH-TEST");
+  const withJokers = {
+    ...base,
+    blind: "boss",
+    bossBlind: "crimson_heart",
+    jokers: [
+      { instanceId: "j1", id: "joker", edition: "base", sellValue: 1 },
+      { instanceId: "j2", id: "joker", edition: "base", sellValue: 1 },
+    ],
+  };
+  const started = selectBlind(withJokers);
+  const disabledCount = started.jokers.filter((j) => j.disabled).length;
+  assert.equal(disabledCount, 1);
+
+  const scored = scoreHand({
+    playedCards: [{ id: "a1", suit: "spades", rank: 14, enhancement: "none", edition: "base", seal: "none" }],
+    heldCards: [],
+    jokers: started.jokers,
+    handLevels: started.handLevels,
+    bossBlind: "crimson_heart",
+  });
+  const jokerSteps = scored.steps.filter((s) => s.source === "joker" && s.kind === "mult");
+  assert.equal(jokerSteps.length, 1);
+});
+
+test("Director's Cut allows rerolling Boss Blind once per Ante and Retcon unlimited", () => {
+  const dcRun = {
+    ...createRun("DC-TEST"),
+    money: 30,
+    ownedVouchers: ["directors_cut"],
+  };
+  assert.equal(canRerollBoss(dcRun), true);
+  const rerolled = rerollBossBlind(dcRun);
+  assert.notEqual(rerolled.bossBlind, dcRun.bossBlind);
+  assert.equal(rerolled.money, 20);
+  assert.equal(canRerollBoss(rerolled), false);
+
+  const retconRun = { ...rerolled, ownedVouchers: ["directors_cut", "retcon"] };
+  assert.equal(canRerollBoss(retconRun), true);
+  const rerolled2 = rerollBossBlind(retconRun);
+  assert.notEqual(rerolled2.bossBlind, retconRun.bossBlind);
+  assert.equal(rerolled2.money, 10);
+});
+
+test("Pack skip tags queue immediately in pendingTagPacks and Orbital matches preview", () => {
+  const charmRun = { ...createRun("CHARM-SKIP"), smallTag: "charm" };
+  const skipped = skipBlind(charmRun);
+  assert.equal(skipped.pendingTagPacks?.length, 1);
+  assert.equal(skipped.pendingTagPacks[0].name, "Mega Arcana Pack");
+  assert.equal(skipped.pendingTags?.includes("charm"), false);
+  const shifted = shiftPendingTagPack(skipped);
+  assert.equal(shifted.pendingTagPacks?.length, 0);
+
+  const orbitalRun = { ...createRun("ORBITAL-SKIP"), ante: 2, smallTag: "orbital" };
+  const expectedHand = getOrbitalHand(orbitalRun, "small");
+  const skippedOrbital = skipBlind(orbitalRun);
+  assert.equal(skippedOrbital.handLevels[expectedHand], 4);
+});
+
+test("Immolate destroys 5 cards from visible pack hand when state.hand is empty", () => {
+  const base = createRun("IMMOLATE-PACK");
+  const packCards = base.drawPile.slice(0, 8);
+  const packIds = packCards.map((c) => c.id);
+  const result = applySpectralEffect({ ...base, phase: "shop", hand: [] }, "immolate", [], undefined, packIds);
+  const remainingPackIds = packIds.filter((id) => result.drawPile.some((c) => c.id === id));
+  assert.equal(packIds.length - remainingPackIds.length, 5);
+  assert.equal(result.money, base.money + 20);
+});
+
+test("applyTarotCard with allowAnyPile modifies cards outside playing phase", () => {
+  const base = { ...createRun("TAROT-PACK"), phase: "shop", hand: [] };
+  const target = base.drawPile[0];
+  const empress = { ...TAROT_DEFS.find((t) => t.tarotId === "empress"), kind: "tarot", id: "t-emp" };
+  const next = applyTarotCard(base, empress, [target.id], { allowAnyPile: true });
+  assert.equal(next.drawPile[0].enhancement, "mult");
+});
+
+test("recordRunProgress ignores seeded runs", () => {
+  const store = new Map();
+  const mockStorage = {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => store.set(k, v),
+    removeItem: (k) => store.delete(k),
+  };
+  const seeded = createRun("CUSTOM", { seeded: true });
+  const stats = recordRunProgress({ ...seeded, ante: 8 }, { won: true, isNewRun: true }, mockStorage);
+  assert.equal(stats.bestAnte, 0);
+  assert.equal(stats.wins, 0);
+  assert.equal(stats.runsPlayed, 0);
 });

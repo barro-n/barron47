@@ -273,6 +273,7 @@ function PixelCourt({ rank, color, compact }: { rank: Rank; color: string; compa
 export function HighcardCard({
   card,
   selected = false,
+  locked = false,
   scoring = false,
   unscored = false,
   compact = false,
@@ -286,6 +287,7 @@ export function HighcardCard({
 }: {
   card: Card;
   selected?: boolean;
+  locked?: boolean;
   scoring?: boolean;
   unscored?: boolean;
   compact?: boolean;
@@ -325,22 +327,25 @@ export function HighcardCard({
     scoring ? "scoring" : "",
     unscored ? "unscored" : "",
     compact ? "compact" : "",
-    card.debuffed ? "debuffed" : "",
-    card.edition !== "base" ? `ed-${card.edition}` : "",
-    card.enhancement !== "none" ? `enh-${card.enhancement}` : "",
+    card.faceDown ? "face-down" : "",
+    card.debuffed && !card.faceDown ? "debuffed" : "",
+    !card.faceDown && card.edition !== "base" ? `ed-${card.edition}` : "",
+    !card.faceDown && card.enhancement !== "none" ? `enh-${card.enhancement}` : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-  const modifierLines = getCardModifierLines(card);
-  const cardTitle = isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`;
+  const modifierLines = card.faceDown ? [] : getCardModifierLines(card);
+  const cardTitle = card.faceDown ? "Face-down card" : isStone ? "Stone Card" : `${rankLabel} of ${card.suit}`;
 
-  const modParts = [
-    card.enhancement !== "none" ? `${card.enhancement} enhancement` : null,
-    card.edition !== "base" ? `${card.edition} edition` : null,
-    card.seal !== "none" ? `${card.seal} seal` : null,
-    card.debuffed ? "debuffed" : null,
-  ].filter(Boolean);
+  const modParts = card.faceDown
+    ? []
+    : [
+        card.enhancement !== "none" ? `${card.enhancement} enhancement` : null,
+        card.edition !== "base" ? `${card.edition} edition` : null,
+        card.seal !== "none" ? `${card.seal} seal` : null,
+        card.debuffed ? "debuffed" : null,
+      ].filter(Boolean);
   const titleText = `${cardTitle}${
     modParts.length > 0 ? ` — ${modParts.join(", ")}` : ""
   }`;
@@ -352,7 +357,7 @@ export function HighcardCard({
       disabled={disabled}
       draggable={draggable}
       aria-pressed={selected}
-      aria-label={cardTitle}
+      aria-label={`${cardTitle}${locked ? ", locked" : ""}${unscored ? ", does not score" : ""}`}
       title={titleText}
       onClick={onClick}
       onDragStart={onDragStart}
@@ -366,7 +371,7 @@ export function HighcardCard({
           "--ry": `${tilt.ry}deg`,
           "--mx": `${tilt.mx.toFixed(1)}%`,
           "--my": `${tilt.my.toFixed(1)}%`,
-          color: isStone ? "#374151" : color,
+          color: card.faceDown ? "#ffffff" : isStone ? "#374151" : color,
         } as React.CSSProperties
       }
     >
@@ -387,51 +392,60 @@ export function HighcardCard({
         </span>
       )}
 
+      {locked && <span className="hc-forced-card" aria-hidden="true">LOCK</span>}
       <span className="hc-card-sheen" aria-hidden="true" />
       <span className="hc-card-frame" aria-hidden="true" />
 
-      {card.seal !== "none" && (
-        <span
-          className="hc-seal"
-          style={{ background: SEAL_COLOR[card.seal] }}
-          title={`${card.seal} seal`}
-        />
-      )}
-
-      {isStone ? (
-        <div className="hc-stone-face">
-          <svg width="26" height="26" viewBox="0 0 9 9" shapeRendering="crispEdges" aria-hidden="true">
-            <rect x="1" y="1" width="7" height="7" fill="#6b7280" />
-            <rect x="2" y="2" width="5" height="5" fill="#9ca3af" />
-            <rect x="2" y="2" width="2" height="2" fill="#d1d5db" />
-            <rect x="5" y="5" width="2" height="2" fill="#4b5563" />
-          </svg>
-          <span className="hc-stone-num">+50</span>
+      {card.faceDown ? (
+        <div className="hc-card-back" aria-hidden="true">
+          <span className="hc-card-back-inner">?</span>
         </div>
       ) : (
         <>
-          <div className="hc-corner hc-corner-tl">
-            <span className="hc-rank">{rankLabel}</span>
-            <PixelSuit suit={card.suit} size={10} color={color} />
-          </div>
+          {card.seal !== "none" && (
+            <span
+              className="hc-seal"
+              style={{ background: SEAL_COLOR[card.seal] }}
+              title={`${card.seal} seal`}
+            />
+          )}
 
-          <div className="hc-center">
-            {isCourt ? (
-              <PixelCourt rank={card.rank} color={color} compact={compact} />
-            ) : (
-              <PixelSuit suit={card.suit} size={compact ? 22 : 28} color={color} />
-            )}
-            {enhTag && <span className="hc-enh-tag">{enhTag}</span>}
-          </div>
+          {isStone ? (
+            <div className="hc-stone-face">
+              <svg width="26" height="26" viewBox="0 0 9 9" shapeRendering="crispEdges" aria-hidden="true">
+                <rect x="1" y="1" width="7" height="7" fill="#6b7280" />
+                <rect x="2" y="2" width="5" height="5" fill="#9ca3af" />
+                <rect x="2" y="2" width="2" height="2" fill="#d1d5db" />
+                <rect x="5" y="5" width="2" height="2" fill="#4b5563" />
+              </svg>
+              <span className="hc-stone-num">+50</span>
+            </div>
+          ) : (
+            <>
+              <div className="hc-corner hc-corner-tl">
+                <span className="hc-rank">{rankLabel}</span>
+                <PixelSuit suit={card.suit} size={10} color={color} />
+              </div>
 
-          <div className="hc-corner hc-corner-br" aria-hidden="true">
-            <span className="hc-rank">{rankLabel}</span>
-            <PixelSuit suit={card.suit} size={10} color={color} />
-          </div>
+              <div className="hc-center">
+                {isCourt ? (
+                  <PixelCourt rank={card.rank} color={color} compact={compact} />
+                ) : (
+                  <PixelSuit suit={card.suit} size={compact ? 22 : 28} color={color} />
+                )}
+                {enhTag && <span className="hc-enh-tag">{enhTag}</span>}
+              </div>
+
+              <div className="hc-corner hc-corner-br" aria-hidden="true">
+                <span className="hc-rank">{rankLabel}</span>
+                <PixelSuit suit={card.suit} size={10} color={color} />
+              </div>
+            </>
+          )}
+
+          {card.debuffed && <span className="hc-debuff-x" aria-hidden="true">×</span>}
         </>
       )}
-
-      {card.debuffed && <span className="hc-debuff-x" aria-hidden="true">×</span>}
     </button>
   );
 }

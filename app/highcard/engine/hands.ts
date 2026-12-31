@@ -84,7 +84,7 @@ function findStraightCards(
   // Search descending so the highest valid straight wins.
   for (let start = 0; start <= distinct.length - minCount; start++) {
     const chain: number[] = [distinct[start]];
-    for (let i = start + 1; i < distinct.length && chain.length < minCount; i++) {
+    for (let i = start + 1; i < distinct.length; i++) {
       const prev = chain[chain.length - 1];
       const curr = distinct[i];
       const gap = prev - curr;

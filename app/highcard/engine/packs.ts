@@ -115,9 +115,33 @@ function discountPrice(cost: number, discount: number): number {
   return Math.max(1, Math.floor(cost * (1 - discount)));
 }
 
+const PACK_WEIGHTS: Record<PackKind, number> = {
+  arcana: 4,
+  celestial: 4,
+  standard: 4,
+  buffoon: 3,
+  spectral: 1,
+};
+
 export function rollShopPacks(seed: string | number, options: { discount?: number } = {}): PackOffer[] {
   const rng = createSeededRng(JSON.stringify(["packs", seed]));
-  return shuffle(Object.values(PACK_DEFS), rng).slice(0, 2).map((pack) => ({
+  const pool = Object.values(PACK_DEFS);
+  const picked: Array<Omit<PackOffer, "id">> = [];
+  for (let slot = 0; slot < 2 && pool.length > 0; slot++) {
+    const totalWeight = pool.reduce((sum, pack) => sum + PACK_WEIGHTS[pack.kind], 0);
+    let roll = rng() * totalWeight;
+    let idx = pool.length - 1;
+    for (let i = 0; i < pool.length; i++) {
+      roll -= PACK_WEIGHTS[pool[i].kind];
+      if (roll < 0) {
+        idx = i;
+        break;
+      }
+    }
+    const [chosen] = pool.splice(idx, 1);
+    picked.push(chosen);
+  }
+  return picked.map((pack) => ({
     ...pack,
     id: JSON.stringify(["pack", seed, pack.kind]),
     cost: discountPrice(pack.cost, options.discount ?? 0),

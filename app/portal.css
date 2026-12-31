@@ -1532,7 +1532,7 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    z-index: 60 !important;
+    z-index: 80 !important;
   }
 
   .win-app-title {
@@ -1720,7 +1720,7 @@
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    z-index: 60 !important;
+    z-index: 80 !important;
   }
 
   .win-app-title {

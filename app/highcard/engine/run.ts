@@ -8,11 +8,12 @@ import {
   JOKER_DEFS,
   STAKE_DEFS,
 } from "./content.ts";
+import { isFaceCard } from "./hands.ts";
 import { getSpectralDef } from "./spectral.ts";
 import { TAG_DEFS, rollBlindTag, type TagId } from "./tags.ts";
 import { applyVoucherDiscount, getEligibleVouchers, rollShopPacks, type PackOffer, rollAnteVoucher, VOUCHER_DEFS, type VoucherId } from "./packs.ts";
 import { createSeededRng, pickRandom, shuffle } from "./rng.ts";
-import { evaluateEndOfRound, isCardDebuffedByBoss, scoreHand, type EndOfRoundStep } from "./scoring.ts";
+import { evaluateSelection, evaluateEndOfRound, isCardDebuffedByBoss, scoreHand, type EndOfRoundStep } from "./scoring.ts";
 import {
   calculateInterest,
   getRerollCost,
@@ -34,6 +35,7 @@ type RoundPayout = {
   unusedHands: number;
   interest: number;
   heldGold: number;
+  jokerBonuses?: { name: string; amount: number }[];
   total: number;
 };
 
@@ -59,12 +61,15 @@ type CardPiles = {
 
 export type RunState = CardPiles & {
   seed: string | number;
+  isSeeded?: boolean;
   deck: DeckId;
   stake: StakeId;
   phase: RunPhase;
   ante: number;
   blind: BlindKind;
   bossBlind: BossBlindId;
+  leafCleared?: boolean;
+  bossRerolledThisAnte?: boolean;
   oxHandId?: HandId;
   target: number;
   roundScore: number;
@@ -86,6 +91,7 @@ export type RunState = CardPiles & {
   smallTag?: TagId;
   bigTag?: TagId;
   pendingTags?: TagId[];
+  pendingTagPacks?: PackOffer[];
   skippedBlinds?: ("small" | "big")[];
   playedCardIdsThisAnte?: string[];
   totalSkippedBlinds?: number;
@@ -134,19 +140,21 @@ function scaledTarget(ante: number, blind: BlindKind, stake: StakeId, boss?: Bos
 
 export function createRun(
   seed: RunState["seed"] = "HIGHCARD",
-  options: { deck?: DeckId; stake?: StakeId } = {},
+  options: { deck?: DeckId; stake?: StakeId; seeded?: boolean } = {},
 ): RunState {
   const deck: DeckId = options.deck ?? "red";
   const stake: StakeId = options.stake ?? "white";
   const handCounts: RunState["handCounts"] = {};
   return {
     seed,
+    isSeeded: Boolean(options.seeded),
     deck,
     stake,
     phase: "blind_select",
     ante: 1,
     blind: "small",
     bossBlind: chooseBoss(seed, 1),
+    bossRerolledThisAnte: false,
     oxHandId: getOxTarget(handCounts),
     target: scaledTarget(1, "small", stake),
     roundScore: 0,
@@ -162,6 +170,7 @@ export function createRun(
     smallTag: rollBlindTag(seed, 1, "small").id,
     bigTag: rollBlindTag(seed, 1, "big", rollBlindTag(seed, 1, "small").id).id,
     pendingTags: [],
+    pendingTagPacks: [],
     skippedBlinds: [],
     playedCardIdsThisAnte: [],
     lastUsedConsumable: null,
@@ -178,9 +187,10 @@ export function createRun(
   };
 }
 
-function activeBoss(state: RunState): BossBlindId | null {
+export function activeBoss(state: RunState): BossBlindId | null {
   if (state.blind !== "boss") return null;
-  if (state.jokers.some((j) => j.id === "chicot")) return null;
+  if (state.bossBlind === "verdant_leaf" && state.leafCleared) return null;
+  if (state.jokers.some((j) => !j.disabled && j.id === "chicot")) return null;
   return state.bossBlind;
 }
 
@@ -194,7 +204,7 @@ export function getMaxHandSize(state: RunState): number {
   const owned = state.ownedVouchers ?? [];
   const voucherBonus = (owned.includes("paint_brush") ? 1 : 0) + (owned.includes("palette") ? 1 : 0);
   const stakePenalty = state.stake === "gold" ? 1 : 0;
-  return Math.max(4, HAND_SIZE + (state.roundHandSizeBonus ?? 0) + voucherBonus - stakePenalty - (state.spectralHandSizePenalty ?? 0));
+  return Math.max(4, HAND_SIZE - Number(state.phase !== "shop" && activeBoss(state) === "the_manacle") + (state.roundHandSizeBonus ?? 0) + voucherBonus - stakePenalty - (state.spectralHandSizePenalty ?? 0));
 }
 
 export function getMaxConsumables(state: RunState): number {
@@ -236,19 +246,58 @@ export function getRerollDiscount(state: RunState): number {
   return voucherDiscount - (orangeOrHigher ? 1 : 0);
 }
 
-function refillHand(piles: CardPiles, rng: () => number, handSize = HAND_SIZE): CardPiles {
+function applyFaceDownOnDraw(
+  cards: Card[],
+  boss: BossBlindId | null,
+  reason: "initial" | "after_play" | "after_discard",
+  rng: () => number,
+): Card[] {
+  if (!boss || cards.length === 0) return cards;
+  return cards.map((card) => {
+    let faceDown = false;
+    if (boss === "the_house" && reason === "initial") {
+      faceDown = true;
+    } else if (boss === "the_fish" && reason === "after_play") {
+      faceDown = true;
+    } else if (boss === "the_mark" && card.enhancement !== "stone" && card.rank >= 11 && card.rank <= 13) {
+      faceDown = true;
+    } else if (boss === "the_wheel" && rng() < 1 / 7) {
+      faceDown = true;
+    }
+    return faceDown ? { ...card, faceDown: true } : card.faceDown ? { ...card, faceDown: false } : card;
+  });
+}
+
+function clearFaceDown(cards: Card[]): Card[] {
+  return cards.map((card) => (card.faceDown ? { ...card, faceDown: false } : card));
+}
+
+function pickCrimsonHeartJoker(jokers: Joker[], rng: () => number): Joker[] {
+  if (jokers.length === 0) return jokers;
+  const targetIdx = Math.floor(rng() * jokers.length);
+  return jokers.map((joker, idx) => ({ ...joker, disabled: idx === targetIdx }));
+}
+
+function refillHand(
+  piles: CardPiles,
+  rng: () => number,
+  handSize = HAND_SIZE,
+  onDraw?: (cards: Card[]) => Card[],
+): CardPiles {
   const missing = handSize - piles.hand.length;
   if (missing <= 0) return piles;
   if (piles.drawPile.length < missing && piles.discardPile.length > 0) {
     const drawPile = [...piles.drawPile, ...shuffle(piles.discardPile, rng)];
+    const drawn = drawPile.slice(0, missing);
     return {
-      hand: [...piles.hand, ...drawPile.slice(0, missing)],
+      hand: [...piles.hand, ...(onDraw ? onDraw(drawn) : drawn)],
       drawPile: drawPile.slice(missing),
       discardPile: [],
     };
   }
+  const drawn = piles.drawPile.slice(0, missing);
   return {
-    hand: [...piles.hand, ...piles.drawPile.slice(0, missing)],
+    hand: [...piles.hand, ...(onDraw ? onDraw(drawn) : drawn)],
     drawPile: piles.drawPile.slice(missing),
     discardPile: piles.discardPile,
   };
@@ -263,16 +312,25 @@ export function selectBlind(state: RunState): RunState {
   const pending = state.pendingTags ?? [];
   const roundHandSizeBonus = 3 * pending.filter((tag) => tag === "juggle").length;
   state = { ...state, roundHandSizeBonus, pendingTags: pending.filter((tag) => tag !== "juggle") };
-  if (activeBoss(state) === "amber_acorn" && state.jokers.length) {
+  const boss = activeBoss(state);
+  if (boss === "amber_acorn" && state.jokers.length) {
     state.jokers = shuffle(state.jokers, createSeededRng(roundSeed(state, "amber_acorn")))
       .map((joker) => ({ ...joker, faceDown: true }));
   }
   const rng = createSeededRng(roundSeed(state, "deal"));
-  const piles = refillHand({
-    hand: [],
-    drawPile: shuffle(state.drawPile, rng),
-    discardPile: [],
-  }, rng, getMaxHandSize(state));
+  if (boss === "crimson_heart" && state.jokers.length) {
+    state.jokers = pickCrimsonHeartJoker(state.jokers, createSeededRng(roundSeed(state, "crimson_heart", 0)));
+  }
+  const piles = refillHand(
+    {
+      hand: [],
+      drawPile: shuffle(clearFaceDown(state.drawPile), rng),
+      discardPile: [],
+    },
+    rng,
+    getMaxHandSize(state),
+    (drawn) => applyFaceDownOnDraw(drawn, boss, "initial", rng),
+  );
   return {
     ...state,
     ...piles,
@@ -310,6 +368,7 @@ function advanceBlind(state: RunState): RunState {
   return {
     ...state,
     phase: "blind_select",
+    leafCleared: false,
     skippedBlinds: bossDefeated ? [] : state.skippedBlinds,
     playedCardIdsThisAnte: bossDefeated ? [] : state.playedCardIdsThisAnte,
     roundHandSizeBonus: 0,
@@ -317,6 +376,7 @@ function advanceBlind(state: RunState): RunState {
     ante,
     blind,
     bossBlind,
+    bossRerolledThisAnte: bossDefeated ? false : state.bossRerolledThisAnte,
     oxHandId,
     shopVoucher,
     smallTag,
@@ -329,9 +389,56 @@ function advanceBlind(state: RunState): RunState {
     roundPayout: null,
     roundHands: [],
     shop: null,
-    drawPile: [...state.drawPile, ...state.hand, ...state.discardPile],
+    drawPile: clearFaceDown([...state.drawPile, ...state.hand, ...state.discardPile]),
     hand: [],
     discardPile: [],
+  };
+}
+
+export function getOrbitalHand(
+  state: Pick<RunState, "seed" | "ante" | "handCounts">,
+  blind: "small" | "big",
+): HandId {
+  const rng = createSeededRng(JSON.stringify([state.seed, "orbital", state.ante, blind]));
+  const pool = PLANET_DEFS.filter((p) => !p.secret || state.handCounts[p.handId]);
+  return pickRandom(pool, rng).handId;
+}
+
+export function canRerollBoss(state: RunState): boolean {
+  if (state.phase !== "blind_select") return false;
+  if (state.money < 10) return false;
+  const owned = state.ownedVouchers ?? [];
+  if (owned.includes("retcon")) return true;
+  if (owned.includes("directors_cut") && !state.bossRerolledThisAnte) return true;
+  return false;
+}
+
+export function rerollBossBlind(state: RunState): RunState {
+  if (!canRerollBoss(state)) return state;
+  const rng = createSeededRng(JSON.stringify([state.seed, state.ante, "boss-reroll", state.money, state.bossBlind]));
+  const isFinisherAnte = state.ante > 0 && state.ante % 8 === 0;
+  const pool = Object.values(BOSS_BLINDS).filter(
+    (b) => b.id !== state.bossBlind && Boolean(b.finisher) === isFinisherAnte && b.minAnte <= state.ante,
+  );
+  if (pool.length === 0) return state;
+  const nextBoss = pickRandom(pool, rng).id;
+  return {
+    ...state,
+    money: state.money - 10,
+    bossBlind: nextBoss,
+    bossRerolledThisAnte: true,
+    oxHandId: getOxTarget(state.handCounts),
+    target: state.blind === "boss"
+      ? scaledTarget(state.ante, "boss", state.stake ?? "white", nextBoss)
+      : state.target,
+  };
+}
+
+export function shiftPendingTagPack(state: RunState): RunState {
+  if (!state.pendingTagPacks?.length) return state;
+  return {
+    ...state,
+    pendingTagPacks: state.pendingTagPacks.slice(1),
   };
 }
 
@@ -346,10 +453,21 @@ export function skipBlind(state: RunState): RunState {
   const pending = state.pendingTags ?? [];
   const copies = tag === "double" ? 1 : 1 + pending.filter((t) => t === "double").length;
   next.pendingTags = tag === "double" ? [...pending] : pending.filter((t) => t !== "double");
-  const rng = createSeededRng(roundSeed(state, "skip-tag"));
+  next.pendingTagPacks = [...(state.pendingTagPacks ?? [])];
   const details: string[] = [];
   for (let i = 0; i < copies; i++) {
     let cash = 0;
+    const tagPack = TAG_PACKS[tag];
+    if (tagPack) {
+      next.pendingTagPacks.push({
+        ...tagPack,
+        id: roundSeed(state, "tag-pack", i),
+        cost: 0,
+        description: TAG_DEFS[tag].description,
+      });
+      details.push(`Opened ${tagPack.name}`);
+      continue;
+    }
     switch (tag) {
       case "handy": cash = Math.max(1, handsPlayed(state)); break;
       case "garbage": cash = state.totalUnusedDiscards ?? 0; break;
@@ -357,9 +475,9 @@ export function skipBlind(state: RunState): RunState {
       case "economy": cash = Math.min(40, Math.max(0, next.money)); break;
       case "d6": next.freeRerolls++; break;
       case "orbital": {
-        const hand = pickRandom(PLANET_DEFS.filter((p) => !p.secret || state.handCounts[p.handId]), rng).handId;
+        const hand = getOrbitalHand(state, state.blind);
         next.handLevels = { ...next.handLevels, [hand]: next.handLevels[hand] + 3 };
-        details.push(hand.replaceAll("_", " ") + " +3");
+        details.push(HAND_TABLE[hand].name + " +3");
         break;
       }
       default: next.pendingTags.push(tag);
@@ -378,9 +496,28 @@ function getSelectedCards(hand: Card[], cardIds: readonly string[], maxCards: nu
   return cards.length === ids.size ? cards : null;
 }
 
+/** Sorting or reordering must never change the Bell's pick. */
+export function forcedCardId(state: RunState): string | undefined {
+  if (state.phase !== "playing" || activeBoss(state) !== "cerulean_bell" || !state.hand.length) return;
+  const rng = createSeededRng(roundSeed(state, "bell", state.handsRemaining, state.discardsRemaining));
+  return pickRandom(state.hand.map((card) => card.id).sort(), rng);
+}
+
+function battleSelection(state: RunState, cardIds: readonly string[]) {
+  const forced = forcedCardId(state);
+  if (forced && !cardIds.includes(forced)) return null;
+  return getSelectedCards(state.hand, cardIds, MAX_SELECTION);
+}
+
+function growCanio(jokers: Joker[], destroyed: Card[]): Joker[] {
+  const faces = destroyed.filter(isFaceCard).length;
+  return faces ? jokers.map((j) => j.id === "canio" && !j.disabled
+    ? { ...j, counter: (j.counter ?? 0) + faces } : j) : jokers;
+}
+
 export function discardSelected(state: RunState, cardIds: readonly string[]): RunState {
   if (state.phase !== "playing" || state.discardsRemaining <= 0) return state;
-  const cards = getSelectedCards(state.hand, cardIds, MAX_SELECTION);
+  const cards = battleSelection(state, cardIds);
   if (!cards) return state;
 
   const boss = activeBoss(state);
@@ -405,32 +542,30 @@ export function discardSelected(state: RunState, cardIds: readonly string[]): Ru
     });
   }
 
-  // Faceless Joker: $5 if 3+ face cards discarded at once.
-  const discardedFaces = cards.filter((c) => c.enhancement !== "stone" && c.rank >= 11 && c.rank <= 13).length;
-  let discardMoney = 0;
-  if (discardedFaces >= 3 && state.jokers.some((j) => j.id === "faceless_joker")) {
-    discardMoney += 5;
-  }
-  // Mail-In Rebate: $5 per discarded Ace.
+  const discardedFaces = cards.filter(isFaceCard).length;
   const discardedAces = cards.filter((c) => c.enhancement !== "stone" && c.rank === 14).length;
-  if (discardedAces > 0 && state.jokers.some((j) => j.id === "mail_in_rebate")) {
-    discardMoney += discardedAces * 5;
-  }
-
-  // Yorick: gains X1 Mult every 23 cards discarded.
+  let discardMoney = 0;
   const jokers = state.jokers.map((j) => {
+    if (j.disabled) return j;
+    if (j.id === "faceless_joker" && discardedFaces >= 3) discardMoney += 5;
+    if (j.id === "mail_in_rebate") discardMoney += discardedAces * 5;
     if (j.id !== "yorick") return j;
-    const totalDiscarded = (j.counter ?? 0) * 23 + cards.length;
-    return { ...j, counter: Math.floor(totalDiscarded / 23) };
+    const progress = (j.discardProgress ?? 0) + cards.length;
+    return { ...j, counter: (j.counter ?? 0) + Math.floor(progress / 23), discardProgress: progress % 23 };
   });
 
   return {
     ...state,
-    ...refillHand({
-      hand: state.hand.filter((card) => !cards.includes(card)),
-      drawPile: state.drawPile,
-      discardPile: [...state.discardPile, ...cards],
-    }, rng, getMaxHandSize(state)),
+    ...refillHand(
+      {
+        hand: state.hand.filter((card) => !cards.includes(card)),
+        drawPile: state.drawPile,
+        discardPile: [...state.discardPile, ...clearFaceDown(cards)],
+      },
+      rng,
+      boss === "the_serpent" ? state.hand.length - cards.length + 3 : getMaxHandSize(state),
+      (drawn) => applyFaceDownOnDraw(drawn, boss, "after_discard", rng),
+    ),
     money: state.money + discardMoney,
     jokers,
     consumables,
@@ -448,21 +583,24 @@ function getRoundPayout(state: RunState, moneyForInterest = state.money): RoundP
   const interest = calculateInterest(moneyForInterest, getInterestCap(state)) * (1 + toTheMoonCount);
 
   // End-of-round economy Jokers
-  let jokerBonus = 0;
+  const jokerBonuses: NonNullable<RoundPayout["jokerBonuses"]> = [];
   const allCards = [...state.hand, ...state.drawPile, ...state.discardPile];
   const nines = allCards.filter((c) => c.enhancement !== "stone" && c.rank === 9).length;
   const leveledHands = Object.values(state.handLevels).filter((lv) => lv > 1).length;
   const usedNoDiscards = state.discardsRemaining === getBaseDiscards(state);
 
   for (const j of state.jokers) {
-    if (j.id === "golden_joker") jokerBonus += 4;
-    else if (j.id === "delayed_gratification" && usedNoDiscards) jokerBonus += state.discardsRemaining * 2;
-    else if (j.id === "cloud_9") jokerBonus += nines;
-    else if (j.id === "rocket") jokerBonus += 1 + (j.counter ?? 0) * 2;
-    else if (j.id === "satellite") jokerBonus += leveledHands;
+    let amount = 0;
+    if (j.id === "golden_joker") amount = 4;
+    else if (j.id === "delayed_gratification" && usedNoDiscards) amount = state.discardsRemaining * 2;
+    else if (j.id === "cloud_9") amount = nines;
+    else if (j.id === "rocket") amount = 1 + (j.counter ?? 0) * 2;
+    else if (j.id === "satellite") amount = leveledHands;
+    if (amount) jokerBonuses.push({ name: JOKER_DEFS[j.id].name, amount });
   }
 
-  return { base, unusedHands, interest, heldGold: 0, total: base + unusedHands + interest + jokerBonus };
+  const total = base + unusedHands + interest + jokerBonuses.reduce((sum, bonus) => sum + bonus.amount, 0);
+  return { base, unusedHands, interest, heldGold: 0, total, ...(jokerBonuses.length ? { jokerBonuses } : {}) };
 }
 
 /**
@@ -498,17 +636,12 @@ export function applyEndOfRoundWithJokers(
   }
 
   // Recompute interest AFTER gold card money is in the player's bank.
-  const redOrHigher = Boolean(preRoundEnd.stake && preRoundEnd.stake !== "white");
-  const base = preRoundEnd.blind === "small" ? (redOrHigher ? 0 : 4) : 5;
-  const unusedHands = preRoundEnd.roundPayout?.unusedHands ?? 0;
-  const interest = calculateInterest(moneyAfterGold, getInterestCap({ ...preRoundEnd, jokers: liveJokers }));
-  const roundPayout: RoundPayout = {
-    base,
-    unusedHands,
-    interest,
-    heldGold: 0,
-    total: base + unusedHands + interest,
-  };
+  // Remaining hands/discards and Rocket counters have already advanced. Preserve their settled amounts.
+  const payout = preRoundEnd.roundPayout;
+  if (!payout) return preRoundEnd;
+  const moons = liveJokers.filter((j) => j.id === "to_the_moon").length;
+  const interest = calculateInterest(moneyAfterGold, getInterestCap(preRoundEnd)) * (1 + moons);
+  const roundPayout = { ...payout, interest, total: payout.total - payout.interest + interest };
 
   return {
     ...preRoundEnd,
@@ -526,7 +659,9 @@ function handsPlayed(state: RunState): number {
 }
 
 function revealJokers(jokers: Joker[]): Joker[] {
-  return jokers.map((joker) => joker.faceDown ? { ...joker, faceDown: false } : joker);
+  return jokers.map((joker) =>
+    joker.faceDown || joker.disabled ? { ...joker, faceDown: false, disabled: false } : joker,
+  );
 }
 
 export function getOxPenalizedHands(handCounts: RunState["handCounts"]): HandId[] {
@@ -546,7 +681,7 @@ export function getBossDescription(bossBlind: BossBlindId, oxHandId?: HandId): s
 export function playSelectedHand(state: RunState, cardIds: readonly string[]): RunState {
   if (state.phase !== "playing" || state.handsRemaining <= 0) return state;
   const boss = activeBoss(state);
-  const playedCards = getSelectedCards(state.hand, cardIds, MAX_SELECTION);
+  const playedCards = battleSelection(state, cardIds);
   if (!playedCards) return state;
 
   const playedCardIdsThisAnte = [...(state.playedCardIdsThisAnte ?? []), ...playedCards.map((card) => card.id)];
@@ -556,8 +691,15 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
   let heldCards = state.hand.filter((card) => !playedCards.includes(card));
   const rng = createSeededRng(roundSeed(state, "play", state.handsRemaining));
 
-  // The Psychic allows playing < 5 cards to burn a hand, but scores 0 and skips all effects.
-  if (boss === "the_psychic" && playedCards.length < MAX_SELECTION) {
+  // A rejected play must still advance the battle, even with no legal hands or discards left.
+  const restrictedHand = boss === "the_eye" || boss === "the_mouth"
+    ? evaluateSelection({ playedCards, jokers: state.jokers, handLevels: state.handLevels }).hand.handId
+    : undefined;
+  const rejection = boss === "the_psychic" && playedCards.length < MAX_SELECTION ? "The Psychic requires 5 cards"
+    : restrictedHand && boss === "the_eye" && state.roundHands.includes(restrictedHand) ? "The Eye forbids repeats"
+    : restrictedHand && boss === "the_mouth" && state.roundHands.length && state.roundHands[0] !== restrictedHand
+      ? `The Mouth requires ${HAND_TABLE[state.roundHands[0]].name}` : null;
+  if (boss && rejection) {
     const discardPile = [...state.discardPile, ...playedCards];
     const notAllowedResult: ScoringResult = {
       hand: {
@@ -580,7 +722,7 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
           source: "boss",
           kind: "boss_mod",
           sourceId: boss,
-          label: "Not Allowed — The Psychic requires 5 cards",
+          label: `Not Allowed — ${rejection}`,
           value: 0,
           chipsAfter: 0,
           multAfter: 0,
@@ -598,10 +740,18 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
       playedCardIdsThisAnte, totalHandsPlayed,
     };
     if (nextHands === 0) return { ...next, jokers: revealJokers(next.jokers), phase: "game_over" };
-    const piles = refillHand({ hand: heldCards, drawPile: next.drawPile, discardPile }, rng, getMaxHandSize(state));
+    const piles = refillHand(
+      { hand: heldCards, drawPile: next.drawPile, discardPile: clearFaceDown(discardPile) },
+      rng,
+      getMaxHandSize(state),
+      (drawn) => applyFaceDownOnDraw(drawn, boss, "after_play", rng),
+    );
     return { ...next, ...piles, phase: piles.hand.length >= 1 ? "playing" : "game_over" };
   }
 
+  // Forced discards leave the hand before Steel, Baron and other held effects.
+  const forcedDiscards = boss === "the_hook" ? shuffle(heldCards, rng).slice(0, 2) : [];
+  heldCards = heldCards.filter((card) => !forcedDiscards.includes(card));
   const result = scoreHand({
     playedCards,
     heldCards,
@@ -615,17 +765,9 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
   });
 
   const { handId } = result.hand;
-  if (boss === "the_eye" && state.roundHands.includes(handId)) return state;
-  if (boss === "the_mouth" && state.roundHands.length > 0 && state.roundHands[0] !== handId) return state;
 
   const shattered = new Set(result.shatteredCardIds);
-  const discardPile = [...state.discardPile, ...playedCards.filter((card) => !shattered.has(card.id))];
-  if (boss === "the_hook") {
-    const forcedDiscards = shuffle(heldCards, rng).slice(0, 2);
-    discardPile.push(...forcedDiscards);
-    heldCards = heldCards.filter((card) => !forcedDiscards.includes(card));
-  }
-
+  const discardPile = [...state.discardPile, ...clearFaceDown(playedCards.filter((card) => !shattered.has(card.id))), ...clearFaceDown(forcedDiscards)];
   const oxTarget = state.oxHandId ?? getOxTarget(state.handCounts);
   const oxTriggered = boss === "the_ox" && handId === oxTarget;
   const next: RunState = {
@@ -636,7 +778,8 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
     playedCardIdsThisAnte, totalHandsPlayed,
     handLevels: boss === "the_arm" ? { ...state.handLevels, [handId]: result.level } : state.handLevels,
     handsRemaining: state.handsRemaining - 1,
-    money: (oxTriggered ? 0 : state.money) + result.moneyEarned,
+    money: Math.max(0, (oxTriggered ? 0 : state.money) - (boss === "the_tooth" ? playedCards.length : 0)) + result.moneyEarned,
+    jokers: growCanio(state.jokers, playedCards.filter((card) => shattered.has(card.id))),
     lastScoreResult: result,
     roundHands: [...state.roundHands, handId],
     handCounts: { ...state.handCounts, [handId]: (state.handCounts[handId] ?? 0) + 1 },
@@ -698,9 +841,17 @@ export function playSelectedHand(state: RunState, cardIds: readonly string[]): R
   }
   if (next.handsRemaining === 0) return { ...next, jokers: revealJokers(next.jokers), phase: "game_over" };
 
-  const piles = refillHand({ hand: heldCards, drawPile: next.drawPile, discardPile }, rng, getMaxHandSize(state));
+  const piles = refillHand(
+    { hand: heldCards, drawPile: next.drawPile, discardPile },
+    rng,
+    boss === "the_serpent" ? heldCards.length + 3 : getMaxHandSize(state),
+    (drawn) => applyFaceDownOnDraw(drawn, boss, "after_play", rng),
+  );
+  const nextJokers = boss === "crimson_heart" && next.jokers.length
+    ? pickCrimsonHeartJoker(next.jokers, createSeededRng(roundSeed(state, "crimson_heart", next.handsRemaining)))
+    : next.jokers;
   const phase = piles.hand.length >= minimumCards() ? "playing" : "game_over";
-  return { ...next, ...piles, phase };
+  return { ...next, ...piles, jokers: nextJokers, phase };
 }
 
 function shopOffers(state: RunState, roll: number): ShopOffer[] {
@@ -762,7 +913,7 @@ function applyEditionTags(state: RunState): RunState {
   return { ...state, pendingTags, shop: { ...state.shop, offers } };
 }
 
-const TAG_PACKS: Partial<Record<TagId, Pick<PackOffer, "kind" | "name" | "choiceCount">>> = {
+export const TAG_PACKS: Partial<Record<TagId, Pick<PackOffer, "kind" | "name" | "choiceCount">>> = {
   charm: { kind: "arcana", name: "Mega Arcana Pack", choiceCount: 5 },
   meteor: { kind: "celestial", name: "Mega Celestial Pack", choiceCount: 5 },
   standard: { kind: "standard", name: "Mega Standard Pack", choiceCount: 5 },
@@ -786,6 +937,10 @@ function openShop(state: RunState): RunState {
   for (const [i, tag] of (state.pendingTags ?? []).entries()) {
     const id = roundSeed(state, "shop-tag", i);
     const pack = TAG_PACKS[tag];
+    if (pack) {
+      // Pack tags open immediately after skipping; skip adding to shop if any legacy pending tag exists.
+      continue;
+    }
     if (tag === "voucher") {
       const pool = getEligibleVouchers(owned).filter((v) => v.id !== shopVoucher && !extraVouchers.includes(v.id));
       if (pool.length) extraVouchers.push(pickRandom(pool, rng).id);
@@ -806,8 +961,6 @@ function openShop(state: RunState): RunState {
           offers.push({ id, kind: "joker", jokerId: def.id, name: def.name, rarity: tag, edition: "base", cost: 0 });
         }
       }
-    } else if (pack) {
-      packs.push({ ...pack, id, cost: 0, description: TAG_DEFS[tag].description });
     } else if (tag !== "coupon") {
       pendingTags.push(tag);
     }
@@ -979,6 +1132,7 @@ export function sellJoker(state: RunState, instanceId: string): RunState {
   if (!joker) return state;
   return {
     ...state,
+    leafCleared: state.leafCleared || (state.phase === "playing" && state.bossBlind === "verdant_leaf" && state.blind === "boss"),
     money: state.money + joker.sellValue,
     jokers: state.jokers.filter((card) => card !== joker),
   };
@@ -1060,9 +1214,9 @@ export function buyAndUseShopConsumable(state: RunState, itemId: string): RunSta
   return state;
 }
 
-export function usePlanetCard(state: RunState, handId: HandId): RunState {
+export function usePlanetCard(state: RunState, handId: HandId, itemId?: string): RunState {
   if (!canManageCards(state)) return state;
-  const planet = state.consumables.find((card) => card.kind === "planet" && card.handId === handId);
+  const planet = state.consumables.find((card) => card.kind === "planet" && card.handId === handId && (!itemId || card.id === itemId));
   if (planet?.kind !== "planet" || (planet.secret && !state.handCounts[handId])) return state;
   return {
     ...state,
@@ -1077,6 +1231,7 @@ export function applyTarotCard(
   state: RunState,
   itemId: string | Extract<ConsumableOffer, { kind: "tarot" }>,
   cardIds: readonly string[] = [],
+  options?: { allowAnyPile?: boolean },
 ): RunState {
   if (!canManageCards(state)) return state;
   const tarot = typeof itemId === "string" ? state.consumables.find((card) => card.kind === "tarot" && card.id === itemId) : itemId;
@@ -1176,18 +1331,16 @@ export function applyTarotCard(
     return { ...state, consumables, lastUsedConsumable, lastTarotSummary: `Created ${picked.name}`, jokers: [...state.jokers, joker] };
   }
 
-  if (state.phase !== "playing") return state;
+  if (!options?.allowAnyPile && state.phase !== "playing") return state;
   const maxPick = effect.kind === "copy" ? 2 : effect.maxCards;
-  const selected = getSelectedCards(state.hand, cardIds, maxPick);
+  const cardPool = options?.allowAnyPile ? [...state.hand, ...state.drawPile, ...state.discardPile] : state.hand;
+  const selected = getSelectedCards(cardPool, cardIds, maxPick);
   if (!selected) return state;
 
   const count = `${selected.length} card${selected.length === 1 ? "" : "s"}`;
   if (effect.kind === "destroy") {
     const destroyedIds = new Set(selected.map((c) => c.id));
-    const destroyedFaces = selected.filter((c) => c.enhancement !== "stone" && c.rank >= 11 && c.rank <= 13).length;
-    const jokers = destroyedFaces > 0
-      ? state.jokers.map((j) => j.id === "canio" ? { ...j, counter: (j.counter ?? 0) + destroyedFaces } : j)
-      : state.jokers;
+    const jokers = growCanio(state.jokers, selected);
     return {
       ...state,
       consumables,
@@ -1195,33 +1348,43 @@ export function applyTarotCard(
       lastTarotSummary: `Destroyed ${count}`,
       jokers,
       hand: state.hand.filter((card) => !destroyedIds.has(card.id)),
+      drawPile: state.drawPile.filter((card) => !destroyedIds.has(card.id)),
+      discardPile: state.discardPile.filter((card) => !destroyedIds.has(card.id)),
     };
   }
 
   if (effect.kind === "copy") {
     if (selected.length !== 2) return state;
-    const [left, right] = selected;
+    const ordered = cardIds.map((id) => cardPool.find((c) => c.id === id)).filter((c): c is Card => Boolean(c));
+    const [left, right] = options?.allowAnyPile && ordered.length === 2 ? ordered : selected;
+    const applyCopy = (card: Card) => card.id === left.id ? { ...right, id: left.id } : card;
     return {
       ...state,
       consumables,
       lastUsedConsumable,
       lastTarotSummary: "Copied card onto left target",
-      hand: state.hand.map((card) => card === left ? { ...right, id: left.id } : card),
+      hand: state.hand.map(applyCopy),
+      drawPile: state.drawPile.map(applyCopy),
+      discardPile: state.discardPile.map(applyCopy),
     };
   }
 
-  const hand = state.hand.map((card) => {
-    if (!selected.includes(card)) return card;
+  const selectedIds = new Set(selected.map((c) => c.id));
+  const applyMod = (card: Card) => {
+    if (!selectedIds.has(card.id)) return card;
     switch (effect.kind) {
       case "enhance": return { ...card, enhancement: effect.enhancement };
       case "suit": return { ...card, suit: effect.suit };
       case "rank_up": return { ...card, rank: (card.rank === 14 ? 2 : card.rank + 1) as Rank };
     }
-  });
+  };
+  const hand = state.hand.map(applyMod);
+  const drawPile = state.drawPile.map(applyMod);
+  const discardPile = state.discardPile.map(applyMod);
   const lastTarotSummary = effect.kind === "enhance" ? `Enhanced ${count} → ${effect.enhancement}`
     : effect.kind === "suit" ? `Changed ${count} → ${effect.suit}`
     : `Raised rank on ${count}`;
-  return { ...state, consumables, lastUsedConsumable, hand, lastTarotSummary };
+  return { ...state, consumables, lastUsedConsumable, hand, drawPile, discardPile, lastTarotSummary };
 }
 
 function rankLabel(rank: Rank): string {
@@ -1242,6 +1405,7 @@ export function applySpectralEffect(
   spectralId: string,
   targetCardIds: readonly string[] = [],
   consumeItemId?: string,
+  packCardIds?: readonly string[],
 ): RunState {
   const def = getSpectralDef(spectralId);
   if (!def) return state;
@@ -1250,6 +1414,15 @@ export function applySpectralEffect(
     : state.consumables;
   const rng = createSeededRng(JSON.stringify([state.seed, state.ante, state.blind, "spectral", spectralId, state.jokers.length, state.hand.length]));
   const { effect } = def;
+  const allDeckCards = [...state.hand, ...state.drawPile, ...state.discardPile];
+  const visiblePackPool =
+    packCardIds && packCardIds.length > 0
+      ? packCardIds.map((id) => allDeckCards.find((c) => c.id === id)).filter((c): c is Card => Boolean(c))
+      : [];
+  const effectiveHand = packCardIds ? visiblePackPool : state.hand;
+  const effectiveHandIds = new Set(effectiveHand.map((c) => c.id));
+  if (packCardIds && (effect.kind === "copy_card" || effect.kind === "seal" || effect.kind === "edition")
+      && !effectiveHandIds.has(targetCardIds[0])) return state;
 
   switch (effect.kind) {
     case "legendary_joker": {
@@ -1324,29 +1497,42 @@ export function applySpectralEffect(
       const all = [...state.hand, ...state.drawPile, ...state.discardPile];
       const src = all.find((c) => c.id === targetId);
       if (!src) return state;
-      const copies = Array.from({ length: effect.copies }, (_, idx) => ({
-        ...src,
-        id: `${src.id}-cryptid-${state.ante}-${idx}`,
-      }));
-      return { ...state, consumables, lastSpectralSummary: `Created ${copies.length} copies of ${cardLabel(src)}`, hand: [...state.hand, ...copies] };
+      const taken = new Set(all.map((card) => card.id));
+      let serial = 0;
+      const copies = Array.from({ length: effect.copies }, () => {
+        const prefix = `${src.id}-cryptid-${state.ante}-`;
+        while (taken.has(prefix + serial)) serial++;
+        return { ...src, id: prefix + serial++ };
+      });
+      const pile = state.phase === "playing" ? "hand" : "drawPile";
+      return {
+        ...state, consumables, [pile]: [...state[pile], ...copies],
+        lastSpectralSummary: `Created ${copies.length} copies of ${cardLabel(src)}`,
+      };
     }
     case "destroy_random_money": {
-      const pool = state.hand.length > 0 ? state.hand : state.drawPile;
-      const doomed = new Set(shuffle(pool, rng).slice(0, effect.destroyCount).map((c) => c.id));
+      if (packCardIds && !effectiveHand.length) return state;
+      const pool = effectiveHand.length > 0 ? effectiveHand : state.drawPile;
+      const doomedCards = shuffle(pool, rng).slice(0, effect.destroyCount);
+      const doomed = new Set(doomedCards.map((c) => c.id));
+      const destroyedLabels = doomedCards.map(cardLabel).join(", ");
+      const jokers = growCanio(state.jokers, doomedCards);
       return {
         ...state,
         consumables,
-        lastSpectralSummary: `Destroyed ${doomed.size} card${doomed.size === 1 ? "" : "s"}, +$${effect.money}`,
+        jokers,
+        lastSpectralSummary: `Destroyed ${doomed.size} card${doomed.size === 1 ? "" : "s"}${destroyedLabels ? ` (${destroyedLabels})` : ""}, +$${effect.money}`,
         money: state.money + effect.money,
         hand: state.hand.filter((c) => !doomed.has(c.id)),
         drawPile: state.drawPile.filter((c) => !doomed.has(c.id)),
+        discardPile: state.discardPile.filter((c) => !doomed.has(c.id)),
       };
     }
     case "add_enhanced_face":
     case "add_enhanced_aces":
     case "add_enhanced_numbers": {
-      if (!state.hand.length) return state;
-      const destroyed = pickRandom(state.hand, rng);
+      if (!effectiveHand.length) return state;
+      const destroyed = pickRandom(effectiveHand, rng);
       const pool = createStandardDeck().filter(({ rank }) => {
         if (effect.kind === "add_enhanced_face") return rank >= 11 && rank <= 13;
         if (effect.kind === "add_enhanced_aces") return rank === 14;
@@ -1357,22 +1543,41 @@ export function applySpectralEffect(
         id: JSON.stringify([spectralId, destroyed.id, i]),
         enhancement: pickRandom(["bonus", "mult", "wild", "glass", "steel", "gold", "lucky"] as const, rng),
       }));
+      const inPlay = !packCardIds && state.hand.length > 0;
       return {
         ...state, consumables,
-        hand: [...state.hand.filter((card) => card !== destroyed), ...added],
+        jokers: growCanio(state.jokers, [destroyed]),
+        hand: [...state.hand.filter((card) => card !== destroyed), ...(inPlay ? added : [])],
+        drawPile: inPlay
+          ? state.drawPile
+          : [...state.drawPile.filter((card) => card.id !== destroyed.id), ...added],
+        discardPile: inPlay ? state.discardPile : state.discardPile.filter((card) => card.id !== destroyed.id),
         lastSpectralSummary: `Destroyed ${cardLabel(destroyed)}, added ${added.map(cardLabel).join(", ")}`,
       };
     }
     case "all_one_suit": {
-      if (!state.hand.length) return state;
+      if (!effectiveHand.length) return state;
       const suit = pickRandom(["spades", "hearts", "clubs", "diamonds"] as const, rng);
-      return { ...state, consumables, hand: state.hand.map((c) => ({ ...c, suit })), lastSpectralSummary: `Changed hand to ${suit}` };
+      const convert = (c: Card) => effectiveHandIds.has(c.id) ? { ...c, suit } : c;
+      return {
+        ...state,
+        consumables,
+        hand: state.hand.map(convert),
+        drawPile: state.drawPile.map(convert),
+        discardPile: state.discardPile.map(convert),
+        lastSpectralSummary: `Changed hand to ${suit}`,
+      };
     }
     case "all_one_rank_minus_hand": {
-      if (!state.hand.length) return state;
+      if (!effectiveHand.length) return state;
       const rank = pickRandom(createStandardDeck(), rng).rank;
+      const convert = (c: Card) => effectiveHandIds.has(c.id) ? { ...c, rank } : c;
       return {
-        ...state, consumables, hand: state.hand.map((c) => ({ ...c, rank })),
+        ...state,
+        consumables,
+        hand: state.hand.map(convert),
+        drawPile: state.drawPile.map(convert),
+        discardPile: state.discardPile.map(convert),
         spectralHandSizePenalty: (state.spectralHandSizePenalty ?? 0) + 1,
         lastSpectralSummary: `Changed hand to rank ${rankLabel(rank)} (−1 hand size)`,
       };

@@ -67,6 +67,7 @@ function isJokerList(value: unknown): boolean {
     typeof joker.instanceId === "string" &&
     EDITIONS.some((edition) => edition === joker.edition) &&
     isCount(joker.sellValue) &&
+    (joker.discardProgress === undefined || (isCount(joker.discardProgress) && joker.discardProgress < 23)) &&
     (joker.counter === undefined || isFiniteNumber(joker.counter)),
   );
 }
@@ -76,6 +77,7 @@ function isRunState(value: unknown): value is RunState {
   const { handLevels, handCounts, lastScoreResult, roundPayout, shop } = value;
   return (
     hasKey(RUN_PHASES, value.phase) &&
+    (value.leafCleared === undefined || typeof value.leafCleared === "boolean") &&
     isCount(value.ante, 1) &&
     isCount(value.money) &&
     isCardPile(value.hand) &&
@@ -93,7 +95,9 @@ function isRunState(value: unknown): value is RunState {
     isCount(value.handsRemaining) &&
     isCount(value.discardsRemaining) &&
     (lastScoreResult === null || (isRecord(lastScoreResult) && isFiniteNumber(lastScoreResult.total))) &&
-    (roundPayout === null || (isRecord(roundPayout) && isCount(roundPayout.total))) &&
+    (roundPayout === null || (isRecord(roundPayout) && isCount(roundPayout.total) &&
+      (roundPayout.jokerBonuses === undefined || (Array.isArray(roundPayout.jokerBonuses) &&
+        roundPayout.jokerBonuses.every((bonus) => isRecord(bonus) && typeof bonus.name === "string" && isCount(bonus.amount)))))) &&
     (value.phase !== "round_eval" || roundPayout !== null) &&
     Array.isArray(value.consumables) &&
     isRecord(handCounts) &&
@@ -109,7 +113,8 @@ function isRunState(value: unknown): value is RunState {
       (Array.isArray(value.ownedVouchers) && value.ownedVouchers.every((id) => hasKey(VOUCHER_DEFS, id)))) &&
     (value.grosMichelExtinct === undefined || typeof value.grosMichelExtinct === "boolean") &&
     (value.deck === undefined || hasKey(DECK_DEFS, value.deck)) &&
-    (value.stake === undefined || hasKey(STAKE_DEFS, value.stake))
+    (value.stake === undefined || hasKey(STAKE_DEFS, value.stake)) &&
+    (value.isSeeded === undefined || typeof value.isSeeded === "boolean")
   );
 }
 
@@ -180,6 +185,7 @@ export function recordRunProgress(
   storage?: Storage,
 ): HighcardBestStats {
   const previous = loadBestStats(storage);
+  if (state.isSeeded) return previous;
   const handScore = state.lastScoreResult?.total;
   const stats = {
     bestAnte: Math.max(previous.bestAnte, state.ante),

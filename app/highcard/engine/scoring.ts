@@ -22,7 +22,7 @@ import type {
 
 /** Apply a Boss Blind debuff check to a card. */
 export function isCardDebuffedByBoss(card: Card, bossBlind?: BossBlindId | null, playedCardIdsThisAnte?: readonly string[]): boolean {
-  if (card.debuffed || (bossBlind === "the_pillar" && playedCardIdsThisAnte?.includes(card.id))) return true;
+  if (bossBlind === "verdant_leaf" || card.debuffed || (bossBlind === "the_pillar" && playedCardIdsThisAnte?.includes(card.id))) return true;
   if (!bossBlind || isStoneCard(card)) return false;
   switch (bossBlind) {
     case "the_window":
@@ -44,7 +44,7 @@ export function isCardDebuffedByBoss(card: Card, bossBlind?: BossBlindId | null,
  * Resolve Blueprint / Brainstorm copying chains with cycle protection.
  * Returns the effective JokerId being triggered, or null if it copies nothing / loops.
  */
-export function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId | null {
+function resolveJoker(jokers: Joker[], index: number): Joker | null {
   const visited = new Set<number>();
   let cursor = index;
 
@@ -52,6 +52,7 @@ export function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId
     if (visited.has(cursor)) return null;
     visited.add(cursor);
     const current = jokers[cursor];
+    if (current.disabled) return null;
     if (current.id === "blueprint") {
       cursor = cursor + 1;
       continue;
@@ -60,9 +61,13 @@ export function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId
       cursor = 0;
       continue;
     }
-    return current.id;
+    return current;
   }
   return null;
+}
+
+export function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId | null {
+  return resolveJoker(jokers, index)?.id ?? null;
 }
 
 /** Jokers whose abilities cannot be copied by Blueprint or Brainstorm. */
@@ -164,14 +169,11 @@ export function evaluateEndOfRound(ctx: {
  * Execute the exact Balatro scoring pipeline and return both the final score
  * and an ordered `ScoreStep[]` queue ready for animated playback.
  */
-export function scoreHand(ctx: ScoringContext): ScoringResult {
-  const rng = ctx.rng ?? Math.random;
-  const oopsCount = ctx.jokers.filter((j) => j.id === "oops_all_6s").length;
-  const probMult = Math.max(1, ctx.probabilityMultiplier ?? 1) * Math.pow(2, oopsCount);
-  const handsRemaining = ctx.handsRemaining ?? 1;
-  const discardsRemaining = ctx.discardsRemaining ?? 0;
-
-  const hasChicot = ctx.jokers.some((j) => j.id === "chicot");
+/** Shared, deterministic evaluation. Never roll Lucky, Glass or other scoring effects for previews. */
+export function evaluateSelection(ctx: Pick<ScoringContext,
+  "playedCards" | "jokers" | "handLevels" | "bossBlind" | "playedCardIdsThisAnte" | "handOptions"
+>) {
+  const hasChicot = ctx.jokers.some((j) => !j.disabled && j.id === "chicot");
   const effectiveBoss = hasChicot ? null : ctx.bossBlind;
 
   // Apply boss debuffs to copies without mutating caller state.
@@ -179,21 +181,36 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
     ...c,
     debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
   }));
-  const heldCards = ctx.heldCards.map((c) => ({
-    ...c,
-    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
-  }));
-
   const handOptions = {
-    fourFingers: ctx.handOptions?.fourFingers || ctx.jokers.some((j) => j.id === "four_fingers"),
-    shortcut: ctx.handOptions?.shortcut || ctx.jokers.some((j) => j.id === "shortcut"),
+    fourFingers: ctx.handOptions?.fourFingers || ctx.jokers.some((j) => !j.disabled && j.id === "four_fingers"),
+    shortcut: ctx.handOptions?.shortcut || ctx.jokers.some((j) => !j.disabled && j.id === "shortcut"),
   };
   const rawHand = evaluateHand(playedCards, handOptions);
-  const hand = ctx.jokers.some((j) => j.id === "splash")
+  const hand = ctx.jokers.some((j) => !j.disabled && j.id === "splash")
     ? { ...rawHand, scoringCards: playedCards, unscoredCards: [] }
     : rawHand;
   const level = Math.max(1, (ctx.handLevels[hand.handId] ?? 1) - Number(effectiveBoss === "the_arm"));
   const baseStats = getHandStatsForLevel(hand.handId, level);
+
+  const flint = effectiveBoss === "the_flint";
+  const chips = flint ? Math.max(1, Math.floor(baseStats.chips / 2)) : baseStats.chips;
+  const mult = flint ? Math.max(1, Math.floor(baseStats.mult / 2)) : baseStats.mult;
+  return { effectiveBoss, playedCards, handOptions, hand, level, baseStats, chips, mult };
+}
+
+export function scoreHand(ctx: ScoringContext): ScoringResult {
+  const rng = ctx.rng ?? Math.random;
+  const oopsCount = ctx.jokers.filter((j) => !j.disabled && j.id === "oops_all_6s").length;
+  const probMult = Math.max(1, ctx.probabilityMultiplier ?? 1) * Math.pow(2, oopsCount);
+  const handsRemaining = ctx.handsRemaining ?? 1;
+  const discardsRemaining = ctx.discardsRemaining ?? 0;
+
+  const selection = evaluateSelection(ctx);
+  const { effectiveBoss, playedCards, handOptions, hand, level, baseStats } = selection;
+  const heldCards = ctx.heldCards.map((c) => ({
+    ...c,
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
+  }));
 
   let chips = baseStats.chips;
   let mult = baseStats.mult;
@@ -224,8 +241,8 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
 
   // Boss Blind: The Flint halves base Chips and Mult before cards score.
   if (effectiveBoss === "the_flint") {
-    chips = Math.max(1, Math.floor(chips / 2));
-    mult = Math.max(1, Math.floor(mult / 2));
+    chips = selection.chips;
+    mult = selection.mult;
     push("boss", "boss_mod", "the_flint", "The Flint: Base Chips & Mult halved", 0.5);
   }
 
@@ -460,10 +477,11 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
   );
 
   const has = (target: "pair" | "two_pair" | "three_of_a_kind" | "straight" | "flush" | "four_of_a_kind") =>
-    evaluationContains(playedCards, hand.handId, target, ctx.handOptions);
+    evaluationContains(playedCards, hand.handId, target, handOptions);
 
   for (let i = 0; i < ctx.jokers.length; i++) {
     const joker: Joker = ctx.jokers[i];
+    if (joker.disabled) continue;
     const ownName = JOKER_DEFS[joker.id].name;
 
     // A Joker's own edition always triggers in its own slot (even on Blueprint/Brainstorm).
@@ -609,7 +627,7 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
         break;
       case "canio":
       case "yorick": {
-        const xMult = 1 + (joker.counter ?? 0);
+        const xMult = 1 + (resolveJoker(ctx.jokers, i)?.counter ?? 0);
         if (xMult > 1) {
           mult *= xMult;
           push("joker", "x_mult", joker.instanceId, `${effName}: X${xMult} Mult`, xMult);

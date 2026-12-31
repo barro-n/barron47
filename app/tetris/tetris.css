@@ -449,3 +449,24 @@
   justify-content: space-between;
   padding-top: 4px;
 }
+
+.tetris-settings {
+  font: 700 11px var(--font-mono-ui);
+}
+
+.tetris-settings summary {
+  cursor: pointer;
+  padding: 5px 0;
+}
+
+.tetris-settings label {
+  display: grid;
+  gap: 4px;
+}
+
+.tetris-settings input {
+  margin: 0;
+  width: 100%;
+  min-width: 0;
+  accent-color: #6d1a2c;
+}
