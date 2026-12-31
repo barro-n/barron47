@@ -14,6 +14,7 @@ import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/de
 import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
+import { DEFAULT_DESKTOP_ICONS, type DesktopIconItem } from "@/app/lib/desktop-icons-shared";
 
 import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persistence";
 
@@ -37,6 +38,7 @@ type WinState = {
   h: number;
   minimized: boolean;
   maximized: boolean;
+  restoreBounds?: { x: number; y: number; w: number; h: number };
 };
 
 function defaultRect(id: AppId, index: number): Pick<WinState, "x" | "y" | "w" | "h"> {
@@ -135,7 +137,7 @@ function AppBody({
   }
 }
 
-const CODEBASE_LOC = 89946;
+const CODEBASE_LOC = 90891;
 const HANDWRITTEN_LOC = 105;
 
 function useCountUp(target: number, duration = 2200): number {
@@ -202,6 +204,17 @@ function CodebaseLocTicker() {
   );
 }
 
+function getDesktopSnapBounds(): { top: number; height: number } {
+  if (typeof window === "undefined" || typeof document === "undefined") {
+    return { top: 58, height: 600 };
+  }
+  const headerBottom = document.querySelector(".portal-header")?.getBoundingClientRect().bottom;
+  const footerTop = document.querySelector(".portal-footer")?.getBoundingClientRect().top;
+  const top = Math.max(44, Math.ceil(headerBottom ?? 58));
+  const bottom = footerTop && footerTop > top + 240 ? Math.floor(footerTop) : window.innerHeight - 40;
+  return { top, height: Math.max(240, bottom - top) };
+}
+
 export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [windows, setWindows] = useState<WinState[]>([]);
   const [focusId, setFocusId] = useState<AppId | null>(null);
@@ -233,6 +246,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [promoPaused, setPromoPaused] = useState(false);
   const [snowEnabled, setSnowEnabled] = useState(true);
   const [showcardSlides, setShowcardSlides] = useState<ShowcardSlide[]>([]);
+  const [desktopIcons, setDesktopIcons] = useState<DesktopIconItem[]>(DEFAULT_DESKTOP_ICONS);
   const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [profileWinPos, setProfileWinPos] = useState<{ x: number; y: number; min: boolean }>({
     x: 240,
@@ -254,6 +268,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     avatarUrl?: string | null;
     customRole?: RoleBadgeData | null;
   } | null>(null);
+  const [snapPreview, setSnapPreview] = useState<"left" | "right" | null>(null);
+  const snapZoneRef = useRef<"left" | "right" | null>(null);
   const dragRef = useRef<{
     id: AppId;
     mode: "move" | "resize";
@@ -263,6 +279,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     origY: number;
     origW: number;
     origH: number;
+    anchorRatio: number;
+    unsnapped: boolean;
     videoFrame?: { ratio: number; extraWidth: number; extraHeight: number };
   } | null>(null);
 
@@ -317,6 +335,13 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       return next;
     });
     setFocusId((cur) => (cur === id ? null : cur));
+  }, []);
+
+  const closeAllApps = useCallback(() => {
+    setWindows([]);
+    setInitialLinks({});
+    setSelections({});
+    setFocusId(null);
   }, []);
 
   const handleRoute = useCallback((state: DeepLinkState) => {
@@ -527,6 +552,12 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       catch { /* Default to minimal desktop if storage is unavailable. */ }
       setHydrated(true);
     });
+    void fetch("/api/desktop-icons", { cache: "no-store" })
+      .then((res) => (res.ok ? (res.json() as Promise<{ icons?: DesktopIconItem[] }>) : null))
+      .then((data) => {
+        if (data && Array.isArray(data.icons)) setDesktopIcons(data.icons);
+      })
+      .catch(() => {});
     return () => cancelAnimationFrame(frame);
   }, [initialApp]);
 
@@ -560,6 +591,9 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     const video = mode === "resize" && win.id === "iptv" ? frame?.querySelector("video") : null;
     const bounds = frame?.getBoundingClientRect();
     const player = video?.getBoundingClientRect();
+    const anchorRatio = Math.max(0.1, Math.min(0.9, (e.clientX - win.x) / Math.max(1, win.w)));
+    snapZoneRef.current = null;
+    setSnapPreview(null);
     dragRef.current = {
       id: win.id,
       mode,
@@ -569,6 +603,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       origY: win.y,
       origW: win.w,
       origH: win.h,
+      anchorRatio,
+      unsnapped: false,
       videoFrame: video && bounds && player ? {
         ratio: video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9,
         extraWidth: bounds.width - player.width,
@@ -582,10 +618,39 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     if (!d) return;
     const dx = e.clientX - d.startX;
     const dy = e.clientY - d.startY;
+    if (d.mode === "move" && window.innerWidth > 820) {
+      const nextZone: "left" | "right" | null =
+        e.clientX <= 18 ? "left" : e.clientX >= window.innerWidth - 18 ? "right" : null;
+      if (snapZoneRef.current !== nextZone) {
+        snapZoneRef.current = nextZone;
+        setSnapPreview(nextZone);
+      }
+    }
     setWindows((prev) =>
       prev.map((w) => {
         if (w.id !== d.id) return w;
         if (d.mode === "move") {
+          if (w.restoreBounds && !d.unsnapped && Math.hypot(dx, dy) > 6) {
+            const restoredW = w.restoreBounds.w;
+            const restoredH = w.restoreBounds.h;
+            const nextX = Math.max(
+              0,
+              Math.min(window.innerWidth - 160, Math.round(e.clientX - restoredW * d.anchorRatio)),
+            );
+            const nextY = Math.max(44, Math.min(window.innerHeight - 90, d.origY + dy));
+            d.unsnapped = true;
+            d.origX = nextX - dx;
+            d.origW = restoredW;
+            d.origH = restoredH;
+            return {
+              ...w,
+              x: nextX,
+              y: nextY,
+              w: restoredW,
+              h: restoredH,
+              restoreBounds: undefined,
+            };
+          }
           return {
             ...w,
             x: Math.max(0, Math.min(window.innerWidth - 160, d.origX + dx)),
@@ -602,19 +667,56 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             (320 - extraWidth) / ratio,
             240 - extraHeight,
           );
-          return { ...w, w: Math.round(height * ratio + extraWidth), h: Math.round(height + extraHeight) };
+          return {
+            ...w,
+            w: Math.round(height * ratio + extraWidth),
+            h: Math.round(height + extraHeight),
+            restoreBounds: undefined,
+          };
         }
         return {
           ...w,
           w: Math.max(320, d.origW + dx),
           h: Math.max(240, d.origH + dy),
+          restoreBounds: undefined,
         };
       }),
     );
   }
 
   function endDrag() {
+    const d = dragRef.current;
+    const zone = snapZoneRef.current;
+    if (d && d.mode === "move" && zone && window.innerWidth > 820) {
+      const vw = window.innerWidth;
+      const halfW = Math.floor(vw / 2);
+      const snapX = zone === "left" ? 0 : halfW;
+      const snapW = zone === "left" ? halfW : vw - halfW;
+      const { top: snapY, height: snapH } = getDesktopSnapBounds();
+      setWindows((prev) =>
+        prev.map((w) => {
+          if (w.id !== d.id) return w;
+          const restoreBounds = w.restoreBounds ?? {
+            x: d.origX,
+            y: d.origY,
+            w: d.origW,
+            h: d.origH,
+          };
+          return {
+            ...w,
+            x: snapX,
+            y: snapY,
+            w: snapW,
+            h: snapH,
+            maximized: false,
+            restoreBounds,
+          };
+        }),
+      );
+    }
     dragRef.current = null;
+    snapZoneRef.current = null;
+    setSnapPreview(null);
   }
 
   return (
@@ -623,7 +725,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       {desktopEffects && snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
       <header className="portal-header" data-season={desktopEffects ? "christmas" : undefined}>
         <div className="portal-brand-wrap">
-          <PortalBrand />
+          <PortalBrand onClick={closeAllApps} />
           {desktopEffects && (
             /* eslint-disable-next-line @next/next/no-img-element */
             <img
@@ -785,6 +887,32 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             </li>
           </ul>
         </aside>
+        <div className="portal-desktop-icons" aria-label="Featured desktop apps">
+          {desktopIcons
+            .filter((item) => item.enabled && (!isDevOnlyApp(item.appId) || devMode))
+            .map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                className="portal-desktop-icon"
+                style={{
+                  ["--icon-bg" as string]: item.bgColor,
+                  ["--icon-border" as string]: item.borderColor,
+                  ["--icon-btn-bg" as string]: item.buttonBg,
+                }}
+                onClick={() => openApp(item.appId)}
+                title={item.label}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={item.logoUrl}
+                  alt={item.label}
+                  className="portal-desktop-logo"
+                />
+                <span className="portal-desktop-icon-sub">{item.buttonText}</span>
+              </button>
+            ))}
+        </div>
         {desktopEffects && <Suspense fallback={null}><EarthGlobe /></Suspense>}
       </div>
 
@@ -885,6 +1013,17 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           </section>
         );
       })}
+
+      {snapPreview && (() => {
+        const { top, height } = getDesktopSnapBounds();
+        return (
+          <div
+            className={`win-snap-preview ${snapPreview}`}
+            style={{ top, height }}
+            aria-hidden="true"
+          />
+        );
+      })()}
 
       <SiteChat />
 

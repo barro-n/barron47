@@ -32,6 +32,7 @@ import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
 import { RolesEditor } from "./RolesEditor";
 import { ShowcardEditor } from "./ShowcardEditor";
+import { DesktopIconsEditor } from "./DesktopIconsEditor";
 import { UnivisionEditor } from "./UnivisionEditor";
 import { RoleBadge } from "@/app/components/RoleBadge";
 import type { RoleBadgeData } from "@/app/lib/roles-store";
@@ -54,6 +55,7 @@ type AdminTab =
   | "preview"
   | "health"
   | "showcard"
+  | "desktop-icons"
   | "univision"
   | "roles";
 
@@ -1268,6 +1270,7 @@ export default function AdminPage() {
         <nav className="admin-nav" aria-label="Admin sections">
           <button type="button" className={tab === "health" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("health")}>Health</button>
           <button type="button" className={tab === "showcard" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("showcard")}>Showcard</button>
+          <button type="button" className={tab === "desktop-icons" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("desktop-icons")}>App Icons</button>
           {["shelf", "reader"].map((app) => (
             <button key={app} type="button"
               className={isContentTab && indexFilterApp === app ? "admin-tab active" : "admin-tab"}
@@ -1465,6 +1468,7 @@ export default function AdminPage() {
         <section className="admin-main">
           {tab === "health" && <HealthDashboard />}
           {tab === "showcard" && <ShowcardEditor />}
+          {tab === "desktop-icons" && <DesktopIconsEditor />}
           {tab === "univision" && <UnivisionEditor />}
           {tab === "roles" && <RolesEditor />}
           {isContentTab && (

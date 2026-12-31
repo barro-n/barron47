@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 
-export function PortalBrand() {
+export function PortalBrand({ onClick }: { onClick?: () => void } = {}) {
   return (
-    <Link href="/" className="portal-brand" aria-label="barron47.com home">
+    <Link href="/" className="portal-brand" aria-label="barron47.com home" onClick={onClick}>
       <img
         src="/docslogos/barron47-wordmark-white.png"
         alt="barron47.com"

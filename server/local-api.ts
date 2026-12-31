@@ -10,6 +10,7 @@ import {
   submitHighcardScore,
 } from "../app/lib/highcard-leaderboard";
 import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
+import { getPublicDesktopIcons, loadDesktopIcons, saveDesktopIcons } from "../app/lib/desktop-icons-store";
 import {
   getLobbyStatus,
   joinLobby,
@@ -1163,6 +1164,40 @@ export function handleLocalContentRequest(
           const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { slides?: unknown }) : {};
           const slides = saveShowcardSlides(body.slides);
           sendJson(res, 200, { ok: true, slides }, { "Cache-Control": "no-store" });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+  }
+
+  // 5b-desktop-icons. Public & Admin desktop app icon launcher configuration
+  if (url.pathname === "/api/desktop-icons" && req.method === "GET") {
+    sendJson(res, 200, { icons: getPublicDesktopIcons() }, { "Cache-Control": "no-store" });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/desktop-icons") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    if (req.method === "GET") {
+      sendJson(res, 200, { icons: loadDesktopIcons() }, { "Cache-Control": "no-store" });
+      return;
+    }
+    if (req.method === "PUT") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin requests are not permitted." });
+        return;
+      }
+      void readRequestBody(req, 64 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { icons?: unknown }) : {};
+          const icons = saveDesktopIcons(body.icons);
+          sendJson(res, 200, { ok: true, icons }, { "Cache-Control": "no-store" });
         })
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;

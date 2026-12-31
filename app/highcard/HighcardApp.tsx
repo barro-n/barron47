@@ -178,19 +178,8 @@ export default function HighcardApp() {
   }, [speed, soundOn]);
   const [view, setView] = useState<"title" | "game">("title");
   useEffect(() => {
-    const mood =
-      view === "title"
-        ? "menu"
-        : run.endless
-          ? "endless"
-          : run.blind === "boss" && run.phase === "playing"
-            ? "boss"
-            : run.phase === "shop"
-              ? "shop"
-              : "play";
-    highcardAudio.setMusic(musicOn && soundOn, mood);
-    return () => highcardAudio.setMusic(false, "menu");
-  }, [view, run.endless, run.blind, run.phase, musicOn, soundOn]);
+    highcardAudio.setMusic(musicOn && soundOn, "menu");
+  }, [musicOn, soundOn]);
   const [tutorial, setTutorial] = useState<"first-play" | "replay" | null>(null);
   const [titleJokers, setTitleJokers] = useState<JokerId[]>([]);
   const [seedInput, setSeedInput] = useState("");
@@ -2642,6 +2631,41 @@ export default function HighcardApp() {
                 <div><span>Hands Played</span><strong>{Object.values(run.handCounts).reduce((a, b) => a + (b ?? 0), 0)}</strong></div>
                 <div><span>Jokers</span><strong>{run.jokers.length}/{getMaxJokers(run)}</strong></div>
               </div>
+              {(!accountUser || accountUser.isPreview) && (
+                <div
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(250, 204, 21, 0.45)",
+                    background: "rgba(15, 23, 42, 0.78)",
+                    display: "grid",
+                    gap: "8px",
+                    fontSize: "11px",
+                    color: "#e2e8f0",
+                  }}
+                >
+                  <span>
+                    Score saved locally — sign in or create an account to keep your stats and post to the leaderboard.
+                  </span>
+                  <div className="hc-overlay-actions" style={{ marginTop: 0 }}>
+                    <a
+                      href="/login?next=%2Fhighcard"
+                      className="hc-btn-play sm"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                    >
+                      Sign In to Save Score
+                    </a>
+                    <a
+                      href="/signup?next=%2Fhighcard"
+                      className="hc-btn-sub"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                    >
+                      Create Account
+                    </a>
+                  </div>
+                </div>
+              )}
               <div className="hc-overlay-actions">
                 <button
                   type="button"
@@ -2669,6 +2693,41 @@ export default function HighcardApp() {
                 <div><span>Hands Played</span><strong>{Object.values(run.handCounts).reduce((a, b) => a + (b ?? 0), 0)}</strong></div>
                 <div><span>Jokers / Bank</span><strong>{run.jokers.length} Jokers · ${run.money}</strong></div>
               </div>
+              {(!accountUser || accountUser.isPreview) && (
+                <div
+                  style={{
+                    width: "100%",
+                    padding: "8px 10px",
+                    borderRadius: "8px",
+                    border: "1px solid rgba(250, 204, 21, 0.45)",
+                    background: "rgba(15, 23, 42, 0.78)",
+                    display: "grid",
+                    gap: "8px",
+                    fontSize: "11px",
+                    color: "#e2e8f0",
+                  }}
+                >
+                  <span>
+                    Score saved locally — sign in or create an account to keep your stats and post to the leaderboard.
+                  </span>
+                  <div className="hc-overlay-actions" style={{ marginTop: 0 }}>
+                    <a
+                      href="/login?next=%2Fhighcard"
+                      className="hc-btn-play sm"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                    >
+                      Sign In to Save Score
+                    </a>
+                    <a
+                      href="/signup?next=%2Fhighcard"
+                      className="hc-btn-sub"
+                      style={{ textDecoration: "none", display: "inline-flex", alignItems: "center" }}
+                    >
+                      Create Account
+                    </a>
+                  </div>
+                </div>
+              )}
               <button type="button" className="hc-btn-play" onClick={handleRestart}>
                 New Run
               </button>
