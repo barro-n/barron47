@@ -1356,6 +1356,9 @@
 
 @media (max-width: 780px) {
   .portal-root {
+    position: fixed;
+    inset: 0;
+    min-height: 0;
     height: 100dvh;
     max-height: 100dvh;
     overflow: hidden;
@@ -1644,6 +1647,9 @@
 /* Full-screen app windows with close-only button on landscape phones */
 @media (orientation: landscape) and (max-height: 540px) and (pointer: coarse) {
   .portal-root {
+    position: fixed;
+    inset: 0;
+    min-height: 0;
     height: 100dvh;
     max-height: 100dvh;
     overflow: hidden;
