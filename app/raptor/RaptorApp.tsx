@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { moveMatch, orderMatches, parseMatchOrder } from "./match-order";
-import { getAutoplayEmbedUrl } from "./embed-url";
+import { getExternalAutoplayEmbedUrl } from "./embed-url";
 import "./raptor.css";
 
 const MATCH_ORDER_KEY = "barron47:raptor-match-order";
@@ -263,6 +263,9 @@ export default function RaptorApp() {
   const activeSource = activeMatch
     ? activeMatch.sources[sourceIdx] ?? activeMatch.sources[0] ?? null
     : null;
+  const activeEmbedUrl = activeSource && typeof window !== "undefined"
+    ? getExternalAutoplayEmbedUrl(activeSource.url, window.location.origin)
+    : null;
 
   const splashFading = minSplashDone && !loading && signedIn !== null;
 
@@ -315,7 +318,7 @@ export default function RaptorApp() {
 
   return (
     <div
-      className={theatre && activeSource ? "raptor-root is-theatre" : "raptor-root"}
+      className={theatre && activeEmbedUrl ? "raptor-root is-theatre" : "raptor-root"}
       onKeyDown={(event) => {
         if (event.key === "Escape" && !document.fullscreenElement) setTheatre(false);
       }}
@@ -487,17 +490,18 @@ export default function RaptorApp() {
 
         <section className="raptor-stage" aria-label="Stream player">
           <div className="raptor-player-wrap">
-            {activeSource ? (
+            {activeEmbedUrl ? (
               <iframe
-                key={activeSource.url}
-                src={getAutoplayEmbedUrl(activeSource.url)}
+                key={activeEmbedUrl}
+                src={activeEmbedUrl}
                 title={activeMatch?.title ?? "Stream"}
                 className="raptor-iframe"
+                sandbox="allow-scripts allow-same-origin"
                 allow="autoplay; fullscreen; picture-in-picture"
                 referrerPolicy="no-referrer"
               />
             ) : (
-              <div className="raptor-empty">Select a match to watch.</div>
+              <div className="raptor-empty">{activeSource ? "Stream source unavailable." : "Select a match to watch."}</div>
             )}
           </div>
 
@@ -522,18 +526,8 @@ export default function RaptorApp() {
                     {formatSourceLabel(src, idx)}
                   </button>
                 ))}
-                {activeSource && (
-                  <a
-                    href={getAutoplayEmbedUrl(activeSource.url)}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="raptor-btn"
-                  >
-                    ↗
-                  </a>
-                )}
               </div>
-              {activeSource && (
+              {activeEmbedUrl && (
                 <button
                   type="button"
                   className="raptor-btn raptor-theatre-toggle"

@@ -18,3 +18,16 @@ export function getAutoplayEmbedUrl(sourceUrl: string): string {
   fields.push("autoplay=1");
   return `${base}?${fields.join("&")}${hash}`;
 }
+
+/** The scripts + same-origin sandbox is only safe for an external player. */
+export function getExternalAutoplayEmbedUrl(sourceUrl: string, parentOrigin: string): string | null {
+  try {
+    const source = new URL(sourceUrl);
+    if ((source.protocol !== "https:" && source.protocol !== "http:") || source.origin === parentOrigin) {
+      return null;
+    }
+    return getAutoplayEmbedUrl(sourceUrl);
+  } catch {
+    return null;
+  }
+}
