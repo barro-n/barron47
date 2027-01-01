@@ -31,3 +31,31 @@ export function getExternalAutoplayEmbedUrl(sourceUrl: string, parentOrigin: str
     return null;
   }
 }
+
+/**
+ * The wrapper is trusted, static HTML. The provider iframe inherits the
+ * outer iframe's sandbox restrictions even without an attribute of its own.
+ */
+export function getPlayerWrapperDocument(embedUrl: string): string {
+  const escapedUrl = embedUrl
+    .replaceAll("&", "&amp;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src http: https:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+  <title>Multivision stream</title>
+  <style>html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#000}iframe{display:block;width:100%;height:100%;border:0;background:#000}</style>
+</head>
+<body>
+  <iframe src="${escapedUrl}" title="Stream player" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen referrerpolicy="no-referrer"></iframe>
+</body>
+</html>`;
+}
