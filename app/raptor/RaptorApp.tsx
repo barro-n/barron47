@@ -496,7 +496,7 @@ export default function RaptorApp() {
                 srcDoc={getPlayerWrapperDocument(activeEmbedUrl)}
                 title={activeMatch?.title ?? "Stream"}
                 className="raptor-iframe"
-                sandbox="allow-scripts allow-same-origin"
+                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-presentation allow-pointer-lock allow-orientation-lock"
                 allow="autoplay; fullscreen; picture-in-picture"
                 allowFullScreen
                 referrerPolicy="no-referrer"

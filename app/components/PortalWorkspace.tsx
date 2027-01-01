@@ -10,7 +10,7 @@ import { Showcard } from "@/app/components/Showcard";
 import type { RoleBadgeData } from "@/app/lib/roles-store";
 import { SiteChat } from "@/app/components/SiteChat";
 import { ProfileView } from "@/app/u/[username]/ProfileView";
-import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
+import { buildDeepLinkSearch, canonicalDeepLinkPath, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
 import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 import { Icon } from "@/app/workspace/Icon";
@@ -693,13 +693,16 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     const nextSearch = activeWin
       ? buildDeepLinkSearch(selections[activeWin.id] ?? { app: activeWin.id })
       : "";
-    const nextUrl = window.location.pathname + nextSearch;
+    const nextUrl = canonicalDeepLinkPath(window.location.pathname) + nextSearch;
     const currentUrl = window.location.pathname + window.location.search;
     const prevAppId = lastHistoryAppRef.current;
 
     if (handlingPopStateRef.current) {
       handlingPopStateRef.current = false;
       lastHistoryAppRef.current = activeAppId;
+      if (activeAppId === "raptor" && nextUrl !== currentUrl) {
+        window.history.replaceState(window.history.state, "", nextUrl);
+      }
       return;
     }
 

@@ -130,7 +130,7 @@ export function buildDeepLinkSearch(
   const includeApp = options?.includeApp ?? true;
   const params = new URLSearchParams();
   if (includeApp) {
-    params.set("app", state.app);
+    params.set("app", state.app === "raptor" ? "multivision" : state.app);
   }
 
   if (state.app === "reader" && state.item) {
@@ -141,6 +141,11 @@ export function buildDeepLinkSearch(
   return query ? `?${query}` : "";
 }
 
+/** Keep the former Raptor route valid while displaying its current public name. */
+export function canonicalDeepLinkPath(pathname: string): string {
+  return pathname === "/raptor" || pathname === "/raptor/" ? "/multivision" : pathname;
+}
+
 /** Build a full shareable URL from origin, pathname, and deep-link state. */
 export function buildDeepLinkUrl(
   origin: string,
@@ -148,7 +153,7 @@ export function buildDeepLinkUrl(
   state: DeepLinkState,
 ): string {
   const cleanOrigin = origin.replace(/\/+$/, "");
-  const cleanPath = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const cleanPath = canonicalDeepLinkPath(pathname.startsWith("/") ? pathname : `/${pathname}`);
   const includeApp = cleanPath === "/";
   return `${cleanOrigin}${cleanPath}${buildDeepLinkSearch(state, { includeApp })}`;
 }
