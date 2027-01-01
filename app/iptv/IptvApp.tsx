@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Hls from "hls.js";
 import type { QuickPick } from "../lib/iptv-hub";
-import "../shelf/shelf-player.css";
+import "./shelf-player.css";
 import "./iptv.css";
 
 type PublicIptvChannel = {

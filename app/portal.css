@@ -54,9 +54,13 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 10px;
   font-family: "Times New Roman", Times, serif;
+}
+
+.portal-header:has(.portal-loc-group.is-mobile-open) {
+  overflow: visible;
 }
 
 .portal-brand-logo {
@@ -70,6 +74,8 @@
   display: flex;
   align-items: center;
   gap: 10px;
+  min-width: 0;
+  flex-shrink: 1;
 }
 
 .portal-header::before {
@@ -251,7 +257,9 @@
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .portal-header-links a,
@@ -382,87 +390,264 @@
   border-bottom: 0;
 }
 
-.portal-desktop-icons {
-  display: none;
-  pointer-events: auto;
+.portal-rail a {
+  font-weight: bold;
+}
+
+/* Logo-based items inside the classic left menu (APP_LAUNCHER_MODE = "rail-logos") */
+.portal-rail-logos {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.portal-rail-logo-btn {
+  position: relative;
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 44px;
+  padding: 5px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--app-tile-accent, #999) 50%, #333);
+  background: linear-gradient(155deg, var(--app-tile-bg, #18181b) 0%, #090a0c 100%);
+  color: var(--app-tile-accent, #ffffff);
+  cursor: pointer;
+  overflow: visible;
+  transition: transform 110ms ease, border-color 110ms ease, box-shadow 110ms ease;
+}
+
+.portal-rail-logo-btn::after {
+  content: attr(data-label);
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 6px);
+  transform: translateX(-50%) translateY(2px);
+  padding: 3px 7px;
+  border-radius: 4px;
+  background: #090a0c;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.55);
+  pointer-events: none;
+  opacity: 0;
+  z-index: 30;
+  transition: opacity 90ms ease, transform 90ms ease;
+}
+
+.portal-rail-logo-btn:hover::after,
+.portal-rail-logo-btn:focus-visible::after {
+  opacity: 1;
+  transform: translateX(-50%) translateY(0);
+}
+
+.portal-rail-logo-btn:hover,
+.portal-rail-logo-btn:focus-visible {
+  z-index: 20;
+}
+
+.portal-rail-logo-btn.is-light {
+  background: #ffffff;
+  border-color: #d4d4d8;
+}
+
+.portal-rail-logo-btn:hover {
+  transform: translateY(-1px);
+  border-color: var(--app-tile-accent, #ffffff);
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+}
+
+.portal-rail-logo-btn:focus-visible {
+  outline: 2px solid #000080;
+  outline-offset: 1px;
+}
+
+.portal-rail-logo-img {
+  display: block;
+  max-width: 100%;
+  max-height: 30px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.portal-rail-logo-img.is-full {
+  height: 32px;
+  width: 32px;
+  border-radius: 6px;
+}
+
+@media (max-width: 780px) {
+  .portal-rail-logos {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+/* Desktop application icon grid (active when USE_APP_ICON_GRID = true) */
+.portal-page.has-icon-grid {
+  display: flex;
+  align-items: flex-start;
+  padding: 18px 20px 16px;
+}
+
+.portal-icon-grid {
   position: relative;
   z-index: 2;
-  justify-self: start;
-  align-items: stretch;
-  flex-wrap: wrap;
-  gap: 10px;
-  padding: 2px 4px;
+  display: grid;
+  grid-auto-flow: column;
+  grid-template-rows: repeat(5, auto);
+  grid-auto-columns: 84px;
+  gap: 12px 10px;
+  align-content: start;
+  pointer-events: auto;
 }
 
-@media (max-width: 1119px) {
-  .portal-desktop-icons {
-    display: none !important;
-  }
-}
-
-@media (min-width: 1120px) {
-  .portal-desktop-icons {
-    display: flex;
-  }
-}
-
-.portal-desktop-icon {
+.portal-app-icon {
   appearance: none;
-  width: 178px;
-  height: 124px;
-  padding: 14px 12px 12px;
-  border-radius: 10px;
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  background: linear-gradient(160deg, var(--icon-bg, #103022) 0%, rgba(10, 12, 16, 0.92) 100%);
-  backdrop-filter: blur(6px);
-  color: #ffffff;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
+  width: 84px;
+  padding: 4px;
+  border: 1px solid transparent;
+  border-radius: 10px;
+  background: transparent;
+  color: #ffffff;
+  text-decoration: none;
   cursor: pointer;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.5);
-  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+  transition: background 120ms ease, transform 120ms ease, border-color 120ms ease;
 }
 
-.portal-desktop-icon:hover {
-  transform: translateY(-2px);
-  border-color: var(--icon-border, #facc15);
-  background: linear-gradient(160deg, var(--icon-bg, #103022) 0%, rgba(24, 24, 32, 0.96) 100%);
-  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.65);
+.portal-app-icon:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  transform: translateY(-1px);
 }
 
-.portal-desktop-icon:focus-visible {
+.portal-app-icon:focus-visible {
   outline: 2px solid #ffffff;
   outline-offset: 2px;
 }
 
-.portal-desktop-logo {
-  display: block;
-  width: 146px;
-  height: 54px;
-  object-fit: contain;
-  margin: auto 0;
-  filter: drop-shadow(0 3px 8px rgba(0, 0, 0, 0.65));
+.portal-app-tile {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--app-tile-accent, #ffffff) 45%, rgba(255, 255, 255, 0.18));
+  background: linear-gradient(155deg, var(--app-tile-bg, #18181b) 0%, #090a0c 100%);
+  color: var(--app-tile-accent, #ffffff);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.portal-desktop-icon-sub {
+.portal-app-icon.is-light .portal-app-tile {
+  background: #ffffff;
+  border-color: #d4d4d8;
+}
+
+.portal-app-icon:hover .portal-app-tile {
+  border-color: var(--app-tile-accent, #ffffff);
+  box-shadow:
+    0 10px 24px rgba(0, 0, 0, 0.65),
+    0 0 0 1px color-mix(in srgb, var(--app-tile-accent, #ffffff) 35%, transparent);
+}
+
+.portal-app-tile-img {
+  display: block;
+  width: 46px;
+  height: 46px;
+  object-fit: contain;
+}
+
+.portal-app-tile-img.is-full {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.portal-app-label {
+  max-width: 80px;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
   font-size: 11px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background: var(--icon-btn-bg, #6d1a2c);
-  border: 1px solid var(--icon-border, #c95870);
-  color: #ffffff;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45);
+  font-weight: 600;
+  line-height: 1.2;
+  color: #f4f4f6;
+  text-align: center;
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.95), 0 0 10px rgba(0, 0, 0, 0.75);
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.portal-rail a {
-  font-weight: bold;
+.portal-app-dev {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: #6d1a2c;
+  color: #ffffff;
+  font-family: Menlo, monospace;
+  font-size: 7px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  line-height: 1.2;
+}
+
+.portal-app-dot {
+  position: absolute;
+  bottom: 4px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--app-tile-accent, #ffffff);
+  box-shadow: 0 0 6px var(--app-tile-accent, #ffffff);
+}
+
+.portal-app-dot.min {
+  opacity: 0.45;
+}
+
+@media (max-width: 780px) {
+  .portal-page.has-icon-grid {
+    justify-content: center;
+    padding: 16px 12px;
+    overflow-y: auto;
+  }
+
+  .portal-icon-grid {
+    grid-auto-flow: row;
+    grid-template-rows: none;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    width: 100%;
+    max-width: 380px;
+    justify-items: center;
+    gap: 14px 8px;
+  }
+
+  .portal-app-icon {
+    width: 76px;
+  }
+
+  .portal-app-tile {
+    width: 56px;
+    height: 56px;
+  }
 }
 
 .portal-tag {
@@ -1114,10 +1299,59 @@
 
 .portal-loc-mobile-tab {
   display: none;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: linear-gradient(180deg, #090814 0%, #05050a 100%);
+  border: 1px solid #4f46e5;
+  border-radius: 3px;
+  color: #c7d2fe;
+  font-family: Helvetica, "Helvetica Neue", Arial, sans-serif;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  flex: 0 0 auto;
 }
 
-@media (max-width: 960px) {
+.portal-loc-mobile-tab:hover {
+  background: #1e1b4b;
+  color: #ffffff;
+}
+
+@media (max-width: 1180px) {
+  .portal-loc-group {
+    position: relative;
+    margin-left: 4px;
+    gap: 0;
+    flex-shrink: 0;
+  }
+
+  .portal-loc-mobile-tab {
+    display: inline-flex;
+  }
+
+  .portal-loc-ticker,
   .portal-loc-ticker-sm {
+    display: none;
+  }
+
+  .portal-loc-group.is-mobile-open .portal-loc-ticker {
+    display: inline-flex;
+    position: absolute;
+    top: calc(100% + 8px);
+    left: 0;
+    z-index: 95;
+    width: max-content;
+    max-width: min(360px, calc(100vw - 24px));
+    opacity: 1;
+    transform: none;
+    pointer-events: auto;
+  }
+
+  .portal-loc-group.is-mobile-open .portal-loc-ticker-sm {
     display: none;
   }
 }
@@ -1160,13 +1394,26 @@
 
 [data-window-app="iptv"] { --window-accent: #ff1ea1; }
 [data-window-app="reader"] { --window-accent: #303030; }
-[data-window-app="shelf"] { --window-accent: #6d1a2c; }
 [data-window-app="tetris"] { --window-accent: #4e51cb; }
 [data-window-app="highcard"] { --window-accent: #345678; }
 [data-window-app="typesite"] { --window-accent: #e51923; }
 [data-window-app="canvas"] { --window-accent: #2774ad; }
 [data-window-app="barrongpt"] { --window-accent: #454545; }
 [data-window-app="dust2dm"] { --window-accent: #ad781e; }
+[data-window-app="vig"] { --window-accent: #c1fa42; }
+[data-window-app="raptor"] { --window-accent: #d00000; }
+[data-window-app="shop"] { --window-accent: #18181b; }
+.win-app[data-window-app="shop"] {
+  border: 1px solid #52525b;
+  box-shadow: 0 22px 60px rgba(0, 0, 0, 0.85), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+.win-app[data-window-app="shop"].focused {
+  border-color: #e4e4e7;
+  box-shadow: 0 26px 70px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.win-app[data-window-app="shop"] .win-app-bar {
+  border-bottom: 1px solid #3f3f46;
+}
 
 .portal-win-dot {
   display: inline-block;
@@ -1188,6 +1435,8 @@
   position: fixed;
   display: flex;
   flex-direction: column;
+  max-width: 100vw;
+  max-height: 100dvh;
   background: #f4f4f6;
   border: 2px solid color-mix(in srgb, var(--window-accent, #6d1a2c) 65%, black);
   border-radius: 6px 6px 0 0;
@@ -1198,11 +1447,11 @@
 
 .win-app.maximized {
   left: 0;
-  top: 0;
+  top: var(--portal-header-h, 58px);
   right: 0;
-  bottom: 0;
+  bottom: auto;
   width: 100%;
-  height: 100%;
+  height: calc(100dvh - var(--portal-header-h, 58px) - 36px);
   border-radius: 0;
   z-index: 60;
 }
@@ -1521,69 +1770,37 @@
     white-space: nowrap;
   }
 
-  /* Full-screen app windows on mobile — hide the window manager bar and show only a compact close button */
+  /* Maximized app windows on mobile — keep the barron47 header and app titlebar visible */
   .win-app {
     left: 0 !important;
-    top: 0 !important;
+    top: var(--portal-header-h, 46px) !important;
     right: 0 !important;
     bottom: 0 !important;
     width: 100% !important;
-    height: 100dvh !important;
+    height: calc(100dvh - var(--portal-header-h, 46px)) !important;
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    z-index: 80 !important;
+    z-index: 60 !important;
   }
 
   .win-app-title {
-    position: absolute;
-    top: max(6px, env(safe-area-inset-top));
-    right: max(6px, env(safe-area-inset-right));
+    position: relative;
+    top: auto;
+    right: auto;
     left: auto;
-    z-index: 40;
+    z-index: 10;
     cursor: default;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-    pointer-events: none;
-    text-shadow: none;
+    padding: 6px 10px;
+    pointer-events: auto;
   }
 
   .win-app-title > span {
-    display: none;
+    display: inline;
   }
 
   .win-app-controls {
-    gap: 0;
-  }
-
-  .win-app-controls button:not(:last-child) {
-    display: none;
-  }
-
-  .win-app-controls button:last-child {
-    pointer-events: auto;
-    width: 30px;
-    height: 30px;
-    padding: 0;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: color-mix(in srgb, var(--window-accent, #18181b) 66%, #101014);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: rgba(255, 255, 255, 0.9);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
-  }
-
-  .win-app-controls button:last-child:active {
-    background: var(--window-accent, #6d1a2c);
-    border-color: rgba(255, 255, 255, 0.5);
-    transform: scale(0.94);
+    gap: 3px;
   }
 
   .win-app-resize {
@@ -1712,66 +1929,34 @@
 
   .win-app {
     left: 0 !important;
-    top: 0 !important;
+    top: var(--portal-header-h, 46px) !important;
     right: 0 !important;
     bottom: 0 !important;
     width: 100% !important;
-    height: 100dvh !important;
+    height: calc(100dvh - var(--portal-header-h, 46px)) !important;
     border: 0;
     border-radius: 0;
     box-shadow: none;
-    z-index: 80 !important;
+    z-index: 60 !important;
   }
 
   .win-app-title {
-    position: absolute;
-    top: max(6px, env(safe-area-inset-top));
-    right: max(6px, env(safe-area-inset-right));
+    position: relative;
+    top: auto;
+    right: auto;
     left: auto;
-    z-index: 40;
+    z-index: 10;
     cursor: default;
-    padding: 0;
-    background: transparent;
-    border: 0;
-    box-shadow: none;
-    pointer-events: none;
-    text-shadow: none;
+    padding: 6px 10px;
+    pointer-events: auto;
   }
 
   .win-app-title > span {
-    display: none;
+    display: inline;
   }
 
   .win-app-controls {
-    gap: 0;
-  }
-
-  .win-app-controls button:not(:last-child) {
-    display: none;
-  }
-
-  .win-app-controls button:last-child {
-    pointer-events: auto;
-    width: 28px;
-    height: 28px;
-    padding: 0;
-    border-radius: 6px;
-    border: 1px solid rgba(255, 255, 255, 0.22);
-    background: color-mix(in srgb, var(--window-accent, #18181b) 66%, #101014);
-    backdrop-filter: blur(8px);
-    -webkit-backdrop-filter: blur(8px);
-    color: rgba(255, 255, 255, 0.9);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
-    transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
-  }
-
-  .win-app-controls button:last-child:active {
-    background: var(--window-accent, #6d1a2c);
-    border-color: rgba(255, 255, 255, 0.5);
-    transform: scale(0.94);
+    gap: 3px;
   }
 
   .win-app-resize {
@@ -1832,4 +2017,37 @@
   .role-badge-rainbow-outline {
     animation: none;
   }
+}
+
+/* Theatre mode must never stretch the outer window independently of its video. */
+.win-app[data-window-app="raptor"]:has(.raptor-root.is-theatre) {
+  height: auto !important;
+  bottom: auto !important;
+  right: auto !important;
+  max-width: min(100vw, max(240px, calc((100dvh - var(--portal-header-h, 58px) - 40px - 96px) * 16 / 9 + 4px)));
+  max-height: none;
+}
+
+.win-app[data-window-app="raptor"]:has(.raptor-root.is-theatre) .win-app-body {
+  flex: none;
+  overflow: hidden;
+}
+
+[data-window-app="raptor"] .app-loading {
+  background: #16171a;
+  color: #e51923;
+}
+
+[data-window-app="raptor"] .app-loading-track {
+  background: #2f323b;
+}
+
+[data-window-app="raptor"] .app-loading-track span {
+  background: #e51923;
+}
+
+.app-loading-custom-logo {
+  width: min(220px, 85%);
+  height: auto;
+  display: block;
 }

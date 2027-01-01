@@ -13,15 +13,86 @@ import { ProfileView } from "@/app/u/[username]/ProfileView";
 import { buildDeepLinkSearch, parseDeepLink, type DeepLinkState } from "@/app/deep-link";
 import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
+import { Icon } from "@/app/workspace/Icon";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
-import { DEFAULT_DESKTOP_ICONS, type DesktopIconItem } from "@/app/lib/desktop-icons-shared";
 
 import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persistence";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
+import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from "@/app/raptor/player-size";
 
 const RESOURCE_MODE_KEY = "barron47:minimize-resources";
+// Switch between "rail-logos" (logo menu), "icon-grid" (desktop tiles), or "rail-text" (classic text menu).
+const APP_LAUNCHER_MODE: "rail-logos" | "icon-grid" | "rail-text" = "rail-logos";
+
+const APP_ICON_META: Record<
+  AppId,
+  { logo?: string; icon: Parameters<typeof Icon>[0]["name"]; bg: string; accent: string; shortLabel?: string }
+> = {
+  reader: {
+    logo: "/cartesian-intercept-logo.png",
+    icon: "reader",
+    bg: "#ffffff",
+    accent: "#18181b",
+    shortLabel: "Intercept",
+  },
+  tetris: {
+    logo: "/tetris-logo.png",
+    icon: "tetris",
+    bg: "#121740",
+    accent: "#3b82f6",
+  },
+  highcard: {
+    logo: "/highcard-logo-v2.png",
+    icon: "highcard",
+    bg: "#103022",
+    accent: "#facc15",
+  },
+  typesite: {
+    logo: "/typesite/TypeSite-Icon.svg",
+    icon: "typesite",
+    bg: "#141416",
+    accent: "#e51923",
+  },
+  canvas: { icon: "canvas", bg: "#0f2233", accent: "#38bdf8" },
+  barrongpt: {
+    logo: "/barrongpt/barronGPT-Mark-white.svg",
+    icon: "notes",
+    bg: "#1f1f22",
+    accent: "#a1a1aa",
+  },
+  dust2dm: {
+    logo: "/constant-strike-2-official.png",
+    icon: "dust2dm",
+    bg: "#1c202a",
+    accent: "#f59e0b",
+    shortLabel: "CS2 DM",
+  },
+  iptv: {
+    logo: "/univision/univisiontext.png",
+    icon: "iptv",
+    bg: "#2b0d24",
+    accent: "#ff1ea1",
+  },
+  vig: {
+    logo: "/vig/VIG-icon.svg",
+    icon: "vig",
+    bg: "#101214",
+    accent: "#c1fa42",
+  },
+  raptor: {
+    logo: "/multivision/wordmark.svg",
+    icon: "raptor",
+    bg: "#16171a",
+    accent: "#e51923",
+  },
+  shop: {
+    icon: "shop",
+    bg: "#000000",
+    accent: "#ffffff",
+  },
+};
 const EarthGlobe = lazy(() => import("@/app/components/EarthGlobe"));
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
-const ShelfApp = lazy(() => import("@/app/shelf/ShelfApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
 const HighcardApp = lazy(() => import("@/app/highcard/HighcardApp"));
 const TypesiteApp = lazy(() => import("@/app/typesite/TypesiteApp"));
@@ -29,6 +100,9 @@ const CanvasApp = lazy(() => import("@/app/canvas/CanvasApp"));
 const BarronGptApp = lazy(() => import("@/app/barrongpt/BarronGptApp"));
 const DmApp = lazy(() => import("@/app/dm/DmApp"));
 const IptvApp = lazy(() => import("@/app/iptv/IptvApp"));
+const VigApp = lazy(() => import("@/app/vig/VigApp"));
+const RaptorApp = lazy(() => import("@/app/raptor/RaptorApp"));
+const ShopApp = lazy(() => import("@/app/shop/ShopApp"));
 
 type WinState = {
   id: AppId;
@@ -46,10 +120,10 @@ function defaultRect(id: AppId, index: number): Pick<WinState, "x" | "y" | "w" |
   if (id === "tetris") {
     return { x: 240 + offset, y: 88 + offset, w: 540, h: 580 };
   }
-  if (id === "highcard" || id === "dust2dm" || id === "iptv") {
+  if (id === "highcard" || id === "dust2dm" || id === "iptv" || id === "vig" || id === "raptor") {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    const large = id === "dust2dm" || id === "iptv";
+    const large = id === "dust2dm" || id === "iptv" || id === "vig" || id === "raptor";
     return {
       x: 170 + offset,
       y: 78 + offset,
@@ -90,13 +164,11 @@ function AppLoading({ name }: { name: string }) {
 
 function AppBody({
   id,
-  active,
   visible,
   initialLink,
   onRoute,
 }: {
   id: AppId;
-  active: boolean;
   visible: boolean;
   initialLink?: DeepLinkState & { key: number };
   onRoute: (state: DeepLinkState) => void;
@@ -107,17 +179,6 @@ function AppBody({
         <ReaderApp
           initialLink={initialLink}
           onRouteChange={(r) => onRoute({ app: "reader", item: r.itemId })}
-        />
-      );
-    case "shelf":
-      return (
-        <ShelfApp
-          active={active}
-          visible={visible}
-          initialLink={initialLink}
-          onRouteChange={(r) =>
-            onRoute({ app: "shelf", movie: r.movieId, t: r.currentTime, play: r.playing })
-          }
         />
       );
     case "tetris":
@@ -134,11 +195,17 @@ function AppBody({
       return <DmApp visible={visible} />;
     case "iptv":
       return <IptvApp />;
+    case "vig":
+      return <VigApp />;
+    case "raptor":
+      return <RaptorApp />;
+    case "shop":
+      return <ShopApp />;
   }
 }
 
-const CODEBASE_LOC = 91935;
-const HANDWRITTEN_LOC = 105;
+const CODEBASE_LOC = 92519;
+const HANDWRITTEN_LOC = 121;
 
 function useCountUp(target: number, duration = 2200): number {
   const [displayed, setDisplayed] = useState(0);
@@ -194,7 +261,7 @@ function CodebaseLocTicker() {
 
       <div className="portal-loc-ticker portal-loc-ticker-sm" aria-label="hand written lines of code">
         <div className="portal-loc-top">
-          <span className="portal-loc-bullet" aria-hidden="true">H</span>
+          <span className="portal-loc-bullet" aria-hidden="true" />
           <span className="portal-loc-kicker">hand written:</span>
           <span className="portal-loc-number">{handwrittenLines.toLocaleString("en-US")}</span>
           <span className="portal-loc-unit">LINES</span>
@@ -221,7 +288,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
-  const [minimizeResources, setMinimizeResources] = useState(false);
+  const [minimizeResources, setMinimizeResources] = useState(true);
   const desktopEffects = hydrated && !minimizeResources;
   const [sessionChecked, setSessionChecked] = useState(false);
   const [devMode, setDevMode] = useState(false);
@@ -246,7 +313,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [promoPaused, setPromoPaused] = useState(false);
   const [snowEnabled, setSnowEnabled] = useState(true);
   const [showcardSlides, setShowcardSlides] = useState<ShowcardSlide[]>([]);
-  const [desktopIcons, setDesktopIcons] = useState<DesktopIconItem[]>(DEFAULT_DESKTOP_ICONS);
   const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [profileWinPos, setProfileWinPos] = useState<{ x: number; y: number; min: boolean }>({
     x: 240,
@@ -269,7 +335,10 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     customRole?: RoleBadgeData | null;
   } | null>(null);
   const [snapPreview, setSnapPreview] = useState<"left" | "right" | null>(null);
+  const [snapBounds, setSnapBounds] = useState<{ top: number; height: number }>({ top: 58, height: 600 });
   const snapZoneRef = useRef<"left" | "right" | null>(null);
+  const lastHistoryAppRef = useRef<AppId | null | undefined>(undefined);
+  const handlingPopStateRef = useRef(false);
   const dragRef = useRef<{
     id: AppId;
     mode: "move" | "resize";
@@ -359,6 +428,55 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       return { ...prev, [id]: next };
     });
   }, []);
+
+  // Keep floating desktop windows clamped inside the viewport when the browser resizes
+  useEffect(() => {
+    if (!hydrated) return;
+    const clampWindows = () => {
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const bounds = getDesktopSnapBounds();
+      setSnapBounds((prev) =>
+        prev.top === bounds.top && prev.height === bounds.height ? prev : bounds,
+      );
+      const headerEl = document.querySelector(".portal-header");
+      const rootEl = document.querySelector(".portal-root") as HTMLElement | null;
+      if (rootEl && headerEl) {
+        const headerBottom = Math.ceil(headerEl.getBoundingClientRect().bottom);
+        rootEl.style.setProperty("--portal-header-h", `${headerBottom}px`);
+      }
+      if (vw <= 780) return;
+      const { top, height: snapH } = bounds;
+      const maxW = Math.max(320, vw - 16);
+      const maxH = Math.max(240, snapH);
+      setWindows((prev) => {
+        let changed = false;
+        const next = prev.map((w) => {
+          if (w.maximized) return w;
+          const clampedW = Math.min(w.w, maxW);
+          const clampedH = Math.min(w.h, maxH);
+          const maxX = Math.max(0, vw - clampedW);
+          const maxY = Math.max(top, vh - clampedH - 40);
+          const clampedX = Math.max(0, Math.min(w.x, maxX));
+          const clampedY = Math.max(top, Math.min(w.y, maxY));
+          if (
+            clampedW === w.w &&
+            clampedH === w.h &&
+            clampedX === w.x &&
+            clampedY === w.y
+          ) {
+            return w;
+          }
+          changed = true;
+          return { ...w, x: clampedX, y: clampedY, w: clampedW, h: clampedH };
+        });
+        return changed ? next : prev;
+      });
+    };
+    clampWindows();
+    window.addEventListener("resize", clampWindows);
+    return () => window.removeEventListener("resize", clampWindows);
+  }, [hydrated]);
 
   // Persist local dev bar visibility and allow Alt+D quick toggle
   useEffect(() => {
@@ -548,16 +666,10 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         setWindows(restored);
         setFocusId(restored.filter((win) => !win.minimized).at(-1)?.id ?? null);
       }
-      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) === "1"); }
+      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) !== "0"); }
       catch { /* Default to minimal desktop if storage is unavailable. */ }
       setHydrated(true);
     });
-    void fetch("/api/desktop-icons", { cache: "no-store" })
-      .then((res) => (res.ok ? (res.json() as Promise<{ icons?: DesktopIconItem[] }>) : null))
-      .then((data) => {
-        if (data && Array.isArray(data.icons)) setDesktopIcons(data.icons);
-      })
-      .catch(() => {});
     return () => cancelAnimationFrame(frame);
   }, [initialApp]);
 
@@ -570,18 +682,78 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     return () => window.clearTimeout(timer);
   }, [hydrated, windows]);
 
-  // Keep address bar in sync with the focused open window & its live selection
+  // Keep address bar and browser history in sync with the focused open window.
+  // Use pushState when opening/switching/closing apps so Back/Forward works
+  // (especially on mobile where windows are full screen). Use replaceState for
+  // in-app selection changes (e.g. Shelf playback timestamp updates).
   useEffect(() => {
     if (!hydrated) return;
     const activeWin = focusId ? windows.find((w) => w.id === focusId && !w.minimized) : undefined;
+    const activeAppId = activeWin?.id ?? null;
     const nextSearch = activeWin
       ? buildDeepLinkSearch(selections[activeWin.id] ?? { app: activeWin.id })
       : "";
     const nextUrl = window.location.pathname + nextSearch;
-    if (nextUrl !== window.location.pathname + window.location.search) {
-      window.history.replaceState(window.history.state, "", nextUrl);
+    const currentUrl = window.location.pathname + window.location.search;
+    const prevAppId = lastHistoryAppRef.current;
+
+    if (handlingPopStateRef.current) {
+      handlingPopStateRef.current = false;
+      lastHistoryAppRef.current = activeAppId;
+      return;
     }
+
+    if (nextUrl !== currentUrl) {
+      const shouldPush = prevAppId !== undefined && prevAppId !== activeAppId;
+      if (shouldPush) {
+        window.history.pushState(window.history.state, "", nextUrl);
+      } else {
+        window.history.replaceState(window.history.state, "", nextUrl);
+      }
+    }
+    lastHistoryAppRef.current = activeAppId;
   }, [hydrated, focusId, windows, selections]);
+
+  // Handle browser Back/Forward navigation across apps and the home desktop
+  useEffect(() => {
+    if (!hydrated) return;
+    const onPopState = () => {
+      handlingPopStateRef.current = true;
+      const parsed = parseDeepLink(window.location.search);
+      const targetId =
+        parsed.app && ids.includes(parsed.app as AppId) ? (parsed.app as AppId) : null;
+
+      if (targetId) {
+        setWindows((prev) => {
+          const existing = prev.find((w) => w.id === targetId);
+          if (existing) {
+            return [
+              ...prev.filter((w) => w.id !== targetId),
+              { ...existing, minimized: false },
+            ];
+          }
+          return [
+            ...prev,
+            { id: targetId, ...defaultRect(targetId, prev.length), minimized: false, maximized: false },
+          ];
+        });
+        if (parsed.movie || parsed.item || parsed.t !== undefined || parsed.play !== undefined) {
+          setInitialLinks((prev) => ({
+            ...prev,
+            [targetId]: { ...parsed, app: targetId, key: (prev[targetId]?.key ?? 0) + 1 },
+          }));
+          setSelections((prev) => ({ ...prev, [targetId]: { ...parsed, app: targetId } }));
+        }
+        setFocusId(targetId);
+      } else {
+        setWindows((prev) => prev.map((w) => (w.minimized ? w : { ...w, minimized: true })));
+        setFocusId(null);
+      }
+    };
+
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [hydrated]);
 
   function startDrag(e: ReactPointerEvent<HTMLElement>, win: WinState, mode: "move" | "resize") {
     if (win.maximized || e.button !== 0 || (e.target as HTMLElement).closest("button")) return;
@@ -590,8 +762,12 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     const frame = e.currentTarget.closest(".win-app");
     const video = mode === "resize" && win.id === "iptv" ? frame?.querySelector("video") : null;
     const bounds = frame?.getBoundingClientRect();
-    const player = video?.getBoundingClientRect();
-    const anchorRatio = Math.max(0.1, Math.min(0.9, (e.clientX - win.x) / Math.max(1, win.w)));
+    const theatreWindow = win.id === "raptor" && Boolean(frame?.querySelector(".raptor-root.is-theatre"));
+    const raptorPlayer = mode === "resize" && win.id === "raptor"
+      ? frame?.querySelector(".raptor-player-wrap")
+      : null;
+    const player = (video ?? raptorPlayer)?.getBoundingClientRect();
+    const anchorRatio = Math.max(0.1, Math.min(0.9, (e.clientX - win.x) / Math.max(1, theatreWindow && bounds ? bounds.width : win.w)));
     snapZoneRef.current = null;
     setSnapPreview(null);
     dragRef.current = {
@@ -601,12 +777,12 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       startY: e.clientY,
       origX: win.x,
       origY: win.y,
-      origW: win.w,
-      origH: win.h,
+      origW: (raptorPlayer || theatreWindow) && bounds ? bounds.width : win.w,
+      origH: (raptorPlayer || theatreWindow) && bounds ? bounds.height : win.h,
       anchorRatio,
       unsnapped: false,
-      videoFrame: video && bounds && player ? {
-        ratio: video.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9,
+      videoFrame: (video || raptorPlayer) && bounds && player ? {
+        ratio: raptorPlayer ? RAPTOR_VIDEO_RATIO : video?.videoWidth && video.videoHeight ? video.videoWidth / video.videoHeight : 16 / 9,
         extraWidth: bounds.width - player.width,
         extraHeight: bounds.height - player.height,
       } : undefined,
@@ -659,6 +835,13 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         }
         if (d.videoFrame) {
           const { ratio, extraWidth, extraHeight } = d.videoFrame;
+          if (d.id === "raptor") {
+            return {
+              ...w,
+              ...resizeRaptorPlayer(d.origW + dx, d.origH + dy, extraWidth, extraHeight, window.innerWidth, getDesktopSnapBounds().height),
+              restoreBounds: undefined,
+            };
+          }
           const targetWidth = d.origW + dx - extraWidth;
           const targetHeight = d.origH + dy - extraHeight;
           // Pick the point on the aspect-ratio line nearest the dragged corner.
@@ -822,97 +1005,215 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         </div>
       </header>
 
-      <div className="portal-page">
-        <aside className="portal-rail" aria-label="Utility shortcuts">
-          <h2>* Applications *</h2>
-          <ul>
-            <li>
-              &raquo; <Link href="/">Home</Link>
-            </li>
+      <div className={`portal-page${APP_LAUNCHER_MODE === "icon-grid" ? " has-icon-grid" : ""}`}>
+        {APP_LAUNCHER_MODE === "icon-grid" ? (
+          <nav className="portal-icon-grid" aria-label="Applications">
             {ids
-              .filter((id) => !isDevOnlyApp(id) || devMode)
+              .filter((id) => apps[id].section !== "System" && (!isDevOnlyApp(id) || devMode))
               .map((id) => {
                 const win = windows.find((w) => w.id === id);
+                const meta = APP_ICON_META[id];
                 return (
-                  <li key={id}>
-                    &raquo;{" "}
-                    <button
-                      type="button"
-                      className="portal-rail-btn"
-                      onClick={() => openApp(id)}
-                    >
-                      {apps[id].name}
-                    </button>
-                    {isDevOnlyApp(id) && <span className="portal-tag">DEV</span>}
-                    {win && (
-                      <span
-                        data-window-app={id}
-                        className={`portal-win-dot${win.minimized ? " min" : ""}`}
-                        aria-hidden="true"
-                      />
-                    )}
-                  </li>
+                  <button
+                    key={id}
+                    type="button"
+                    className={`portal-app-icon${id === "reader" ? " is-light" : ""}${win ? " is-open" : ""}${win?.minimized ? " is-min" : ""}`}
+                    style={{
+                      ["--app-tile-bg" as string]: meta.bg,
+                      ["--app-tile-accent" as string]: meta.accent,
+                    }}
+                    onClick={() => openApp(id)}
+                    title={apps[id].name}
+                  >
+                    <span className="portal-app-tile">
+                      {meta.logo ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img
+                          src={meta.logo}
+                          alt=""
+                          className={`portal-app-tile-img${id === "vig" ? " is-full" : ""}`}
+                        />
+                      ) : (
+                        <Icon name={meta.icon} size={26} />
+                      )}
+                      {isDevOnlyApp(id) && <span className="portal-app-dev">DEV</span>}
+                      {win && (
+                        <span
+                          className={`portal-app-dot${win.minimized ? " min" : ""}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </span>
+                    <span className="portal-app-label">{meta.shortLabel ?? apps[id].name}</span>
+                  </button>
                 );
               })}
-          </ul>
 
-          <h2>* System *</h2>
-          <ul>
-            {!sessionChecked ? null : sessionUser ? (
-              <>
-                <li>
-                  &raquo; <Link href="/account">Account</Link>
-                </li>
-              {sessionUser.role === "admin" && (
-                  <li>
-                    &raquo; <Link href="/admin">Admin Panel</Link>
-                  </li>
-                )}
-              </>
-            ) : (
-              <>
-                <li>
-                  &raquo; <Link href="/login">Sign In</Link>
-                </li>
-                <li>
-                  &raquo; <Link href="/signup">Create Account</Link>
-                </li>
-              </>
-            )}
-            <li>
-              &raquo;{" "}
-              <a href="https://docs.barron47.com" target="_blank" rel="noopener noreferrer">
-                Docs
-              </a>
-            </li>
-          </ul>
-        </aside>
-        <div className="portal-desktop-icons" aria-label="Featured desktop apps">
-          {desktopIcons
-            .filter((item) => item.enabled && (!isDevOnlyApp(item.appId) || devMode))
-            .map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="portal-desktop-icon"
+            <a
+              className="portal-app-icon"
+              href="https://docs.barron47.com"
+              target="_blank"
+              rel="noopener noreferrer"
+              style={{
+                ["--app-tile-bg" as string]: "#18181b",
+                ["--app-tile-accent" as string]: "#e4e4e7",
+              }}
+            >
+              <span className="portal-app-tile">
+                <Icon name="notes" size={24} />
+              </span>
+              <span className="portal-app-label">Docs</span>
+            </a>
+
+            {sessionChecked && sessionUser?.role === "admin" && (
+              <Link
+                className="portal-app-icon"
+                href="/admin"
                 style={{
-                  ["--icon-bg" as string]: item.bgColor,
-                  ["--icon-border" as string]: item.borderColor,
-                  ["--icon-btn-bg" as string]: item.buttonBg,
+                  ["--app-tile-bg" as string]: "#2b0d15",
+                  ["--app-tile-accent" as string]: "#c95870",
                 }}
-                onClick={() => openApp(item.appId)}
-                title={item.label}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={item.logoUrl}
-                  alt={item.label}
-                  className="portal-desktop-logo"
-                />
-                <span className="portal-desktop-icon-sub">{item.buttonText}</span>
-              </button>
-            ))}
-        </div>
+                <span className="portal-app-tile">
+                  <Icon name="admin" size={24} />
+                </span>
+                <span className="portal-app-label">Admin</span>
+              </Link>
+            )}
+          </nav>
+        ) : (
+          <aside
+            className={`portal-rail${APP_LAUNCHER_MODE === "rail-logos" ? " is-logo-rail" : ""}`}
+            aria-label="Utility shortcuts"
+          >
+            <h2>* Applications *</h2>
+            {APP_LAUNCHER_MODE === "rail-logos" ? (
+              <div className="portal-rail-logos">
+                {ids
+                  .filter((id) => apps[id].section !== "System" && (!isDevOnlyApp(id) || devMode))
+                  .map((id) => {
+                    const win = windows.find((w) => w.id === id);
+                    const meta = APP_ICON_META[id];
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        className={`portal-rail-logo-btn${id === "reader" ? " is-light" : ""}${win ? " is-open" : ""}${win?.minimized ? " is-min" : ""}`}
+                        style={{
+                          ["--app-tile-bg" as string]: meta.bg,
+                          ["--app-tile-accent" as string]: meta.accent,
+                        }}
+                        onClick={() => openApp(id)}
+                        data-label={apps[id].name}
+                        aria-label={apps[id].name}
+                      >
+                        {meta.logo ? (
+                          /* eslint-disable-next-line @next/next/no-img-element */
+                          <img
+                            src={meta.logo}
+                            alt={apps[id].name}
+                            className={`portal-rail-logo-img${id === "vig" ? " is-full" : ""}`}
+                          />
+                        ) : (
+                          <Icon name={meta.icon} size={20} />
+                        )}
+                        {isDevOnlyApp(id) && <span className="portal-app-dev">DEV</span>}
+                        {win && (
+                          <span
+                            data-window-app={id}
+                            className={`portal-app-dot${win.minimized ? " min" : ""}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                      </button>
+                    );
+                  })}
+              </div>
+            ) : (
+              <ul>
+                <li>
+                  &raquo; <Link href="/">Home</Link>
+                </li>
+                {ids
+                  .filter((id) => apps[id].section !== "System" && (!isDevOnlyApp(id) || devMode))
+                  .map((id) => {
+                    const win = windows.find((w) => w.id === id);
+                    return (
+                      <li key={id}>
+                        &raquo;{" "}
+                        <button
+                          type="button"
+                          className="portal-rail-btn"
+                          onClick={() => openApp(id)}
+                        >
+                          {apps[id].name}
+                        </button>
+                        {isDevOnlyApp(id) && <span className="portal-tag">DEV</span>}
+                        {win && (
+                          <span
+                            data-window-app={id}
+                            className={`portal-win-dot${win.minimized ? " min" : ""}`}
+                            aria-hidden="true"
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
+              </ul>
+            )}
+
+            <h2>* System *</h2>
+            <ul>
+              {!sessionChecked ? null : sessionUser ? (
+                <>
+                  <li>
+                    &raquo; <Link href="/account">Account</Link>
+                  </li>
+                  {sessionUser.role === "admin" && (
+                    <li>
+                      &raquo; <Link href="/admin">Admin Panel</Link>
+                    </li>
+                  )}
+                  {sessionUser.role === "admin" && devMode && (
+                    <li>
+                      &raquo;{" "}
+                      <button
+                        type="button"
+                        className="portal-rail-btn"
+                        onClick={() => openApp("shop")}
+                      >
+                        Shop
+                      </button>
+                      <span className="portal-tag">DEV</span>
+                      {windows.some((w) => w.id === "shop") && (
+                        <span
+                          data-window-app="shop"
+                          className={`portal-app-dot${windows.find((w) => w.id === "shop")?.minimized ? " min" : ""}`}
+                          aria-hidden="true"
+                        />
+                      )}
+                    </li>
+                  )}
+                </>
+              ) : (
+                <>
+                  <li>
+                    &raquo; <Link href="/login">Sign In</Link>
+                  </li>
+                  <li>
+                    &raquo; <Link href="/signup">Create Account</Link>
+                  </li>
+                </>
+              )}
+              <li>
+                &raquo;{" "}
+                <a href="https://docs.barron47.com" target="_blank" rel="noopener noreferrer">
+                  Docs
+                </a>
+              </li>
+            </ul>
+          </aside>
+        )}
         {desktopEffects && <Suspense fallback={null}><EarthGlobe /></Suspense>}
       </div>
 
@@ -928,7 +1229,13 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}`}
             style={
               win.maximized
-                ? { zIndex: 60 + index }
+                ? {
+                    left: 0,
+                    top: snapBounds.top,
+                    width: "100%",
+                    height: snapBounds.height,
+                    zIndex: 60 + index,
+                  }
                 : {
                     left: win.x,
                     top: win.y,
@@ -989,10 +1296,9 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             </div>
 
             <div className={`win-app-body app-${win.id}`}>
-              <Suspense fallback={<AppLoading name={apps[win.id].name} />}>
+              <Suspense fallback={win.id === "raptor" ? <AppLoadingBar name="Multivision" logoSrc="/multivision/logo.svg" /> : <AppLoading name={apps[win.id].name} />}>
                 <AppBody
                   id={win.id}
-                  active={isFocused}
                   visible={!win.minimized}
                   initialLink={initialLinks[win.id]}
                   onRoute={handleRoute}

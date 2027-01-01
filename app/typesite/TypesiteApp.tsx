@@ -545,12 +545,28 @@ export default function TypesiteApp() {
       )
     : undefined;
 
+  useEffect(() => {
+    if (!authChecked || view !== "test" || finished) return;
+    const raf = window.requestAnimationFrame(() => {
+      inputRef.current?.focus({ preventScroll: true });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [authChecked, view, finished]);
+
   if (!authChecked) {
     return <AppLoadingBar name="TypeSite" progress={bootProgress} />;
   }
 
   return (
-    <div className="ts-app">
+    <div
+      className="ts-app"
+      onClick={(e) => {
+        if (view !== "test" || finished) return;
+        const target = e.target as HTMLElement | null;
+        if (target?.closest("button, a, input, textarea, select")) return;
+        inputRef.current?.focus({ preventScroll: true });
+      }}
+    >
       <header className="ts-topbar">
         <button
           type="button"
@@ -560,12 +576,12 @@ export default function TypesiteApp() {
             if (!finished) window.requestAnimationFrame(() => inputRef.current?.focus({ preventScroll: true }));
           }}
         >
-          <span className="ts-brand-mark" aria-hidden="true">
-            <span className="ts-brand-caret" />
-          </span>
-          <span>
-            type<span className="ts-brand-accent">site</span>
-          </span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/typesite/TypeSite.svg"
+            alt="typesite"
+            style={{ height: 22, width: "auto", display: "block" }}
+          />
         </button>
 
         <nav className="ts-tabs" aria-label="TypeSite navigation">

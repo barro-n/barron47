@@ -14,7 +14,17 @@ import {
   saveLocalContentIndex,
   type ContentItem,
 } from "@/app/lib/content-index";
-import { formatFileSize } from "@/app/shelf/catalog";
+function formatFileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return `${value >= 10 || idx === 0 ? Math.round(value) : value.toFixed(1)} ${units[idx]}`;
+}
 import { buildDeepLinkUrl } from "@/app/deep-link";
 import WordleGame from "./WordleGame";
 import SpellingBeeGame from "./SpellingBeeGame";

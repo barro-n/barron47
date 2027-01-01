@@ -4,7 +4,6 @@ const paths = {
   directory: "M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z",
   reader:
     "M5 5H2v14a2 2 0 0 0 2 2h15a2 2 0 0 0 2-2V3H6v16a2 2 0 0 1-2 2 M10 7h7v4h-7z M10 15h7 M10 18h5",
-  shelf: "M3 4h18v16H3z M7 4v16 M17 4v16 M3 9h4 M3 15h4 M17 9h4 M17 15h4 M7 12h10",
   notes: "M20 13v2l-6 6H4V3h10 M14 21v-6h6 M9 13l1-4 8-8 3 3-8 8z",
   tetris: "M3 10h18v7H3z M9 10V4h6v13 M9 10v7",
   highcard: "M5 3h10a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z M10 8l3 4-3 4-3-4z",
@@ -29,6 +28,9 @@ const paths = {
   cs2: "M12 2v4 M12 18v4 M2 12h4 M18 12h4 M12 12m-6 0a6 6 0 1 0 12 0a6 6 0 1 0 -12 0 M12 12m-1 0a1 1 0 1 0 2 0a1 1 0 1 0 -2 0",
   dust2dm: "M12 2l3 7h7l-5.5 4 2 7L12 16l-6.5 4 2-7L2 9h7z",
   iptv: "M3 7h18v12H3z M8 3l4 4 4-4 M9 21h6",
+  vig: "M4 5h4l4 10 4-10h4l-6 14h-4z M13 5h7",
+  raptor: "M4 17l4-10 4 6 4-6 4 10 M3 20h18",
+  shop: "M5 8h14l-1 11H6L5 8z M9 8V6a3 3 0 0 1 6 0v2",
 };
 export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {
   return (

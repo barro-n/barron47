@@ -14,7 +14,6 @@ export const apps = {
     group: "Read",
     path: "/intercept",
   },
-  shelf: { section: "Applications", name: "Shelf", group: "Media", path: "/shelf" },
   tetris: { section: "Utilities", name: "Tetris", group: "Play", path: "/tetris" },
   highcard: {
     section: "Utilities",
@@ -41,6 +40,25 @@ export const apps = {
     name: "Univision",
     group: "Media",
     path: "/iptv",
+  },
+  vig: {
+    section: "Applications",
+    name: "VIG",
+    group: "Play",
+    path: "/vig",
+  },
+  raptor: {
+    section: "Applications",
+    name: "Multivision",
+    group: "Media",
+    path: "/multivision",
+  },
+  shop: {
+    section: "System",
+    name: "Shop",
+    group: "System",
+    path: "/shop",
+    devOnly: true,
   },
 } satisfies Record<string, AppMeta>;
 export type AppId = keyof typeof apps;

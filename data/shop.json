@@ -1,0 +1,62 @@
+[
+  {
+    "id": "item-tee-01",
+    "title": "barron47 Heavyweight Tee",
+    "description": "280gsm boxy cotton tee with maroon chest mark.",
+    "priceCents": 3200,
+    "currency": "USD",
+    "category": "Apparel",
+    "badge": "NEW",
+    "imageUrl": "https://us1.discourse-cdn.com/flex016/uploads/uniswap1/original/2X/1/154e640add559c01db6ab565788a4986ba69e2cb.jpeg",
+    "inStock": true,
+    "stockQty": 25,
+    "active": true,
+    "createdAt": "2027-01-01T00:00:00.000Z",
+    "updatedAt": "2027-01-01T23:23:34.137Z"
+  },
+  {
+    "id": "item-hat-01",
+    "title": "barron47 Dad Hat",
+    "description": "Low-profile brushed twill cap, embroidered wordmark.",
+    "priceCents": 2400,
+    "currency": "USD",
+    "category": "Accessories",
+    "badge": "",
+    "imageUrl": "",
+    "inStock": true,
+    "stockQty": 12,
+    "active": true,
+    "createdAt": "2027-01-01T00:00:00.000Z",
+    "updatedAt": "2027-01-01T23:23:34.137Z"
+  },
+  {
+    "id": "item-stickers-01",
+    "title": "TypeSite Sticker Pack",
+    "description": "Die-cut matte vinyl pack (5 stickers, weatherproof).",
+    "priceCents": 800,
+    "currency": "USD",
+    "category": "Stickers",
+    "badge": "DROP",
+    "imageUrl": "",
+    "inStock": true,
+    "stockQty": 50,
+    "active": true,
+    "createdAt": "2027-01-01T00:00:00.000Z",
+    "updatedAt": "2027-01-01T23:23:34.137Z"
+  },
+  {
+    "id": "item-pin-01",
+    "title": "HIGHCARD Enamel Pin",
+    "description": "Soft enamel lapel pin with rubber clutch back.",
+    "priceCents": 1400,
+    "currency": "USD",
+    "category": "Accessories",
+    "badge": "LIMITED",
+    "imageUrl": "",
+    "inStock": false,
+    "stockQty": 0,
+    "active": true,
+    "createdAt": "2027-01-01T00:00:00.000Z",
+    "updatedAt": "2027-01-01T23:23:34.137Z"
+  }
+]

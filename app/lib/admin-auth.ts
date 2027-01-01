@@ -189,16 +189,43 @@ export function isSameOriginRequest(headers: {
   }
 }
 
+function isLoopbackIp(raw: string | null | undefined): boolean {
+  if (!raw) return false;
+  const ip = raw.trim().toLowerCase();
+  return ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+}
+
+function shouldTrustCloudflareHeaders(): boolean {
+  const flag = process.env.TRUST_CF_HEADERS?.trim().toLowerCase();
+  return flag === "1" || flag === "true";
+}
+
 export function extractClientIp(headers: {
   cfConnectingIp?: string | null;
   xForwardedFor?: string | null;
   remoteAddress?: string | null;
 }): string {
-  const cf = headers.cfConnectingIp?.trim();
-  if (cf) return cf;
-  const xff = headers.xForwardedFor?.split(",")[0]?.trim();
-  if (xff) return xff;
-  return headers.remoteAddress?.trim() || "unknown";
+  const remote = headers.remoteAddress?.trim() || "";
+  const fromLocalProxy = !remote || isLoopbackIp(remote);
+
+  // Only trust CF-Connecting-IP when explicitly enabled (e.g. origin firewalled
+  // to Cloudflare IPs) AND the socket connection came from a local reverse proxy.
+  if (fromLocalProxy && shouldTrustCloudflareHeaders()) {
+    const cf = headers.cfConnectingIp?.trim();
+    if (cf) return cf;
+  }
+
+  // When behind a local reverse proxy (Caddy), use the rightmost hop appended by
+  // the proxy rather than the attacker-controllable leftmost X-Forwarded-For value.
+  if (fromLocalProxy && headers.xForwardedFor) {
+    const hops = headers.xForwardedFor
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (hops.length > 0) return hops[hops.length - 1];
+  }
+
+  return remote || "unknown";
 }
 
 function pruneAttempts(ip: string, nowMs: number): number[] {

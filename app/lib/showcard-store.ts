@@ -51,7 +51,6 @@ export const DEFAULT_SHOWCARD_SLIDES: ShowcardSlide[] = [
 
 const VALID_APP_IDS = new Set([
   "reader",
-  "shelf",
   "tetris",
   "highcard",
   "typesite",

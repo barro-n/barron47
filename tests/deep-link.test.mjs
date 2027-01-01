@@ -22,19 +22,6 @@ test("parseTimestampParam parses integer seconds, mm:ss, hh:mm:ss, and h/m/s uni
 test("parseDeepLink resolves app aliases, implicit targets, playback flags, and snow mode", () => {
   assert.deepEqual(parseDeepLink(""), { app: null });
 
-  assert.deepEqual(parseDeepLink("?app=shelf&movie=surveillance-camera-man&t=2m15s"), {
-    app: "shelf",
-    movie: "surveillance-camera-man",
-    play: true,
-    t: 135,
-  });
-
-  assert.deepEqual(parseDeepLink("?movie=heat&play=0"), {
-    app: "shelf",
-    movie: "heat",
-    play: false,
-  });
-
   assert.deepEqual(parseDeepLink("?item=hello-world"), {
     app: "reader",
     item: "hello-world",
@@ -54,24 +41,6 @@ test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs"
   assert.equal(buildDeepLinkSearch({ app: null }), "");
   assert.equal(buildDeepLinkSearch({ app: "tetris" }), "?app=tetris");
   assert.equal(
-    buildDeepLinkSearch({
-      app: "shelf",
-      movie: "surveillance-camera-man",
-      play: true,
-      t: 420.9,
-    }),
-    "?app=shelf&movie=surveillance-camera-man&play=1&t=420",
-  );
-  assert.equal(
-    buildDeepLinkSearch({
-      app: "shelf",
-      movie: "surveillance-camera-man",
-      play: false,
-      t: 120,
-    }),
-    "?app=shelf&movie=surveillance-camera-man",
-  );
-  assert.equal(
     buildDeepLinkUrl("https://barron47.com/", "/", {
       app: "reader",
       item: "hello-world",
@@ -80,6 +49,7 @@ test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs"
   );
 });
 
-test("playback links preserve an explicit zero-second seek", () => {
-  assert.equal(buildDeepLinkSearch({app:"shelf",movie:"heat",play:true,t:0}), "?app=shelf&movie=heat&play=1&t=0");
+test("Multivision and legacy Raptor aliases resolve to the same app", () => {
+  assert.deepEqual(parseDeepLink("?app=multivision"), { app: "raptor" });
+  assert.deepEqual(parseDeepLink("?app=raptor"), { app: "raptor" });
 });

@@ -21,7 +21,7 @@ export const DEFAULT_PRIVACY_DOC: DocRecord = {
 
 ## The Short Version
 
-barron47.com is a personal desktop-style web portal with a few shared apps — Site Chat, Tetris, TypeSite, a shared Canvas, Shelf, and The Cartesian Intercept. Because real people actually make accounts and hang out here, it matters to me that your login and activity are handled respectfully and securely.
+barron47.com is a personal desktop-style web portal with a few shared apps — Site Chat, Tetris, TypeSite, a shared Canvas, HIGHCARD, Constant Strike 2, and The Cartesian Intercept. Because real people actually make accounts and hang out here, it matters to me that your login and activity are handled respectfully and securely.
 
 Rather than burying you in corporate disclaimers, here is exactly how the site works under the hood.
 

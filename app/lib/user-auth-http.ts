@@ -98,6 +98,17 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
     return { status: 401, body: { authenticated: false } };
   }
   const user = findUserById(session.sub);
+  const isPreview =
+    session.sub === "preview-t1" ||
+    session.sub === "preview-t2" ||
+    session.sub === "preview-admin";
+  if (!user && !isPreview) {
+    return {
+      status: 401,
+      body: { authenticated: false },
+      setCookies: [buildClearUserSessionCookie(isHttpsRequest(headers))],
+    };
+  }
   if (user) {
     const updatedLastSeen = touchUserLastSeen(user.id);
     if (updatedLastSeen) user.lastSeenAt = updatedLastSeen;
@@ -115,10 +126,7 @@ export function getAuthSession(headers: NormalizedAdminHeaders): AuthHttpResult 
             email: session.email || null,
             role: session.role,
             emailVerified: session.sub === "preview-t2" || session.sub === "preview-admin",
-            isPreview:
-              session.sub === "preview-t1" ||
-              session.sub === "preview-t2" ||
-              session.sub === "preview-admin",
+            isPreview: true,
           },
     },
   };

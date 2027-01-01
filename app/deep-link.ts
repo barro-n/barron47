@@ -1,7 +1,6 @@
 import type { SnowMode } from "./snow-drift";
 
 export type DeepLinkAppId =
-  | "shelf"
   | "reader"
   | "tetris"
   | "highcard"
@@ -9,7 +8,10 @@ export type DeepLinkAppId =
   | "canvas"
   | "barrongpt"
   | "dust2dm"
-  | "iptv";
+  | "iptv"
+  | "vig"
+  | "raptor"
+  | "shop";
 
 export type DeepLinkState = {
   app: DeepLinkAppId | null;
@@ -21,8 +23,6 @@ export type DeepLinkState = {
 };
 
 const APP_ALIASES: Record<string, DeepLinkAppId> = {
-  shelf: "shelf",
-  shf: "shelf",
   reader: "reader",
   tci: "reader",
   tetris: "tetris",
@@ -46,6 +46,14 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   iptv: "iptv",
   tv: "iptv",
   univision: "iptv",
+  vig: "vig",
+  book: "vig",
+  bets: "vig",
+  props: "vig",
+  raptor: "raptor",
+  multivision: "raptor",
+  shop: "shop",
+  store: "shop",
 };
 
 const VALID_SNOW: ReadonlySet<SnowMode> = new Set(["gentle", "blizzard", "off"]);
@@ -99,9 +107,8 @@ export function parseDeepLink(search: string): DeepLinkState {
   const snow = rawSnow && VALID_SNOW.has(rawSnow) ? rawSnow : undefined;
 
   let app: DeepLinkAppId | null = APP_ALIASES[rawApp] ?? null;
-  if (!app) {
-    if (movie) app = "shelf";
-    else if (item) app = "reader";
+  if (!app && item) {
+    app = "reader";
   }
 
   return {
@@ -126,15 +133,7 @@ export function buildDeepLinkSearch(
     params.set("app", state.app);
   }
 
-  if (state.app === "shelf" && state.movie) {
-    params.set("movie", state.movie);
-    if (state.play) {
-      params.set("play", "1");
-      if (state.t !== undefined && Number.isFinite(state.t) && state.t >= 0) {
-        params.set("t", String(Math.floor(state.t)));
-      }
-    }
-  } else if (state.app === "reader" && state.item) {
+  if (state.app === "reader" && state.item) {
     params.set("item", state.item);
   }
 

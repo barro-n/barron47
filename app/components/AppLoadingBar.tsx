@@ -3,9 +3,11 @@
 export function AppLoadingBar({
   name,
   progress,
+  logoSrc,
 }: {
   name: string;
   progress?: number;
+  logoSrc?: string;
 }) {
   const pct =
     typeof progress === "number" && Number.isFinite(progress)
@@ -14,6 +16,10 @@ export function AppLoadingBar({
 
   return (
     <div className="app-loading" role="status" aria-label={`Loading ${name}`}>
+      {logoSrc ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={logoSrc} alt="" className="app-loading-custom-logo" />
+      ) : (
       <svg viewBox="0 0 575 165" width={76} height={26} aria-hidden="true">
         <path
           fill="currentColor"
@@ -22,6 +28,7 @@ export function AppLoadingBar({
           d="M106 1H438C550 1 557 54 454 79C554 95 509 164 354 164H1L67 62H356C386 62 394 38 359 38H82ZM180 100L164 125H333C368 125 376 100 344 100Z"
         />
       </svg>
+      )}
       <div className="app-loading-track" aria-hidden="true">
         <span
           style={

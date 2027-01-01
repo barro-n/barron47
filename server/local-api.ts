@@ -10,7 +10,7 @@ import {
   submitHighcardScore,
 } from "../app/lib/highcard-leaderboard";
 import { getPublicShowcardSlides, loadShowcardSlides, saveShowcardSlides } from "../app/lib/showcard-store";
-import { getPublicDesktopIcons, loadDesktopIcons, saveDesktopIcons } from "../app/lib/desktop-icons-store";
+import { getPublicShopListings, loadShopListings, saveShopListings } from "../app/lib/shop-store";
 import {
   getLobbyStatus,
   joinLobby,
@@ -179,11 +179,6 @@ function resolveStorageDirs() {
     ? path.resolve(process.env.DATA_DIR)
     : path.join(rootDir, "data");
   return { rootDir, mediaDir, uploadsDir, dataDir };
-}
-
-function mediaSearchDirs(): string[] {
-  const { rootDir, mediaDir } = resolveStorageDirs();
-  return Array.from(new Set([mediaDir, path.join(rootDir, "media"), rootDir]));
 }
 
 function uploadsSearchDirs(): string[] {
@@ -383,36 +378,6 @@ function streamFileResponse(
     res.end();
   });
   stream.pipe(res);
-}
-
-function listLocalMediaFiles(): Array<{ filename: string; sizeBytes: number; mime: string }> {
-  const dirs = mediaSearchDirs();
-  const seen = new Set<string>();
-  const results: Array<{ filename: string; sizeBytes: number; mime: string }> = [];
-
-  for (const dir of dirs) {
-    let entries: fs.Dirent[] = [];
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const entry of entries) {
-      if (!entry.isFile()) continue;
-      if (seen.has(entry.name)) continue;
-      const ext = path.extname(entry.name).toLowerCase();
-      const mime = VIDEO_MIME[ext];
-      if (!mime) continue;
-      try {
-        const stat = fs.statSync(path.join(dir, entry.name));
-        seen.add(entry.name);
-        results.push({ filename: entry.name, sizeBytes: stat.size, mime });
-      } catch {
-        // Skip unreadable file
-      }
-    }
-  }
-  return results;
 }
 
 const featureRequestHistory = new Map<string, number[]>();
@@ -744,25 +709,6 @@ export function handleLocalContentRequest(
     return;
   }
 
-  // 1. Shelf video file list
-  if (url.pathname === "/api/shelf/files") {
-    const files = listLocalMediaFiles();
-    sendJson(res, 200, { files }, { "Cache-Control": "no-store" });
-    return;
-  }
-
-  // 2. Shelf video Range streaming
-  if (url.pathname.startsWith("/api/shelf/media/")) {
-    const rawName = decodeURIComponent(url.pathname.slice("/api/shelf/media/".length));
-    const resolved = resolveFileInDirs(rawName, mediaSearchDirs(), VIDEO_MIME);
-    if (!resolved) {
-      sendJson(res, 404, { error: "Media file not found on server." });
-      return;
-    }
-    streamFileResponse(req, res, resolved, url.searchParams.get("download") === "1");
-    return;
-  }
-
   // 3. Admin uploaded documents / PDFs / general assets
   if (url.pathname.startsWith("/api/admin/uploads/")) {
     const rawName = decodeURIComponent(url.pathname.slice("/api/admin/uploads/".length));
@@ -819,7 +765,7 @@ export function handleLocalContentRequest(
       .then(async (body) => {
         if (body.length !== length) throw new UploadRequestError(400, "Incomplete upload chunk.");
         const nextOffset = await saveUploadChunk(id, destination, total, offset, body);
-        const fileUrl = `${isVideo ? "/api/shelf/media" : "/api/admin/uploads"}/${encodeURIComponent(filename)}`;
+        const fileUrl = `/api/admin/uploads/${encodeURIComponent(filename)}`;
         sendJson(res, 200, { nextOffset, ...(nextOffset === total && { filename, sizeBytes: total, mime, fileUrl }) });
       })
       .catch((error: unknown) => {
@@ -1141,6 +1087,51 @@ export function handleLocalContentRequest(
     return;
   }
 
+  // 5b-shop. Dev-only barron47 Shop storefront & Admin listing management
+  if (url.pathname === "/api/shop" && req.method === "GET") {
+    const authRes = getAuthSession(reqHeaders);
+    const userObj =
+      authRes.status === 200 && authRes.body.authenticated
+        ? (authRes.body.user as { role?: string } | undefined)
+        : undefined;
+    const devCookie = /(?:^|;\s*)barron47_dev_mode=1(?:;|$)/.test(reqHeaders.cookie || "");
+    const devMode = Boolean(userObj?.role === "admin" && devCookie);
+    if (!devMode) {
+      sendJson(res, 403, { error: "Shop is currently in dev preview." }, { "Cache-Control": "no-store" });
+      return;
+    }
+    sendJson(res, 200, { listings: getPublicShopListings() }, { "Cache-Control": "no-store" });
+    return;
+  }
+
+  if (url.pathname === "/api/admin/shop") {
+    const auth = authorizeAdminRole(reqHeaders);
+    if (!auth.ok) {
+      req.resume();
+      sendJson(res, auth.status, { error: auth.error });
+      return;
+    }
+    if (req.method === "GET") {
+      sendJson(res, 200, { listings: loadShopListings() }, { "Cache-Control": "no-store" });
+      return;
+    }
+    if (req.method === "PUT") {
+      if (!isSameOriginRequest(reqHeaders)) {
+        req.resume();
+        sendJson(res, 403, { error: "Cross-origin requests are not allowed." });
+        return;
+      }
+      void readRequestBody(req, 128 * 1024)
+        .then((buf) => {
+          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { listings?: unknown }) : {};
+          const listings = saveShopListings(body.listings);
+          sendJson(res, 200, { ok: true, listings }, { "Cache-Control": "no-store" });
+        })
+        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
+      return;
+    }
+  }
+
   // 5b-showcard. Public & Admin Showcard widget configuration
   if (url.pathname === "/api/showcard" && req.method === "GET") {
     sendJson(res, 200, { slides: getPublicShowcardSlides() }, { "Cache-Control": "no-store" });
@@ -1164,40 +1155,6 @@ export function handleLocalContentRequest(
           const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { slides?: unknown }) : {};
           const slides = saveShowcardSlides(body.slides);
           sendJson(res, 200, { ok: true, slides }, { "Cache-Control": "no-store" });
-        })
-        .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
-      return;
-    }
-  }
-
-  // 5b-desktop-icons. Public & Admin desktop app icon launcher configuration
-  if (url.pathname === "/api/desktop-icons" && req.method === "GET") {
-    sendJson(res, 200, { icons: getPublicDesktopIcons() }, { "Cache-Control": "no-store" });
-    return;
-  }
-
-  if (url.pathname === "/api/admin/desktop-icons") {
-    const auth = authorizeAdminRole(reqHeaders);
-    if (!auth.ok) {
-      req.resume();
-      sendJson(res, auth.status, { error: auth.error });
-      return;
-    }
-    if (req.method === "GET") {
-      sendJson(res, 200, { icons: loadDesktopIcons() }, { "Cache-Control": "no-store" });
-      return;
-    }
-    if (req.method === "PUT") {
-      if (!isSameOriginRequest(reqHeaders)) {
-        req.resume();
-        sendJson(res, 403, { error: "Cross-origin requests are not permitted." });
-        return;
-      }
-      void readRequestBody(req, 64 * 1024)
-        .then((buf) => {
-          const body = buf.length ? (JSON.parse(buf.toString("utf8")) as { icons?: unknown }) : {};
-          const icons = saveDesktopIcons(body.icons);
-          sendJson(res, 200, { ok: true, icons }, { "Cache-Control": "no-store" });
         })
         .catch(() => sendJson(res, 400, { error: "Invalid JSON body." }));
       return;
@@ -2826,6 +2783,107 @@ export function handleLocalContentRequest(
         });
       return;
     }
+  }
+
+  // 4b. Live Raptor match feed (public CORS JSON from ntv.cx, 60s memory cache, requires T1+ session)
+  if (url.pathname === "/api/raptor/matches" && req.method === "GET") {
+    const sessionRes = getAuthSession(reqHeaders);
+    if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
+      sendJson(res, 401, { error: "Sign in with a T1 account to use Raptor." }, { "Cache-Control": "no-store" });
+      return;
+    }
+    const FEED_URL = "https://ntv.cx/api/get-matches?server=raptor&type=both";
+    const CACHE_MS = 60 * 1000;
+    const g = globalThis as typeof globalThis & {
+      __raptorMatchesCache?: { fetchedAt: number; payload: Record<string, unknown> };
+    };
+    const cached = g.__raptorMatchesCache;
+    if (cached && Date.now() - cached.fetchedAt < CACHE_MS) {
+      sendJson(res, 200, cached.payload, { "Cache-Control": "private, max-age=30" });
+      return;
+    }
+
+    const safeUrl = (raw: unknown): string | null => {
+      if (typeof raw !== "string") return null;
+      try {
+        const parsed = new URL(raw);
+        return parsed.protocol === "https:" || parsed.protocol === "http:" ? parsed.toString() : null;
+      } catch {
+        return null;
+      }
+    };
+
+    const normalizeList = (items: unknown) => {
+      if (!Array.isArray(items)) return [];
+      return items
+        .map((raw) => {
+          const item = raw as Record<string, unknown>;
+          const id = typeof item.id === "string" ? item.id : "";
+          const title = typeof item.title === "string" ? item.title.trim() : "";
+          if (!id || !title) return null;
+          const sources = Array.isArray(item.sources)
+            ? item.sources
+                .map((s) => {
+                  const src = s as Record<string, unknown>;
+                  const srcUrl = safeUrl(src.url);
+                  if (!srcUrl) return null;
+                  return {
+                    id: typeof src.id === "string" ? src.id : srcUrl,
+                    source: typeof src.source === "string" ? src.source : "stream",
+                    url: srcUrl,
+                  };
+                })
+                .filter((s): s is { id: string; source: string; url: string } => Boolean(s))
+            : [];
+          if (sources.length === 0) return null;
+          return {
+            id,
+            title,
+            category: typeof item.category === "string" ? item.category : "Other",
+            tournament: typeof item.tournament === "string" ? item.tournament : "",
+            date: typeof item.date === "number" ? item.date : 0,
+            ends: typeof item.ends === "number" ? item.ends : 0,
+            live: Boolean(item.live),
+            sources,
+          };
+        })
+        .filter((m): m is NonNullable<typeof m> => Boolean(m));
+    };
+
+    void (async () => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const upstream = await fetch(FEED_URL, {
+          signal: controller.signal,
+          headers: { Accept: "application/json" },
+        });
+        if (!upstream.ok) throw new Error(`Upstream HTTP ${upstream.status}`);
+        const data = (await upstream.json()) as {
+          live?: unknown;
+          all?: unknown;
+          nonLive?: unknown;
+        };
+        const live = normalizeList(data.live);
+        const upcoming = normalizeList(data.nonLive);
+        const payload = {
+          live,
+          upcoming,
+          updatedAt: new Date().toISOString(),
+        };
+        g.__raptorMatchesCache = { fetchedAt: Date.now(), payload };
+        sendJson(res, 200, payload, { "Cache-Control": "private, max-age=30" });
+      } catch {
+        if (cached) {
+          sendJson(res, 200, { ...cached.payload, stale: true }, { "Cache-Control": "no-store" });
+          return;
+        }
+        sendJson(res, 502, { error: "Could not load matches from upstream feed." });
+      } finally {
+        clearTimeout(timer);
+      }
+    })();
+    return;
   }
 
   // 4c. Live global news pins for the 3D Earth globe (public GET, 15m memory cache)

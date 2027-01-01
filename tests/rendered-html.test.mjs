@@ -39,11 +39,10 @@ test("server-renders the barron47 portal home page with no initial windows", asy
   assert.match(html, /barron47\.com/);
   assert.match(html, /class="portal-root(?: minimal-desktop)?"/);
   assert.match(html, /class="portal-header"/);
-  assert.match(html, /aria-label="Utility shortcuts"/);
+  assert.match(html, /aria-label="(?:Utility shortcuts|Applications)"/);
   assert.match(html, /class="win-chat"/);
   assert.equal((html.match(/class="win-app/g) ?? []).length, 0);
   assert.match(html, /The Cartesian Intercept/);
-  assert.match(html, /Shelf/);
   assert.doesNotMatch(html, />Wire<|portal-ticker|Recent site activity/);
   assert.match(html, /Tetris/);
   assert.match(html, /href="https:\/\/docs\.barron47\.com"/);
@@ -59,7 +58,6 @@ test("server-renders the barron47 portal home page with no initial windows", asy
 test("server-renders dedicated routes inside the new PortalWorkspace", async () => {
   const checks = [
     ["/intercept", /"initialApp\\":\\"reader\\"/],
-    ["/shelf", /"initialApp\\":\\"shelf\\"/],
     ["/tetris", /"initialApp\\":\\"tetris\\"/],
     ["/canvas", /"initialApp\\":\\"canvas\\"/],
     ["/typesite", /"initialApp\\":\\"typesite\\"/],
@@ -97,7 +95,6 @@ test("removes starter preview and legacy game artifacts", async () => {
   await access(new URL("../public/favicon.svg", import.meta.url));
   await access(new URL("../public/og-image.png", import.meta.url));
   await access(new URL("../public/apple-touch-icon.png", import.meta.url));
-  await access(new URL("../public/posters/surveillance-camera-man.svg", import.meta.url));
 
   for (const removed of [
     "../app/game",

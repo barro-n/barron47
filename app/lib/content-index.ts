@@ -1,4 +1,10 @@
-import type { ShelfSubtitle } from "../shelf/subtitles.ts";
+export type SubtitleTrack = {
+  src: string;
+  label: string;
+  srclang: string;
+  kind?: "subtitles" | "captions";
+  default?: boolean;
+};
 
 export type ContentKind = "movie" | "music" | "article" | "pdf" | "document" | "other";
 
@@ -38,7 +44,7 @@ export type ContentItem = {
   sizeBytes?: number;
   // Optional thumbnail / poster artwork (only for movies & music)
   thumbnailUrl?: string;
-  subtitles?: ShelfSubtitle[];
+  subtitles?: SubtitleTrack[];
   // Optional movie metadata
   year?: number;
   director?: string;
@@ -58,13 +64,6 @@ export type AppRegistryEntry = {
 };
 
 export const APP_REGISTRY: readonly AppRegistryEntry[] = [
-  {
-    id: "shelf",
-    name: "Shelf",
-    code: "SHF",
-    status: "live",
-    accepts: "MP4, MKV, MOV, WEBM",
-  },
   {
     id: "reader",
     name: "The Cartesian Intercept",
@@ -697,7 +696,7 @@ export function inferKindFromFilename(filename: string): ContentKind {
 }
 
 export function inferDefaultTargetApp(kind: ContentKind): string {
-  if (kind === "movie") return "shelf";
+  if (kind === "movie") return "reader";
   if (kind === "music") return "audio";
   if (kind === "article" || kind === "pdf" || kind === "document") return "reader";
   return "datasets";

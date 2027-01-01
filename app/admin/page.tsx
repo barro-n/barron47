@@ -21,18 +21,11 @@ import {
   type ContentKind,
   type ExtractedArticle,
 } from "@/app/lib/content-index";
-import {
-  SHELF_CATALOG,
-  formatFileSize,
-  shelfCatalogToContentItems,
-} from "@/app/shelf/catalog";
 import { UPLOAD_CHUNK_BYTES } from "@/app/lib/upload-chunks";
-import SubtitleEditor, { saveSubtitles, type SubtitleDraft } from "./SubtitleEditor";
-import ExistingShelfFile from "./ExistingShelfFile";
 import HealthDashboard from "./HealthDashboard";
 import { RolesEditor } from "./RolesEditor";
 import { ShowcardEditor } from "./ShowcardEditor";
-import { DesktopIconsEditor } from "./DesktopIconsEditor";
+import { ShopEditor } from "./ShopEditor";
 import { UnivisionEditor } from "./UnivisionEditor";
 import { RoleBadge } from "@/app/components/RoleBadge";
 import type { RoleBadgeData } from "@/app/lib/roles-store";
@@ -44,7 +37,6 @@ import "./admin.css";
 
 type AdminTab =
   | "upload"
-  | "server-file"
   | "article"
   | "index"
   | "chat"
@@ -55,7 +47,7 @@ type AdminTab =
   | "preview"
   | "health"
   | "showcard"
-  | "desktop-icons"
+  | "shop"
   | "univision"
   | "roles";
 
@@ -162,11 +154,22 @@ interface ManagedEntry {
   isHidden: boolean;
 }
 
+const formatFileSize = (bytes: number): string => {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
+  const units = ["B", "KB", "MB", "GB"];
+  let value = bytes;
+  let idx = 0;
+  while (value >= 1024 && idx < units.length - 1) {
+    value /= 1024;
+    idx += 1;
+  }
+  return `${value >= 10 || idx === 0 ? Math.round(value) : value.toFixed(1)} ${units[idx]}`;
+};
+
 const appName = (id: string) =>
   APP_REGISTRY.find((app) => app.id === id)?.name ?? id;
 
 const getDeepLinkHref = (item: ContentItem): string => {
-  if (item.targetApp === "shelf") return `/?app=shelf&movie=${encodeURIComponent(item.id)}`;
   if (item.targetApp === "reader") return `/?app=reader&item=${encodeURIComponent(item.id)}`;
   return `/?app=${encodeURIComponent(item.targetApp)}`;
 };
@@ -273,7 +276,7 @@ export default function AdminPage() {
   const [devBypassAllowed, setDevBypassAllowed] = useState(false);
 
   const [tab, setTab] = useState<AdminTab>("index");
-  const isContentTab = tab === "upload" || tab === "server-file" || tab === "article" || tab === "index";
+  const isContentTab = tab === "upload" || tab === "article" || tab === "index";
   const [chatCount, setChatCount] = useState<number>(0);
   const [chatBackupDir, setChatBackupDir] = useState<string>("/var/lib/barron47/chat-backups");
   const [canvasBackupDir, setCanvasBackupDir] = useState<string>("./data/canvas-backups");
@@ -338,14 +341,12 @@ export default function AdminPage() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   // File upload form state
-  const [uploadSubtitles, setUploadSubtitles] = useState<SubtitleDraft[]>([]);
-  const [editSubtitles, setEditSubtitles] = useState<SubtitleDraft[]>([]);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [thumbnailFile, setThumbnailFile] = useState<File | null>(null);
   const [dragActive, setDragActive] = useState(false);
   const [fileTitle, setFileTitle] = useState("");
   const [fileKind, setFileKind] = useState<ContentKind>("movie");
-  const [fileTargetApp, setFileTargetApp] = useState("shelf");
+  const [fileTargetApp, setFileTargetApp] = useState("reader");
   const [customAppSlug, setCustomAppSlug] = useState("");
   const [fileTags, setFileTags] = useState("");
   const [fileSummary, setFileSummary] = useState("");
@@ -368,7 +369,7 @@ export default function AdminPage() {
 
   // Content index filter & management
   const [indexQuery, setIndexQuery] = useState("");
-  const [indexFilterApp, setIndexFilterApp] = useState("shelf");
+  const [indexFilterApp, setIndexFilterApp] = useState("reader");
   const [indexFilterKind, setIndexFilterKind] = useState<string>("all");
   const [indexFilterStatus, setIndexFilterStatus] = useState<IndexStatusFilter>("active");
   const [indexSort, setIndexSort] = useState<IndexSortKey>("newest");
@@ -485,10 +486,7 @@ export default function AdminPage() {
     setStatusMessage(message);
   }, []);
 
-  const builtinItems = useMemo(
-    () => [...STARTER_READER_ITEMS, ...shelfCatalogToContentItems(SHELF_CATALOG)],
-    [],
-  );
+  const builtinItems = useMemo(() => [...STARTER_READER_ITEMS], []);
 
   const builtinIds = useMemo(
     () => new Set(builtinItems.map((entry) => entry.id)),
@@ -649,7 +647,6 @@ export default function AdminPage() {
     setEditResolution(item.resolution ?? "");
     setEditThumbUrl(item.thumbnailUrl);
     setEditThumbFile(null);
-    setEditSubtitles((item.subtitles ?? []).map((track, index) => ({ ...track, id: String(index) })));
   }, []);
 
   const openLibrary = (app: string, status: IndexStatusFilter = "active") => {
@@ -686,9 +683,6 @@ export default function AdminPage() {
           .map((t) => t.trim())
           .filter(Boolean),
         summary: editSummary.trim(),
-        ...(existing.kind === "movie" && existing.targetApp === "shelf" && {
-          subtitles: await saveSubtitles(editSubtitles, uploadBinaryFile),
-        }),
         ...(supportsThumbnail(existing.kind) ? { thumbnailUrl: nextThumbUrl } : {}),
         ...(existing.kind === "movie"
           ? {
@@ -725,7 +719,6 @@ export default function AdminPage() {
   const applySelectedFile = (file: File) => {
     if (uploading) return;
     setUploadProgress(0);
-    setUploadSubtitles([]);
     setSelectedFile(file);
     setUploadError("");
     const inferredKind = inferKindFromFilename(file.name);
@@ -778,9 +771,6 @@ export default function AdminPage() {
         thumbnailUrl = uploadedThumb.fileUrl;
       }
 
-      if (uploadSubtitles.length) setUploadPhase("Saving subtitles");
-      const subtitles = fileKind === "movie" && resolvedApp === "shelf" && uploadSubtitles.length
-        ? await saveSubtitles(uploadSubtitles, uploadBinaryFile) : undefined;
       const item: ContentItem = {
         id: `${resolvedApp}-${uploadSessions.get(selectedFile)?.id ?? crypto.randomUUID()}`,
         title: fileTitle.trim() || filename,
@@ -797,7 +787,6 @@ export default function AdminPage() {
         mimeType,
         sizeBytes,
         ...(thumbnailUrl ? { thumbnailUrl } : {}),
-        ...(subtitles && { subtitles }),
         ...(fileKind === "movie"
           ? {
               year: Number.parseInt(movieYear, 10) || new Date().getFullYear(),
@@ -813,8 +802,7 @@ export default function AdminPage() {
       openLibrary(resolvedApp);
       setStatusMessage(`Uploaded "${item.title}" → ${resolvedApp}`);
       setSelectedFile(null);
-      setUploadSubtitles([]);
-      setThumbnailFile(null);
+        setThumbnailFile(null);
       setFileTitle("");
       setFileSummary("");
       setFileTags("");
@@ -1270,20 +1258,17 @@ export default function AdminPage() {
         <nav className="admin-nav" aria-label="Admin sections">
           <button type="button" className={tab === "health" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("health")}>Health</button>
           <button type="button" className={tab === "showcard" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("showcard")}>Showcard</button>
-          <button type="button" className={tab === "desktop-icons" ? "admin-tab active" : "admin-tab"} onClick={() => setTab("desktop-icons")}>App Icons</button>
-          {["shelf", "reader"].map((app) => (
-            <button key={app} type="button"
-              className={isContentTab && indexFilterApp === app ? "admin-tab active" : "admin-tab"}
-              onClick={() => openLibrary(app)}>
-              {app === "reader" ? "Cartesian" : "Shelf"}
-            </button>
-          ))}
+          <button type="button"
+            className={isContentTab && indexFilterApp === "reader" ? "admin-tab active" : "admin-tab"}
+            onClick={() => openLibrary("reader")}>
+            Cartesian
+          </button>
           <button type="button" className={tab === "docs" ? "admin-tab active" : "admin-tab"}
             onClick={() => void openDocs()}>
             Docs
           </button>
           <button type="button"
-            className={isContentTab && !["shelf", "reader"].includes(indexFilterApp) ? "admin-tab active" : "admin-tab"}
+            className={isContentTab && indexFilterApp !== "reader" ? "admin-tab active" : "admin-tab"}
             onClick={() => openLibrary("all")}>
             All content
           </button>
@@ -1432,6 +1417,13 @@ export default function AdminPage() {
           >
             Roles
           </button>
+          <button
+            type="button"
+            className={tab === "shop" ? "admin-tab active" : "admin-tab"}
+            onClick={() => setTab("shop")}
+          >
+            Shop
+          </button>
         </nav>
 
         <div className="admin-top-right">
@@ -1468,7 +1460,7 @@ export default function AdminPage() {
         <section className="admin-main">
           {tab === "health" && <HealthDashboard />}
           {tab === "showcard" && <ShowcardEditor />}
-          {tab === "desktop-icons" && <DesktopIconsEditor />}
+          {tab === "shop" && <ShopEditor />}
           {tab === "univision" && <UnivisionEditor />}
           {tab === "roles" && <RolesEditor />}
           {isContentTab && (
@@ -1489,12 +1481,6 @@ export default function AdminPage() {
                 }}>
                 {uploading ? "Upload in progress" : selectedFile ? "Upload details" : "Upload file"}
               </button>
-              {indexFilterApp === "shelf" && (
-                <button type="button" className={tab === "server-file" ? "admin-subtab active" : "admin-subtab"}
-                  onClick={() => setTab("server-file")}>
-                  List server file
-                </button>
-              )}
               {(indexFilterApp === "reader" || indexFilterApp === "all" || tab === "article") && (
                 <button type="button" className={tab === "article" ? "admin-subtab active" : "admin-subtab"}
                   onClick={() => setTab("article")}>
@@ -1507,26 +1493,6 @@ export default function AdminPage() {
                 </button>
               )}
             </nav>
-          )}
-
-          {tab === "server-file" && storageMode !== "disk" && (
-            <div className="admin-panel">
-              <p>The server library must be loaded before creating a listing.</p>
-              <button type="button" className="admin-btn-ghost" onClick={() => void loadIndex()}>Reload library</button>
-            </div>
-          )}
-          {tab === "server-file" && storageMode === "disk" && (
-            <ExistingShelfFile
-              listedFiles={new Set(managedEntries.flatMap(({ item }) =>
-                item.targetApp === "shelf" && item.filename ? [item.filename] : []
-              ))}
-              uploadPoster={uploadBinaryFile}
-              onSave={async (item) => {
-                await persistItem(item);
-                openLibrary("shelf");
-                setStatusMessage(`Listed "${item.title}" in Shelf.`);
-              }}
-            />
           )}
 
           {tab === "upload" && (
@@ -1749,9 +1715,6 @@ export default function AdminPage() {
                 </label>
               </div>
 
-              {fileKind === "movie" && fileTargetApp === "shelf" && (
-                <SubtitleEditor drafts={uploadSubtitles} onChange={setUploadSubtitles} disabled={uploading} />
-              )}
               {selectedFile && (uploading || uploadError) && (
                 <div>
                   <progress aria-label="File saved on server" value={uploadProgress} max={selectedFile.size || 1} />
@@ -3986,9 +3949,6 @@ export default function AdminPage() {
                 </div>
               )}
 
-              {editingItem.kind === "movie" && editingItem.targetApp === "shelf" && (
-                <SubtitleEditor drafts={editSubtitles} onChange={setEditSubtitles} disabled={savingEdit} />
-              )}
               {editingItem.kind === "movie" && (
                 <div className="admin-edit-mini-grid">
                   <label>

@@ -10,7 +10,6 @@ const APP_OPTIONS = [
   "barrongpt",
   "canvas",
   "reader",
-  "shelf",
   "tetris",
   "typesite",
   "iptv",

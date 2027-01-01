@@ -1,0 +1,336 @@
+/* Minimalist black & white editorial Shop window — matches docs.barron47.com */
+
+.shop-app {
+  --shop-bg: #000000;
+  --shop-surface: #050505;
+  --shop-elevated: #0d0d0d;
+  --shop-border: #262626;
+  --shop-border-subtle: #171717;
+  --shop-text: #ffffff;
+  --shop-body: #e5e5e5;
+  --shop-muted: #a3a3a3;
+  --shop-subtle: #737373;
+  --shop-mono: ui-monospace, SFMono-Regular, "JetBrains Mono", Menlo, Monaco, Consolas, monospace;
+
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--shop-bg);
+  color: var(--shop-text);
+  font-family: -apple-system, BlinkMacSystemFont, "Inter", "Helvetica Neue", Arial, sans-serif;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}
+
+.shop-app * {
+  box-sizing: border-box;
+}
+
+.shop-app,
+.shop-app * {
+  scrollbar-width: thin;
+  scrollbar-color: #262626 #000000;
+}
+
+.shop-app::-webkit-scrollbar,
+.shop-app *::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+.shop-app::-webkit-scrollbar-thumb,
+.shop-app *::-webkit-scrollbar-thumb {
+  background: #262626;
+}
+
+.shop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 11px 18px;
+  background: rgba(0, 0, 0, 0.94);
+  border-bottom: 1px solid var(--shop-border);
+  flex-shrink: 0;
+}
+
+.shop-header-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.shop-brand {
+  font-family: var(--shop-mono);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--shop-text);
+}
+
+.shop-brand-badge {
+  background: #ffffff;
+  color: #000000;
+  font-family: var(--shop-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  padding: 2px 6px;
+  text-transform: uppercase;
+}
+
+.shop-header-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.shop-header-link {
+  border-bottom: 1px solid transparent;
+  color: var(--shop-muted);
+  font-family: var(--shop-mono);
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  padding-bottom: 2px;
+  text-decoration: none;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.shop-header-link:hover {
+  color: var(--shop-text);
+  border-bottom-color: var(--shop-text);
+}
+
+.shop-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 20px 18px 28px;
+}
+
+.shop-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 16px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--shop-border-subtle);
+}
+
+.shop-cats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.shop-cat-btn {
+  appearance: none;
+  padding: 5px 10px;
+  font-family: var(--shop-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--shop-border);
+  background: var(--shop-surface);
+  color: var(--shop-muted);
+  cursor: pointer;
+}
+
+.shop-cat-btn:hover {
+  color: var(--shop-text);
+  border-color: #525252;
+}
+
+.shop-cat-btn.is-active {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #000000;
+}
+
+.shop-search {
+  padding: 5px 10px;
+  min-width: 190px;
+  border: 1px solid var(--shop-border);
+  background: var(--shop-surface);
+  color: var(--shop-text);
+  font-family: var(--shop-mono);
+  font-size: 11px;
+  outline: none;
+}
+
+.shop-search::placeholder {
+  color: var(--shop-subtle);
+}
+
+.shop-search:focus {
+  border-color: #737373;
+}
+
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(215px, 1fr));
+  gap: 1px;
+  background: var(--shop-border);
+  border: 1px solid var(--shop-border);
+}
+
+.shop-card {
+  display: flex;
+  flex-direction: column;
+  background: var(--shop-bg);
+}
+
+.shop-thumb {
+  position: relative;
+  aspect-ratio: 4 / 3;
+  background: var(--shop-elevated);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-bottom: 1px solid var(--shop-border-subtle);
+}
+
+.shop-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.shop-thumb-placeholder {
+  font-family: var(--shop-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--shop-subtle);
+}
+
+.shop-badge {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 6px;
+  font-family: var(--shop-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: #ffffff;
+  color: #000000;
+}
+
+.shop-card-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  padding: 14px;
+  gap: 6px;
+}
+
+.shop-card-cat {
+  font-family: var(--shop-mono);
+  font-size: 10px;
+  font-weight: 500;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--shop-subtle);
+}
+
+.shop-card-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--shop-text);
+}
+
+.shop-card-desc {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--shop-muted);
+  flex: 1;
+}
+
+.shop-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 10px;
+  margin-top: 4px;
+  border-top: 1px solid var(--shop-border-subtle);
+}
+
+.shop-price {
+  font-family: var(--shop-mono);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--shop-text);
+}
+
+.shop-stock {
+  font-family: var(--shop-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--shop-muted);
+}
+
+.shop-stock.is-out {
+  color: var(--shop-subtle);
+  text-decoration: line-through;
+}
+
+.shop-buy-btn {
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--shop-border);
+  background: var(--shop-elevated);
+  color: var(--shop-subtle);
+  font-family: var(--shop-mono);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: not-allowed;
+}
+
+.shop-state {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 40px 24px;
+  text-align: center;
+}
+
+.shop-state h1 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--shop-text);
+}
+
+.shop-state p {
+  margin: 0;
+  font-family: var(--shop-mono);
+  font-size: 11px;
+  color: var(--shop-muted);
+}

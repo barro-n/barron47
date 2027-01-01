@@ -1,6 +1,6 @@
 # barron47.com | Architecture and operations
 
-**Handoff · 23 December 2026 · internal engineering reference**
+**Handoff · 1 January 2027 · internal engineering reference**
 
 barron47.com is a desktop-style web portal hosted on one residential Ubuntu machine. Visitors open several React apps in a shared window manager. A single Node process handles rendering, most APIs and local files. Cloudflare fronts selected hostnames and can serve an offline page when the house loses connectivity. The website, video delivery and remote administration still share one machine and one internet connection.
 
@@ -9,6 +9,7 @@ barron47.com is a desktop-style web portal hosted on one residential Ubuntu mach
 | Question | Where to look |
 |---|---|
 | What changed, and what is live? | [Evidence and ownership](#ownership) · [traffic map](#traffic) |
+| How is the site actually laid out & used (no code needed)? | [Visual layout & app guide](#site-guide) |
 | Where does a request go? | [Stack](#stack) · [repository](#repo) · [app behavior](#behavior) · [API catalog](#api) |
 | Who can see or change data? | [Access](#access) · [environment](#environment) · [state](#state) · [trust boundaries](#trust) |
 | How do I add an app? | [Interface conventions](#ui) · [development mode](#extensions) · [checks](#development) |
@@ -94,34 +95,58 @@ barron47/
 │   ├── workspace/
 │   │   └── apps.ts                 # Canonical app registry (apps, ids, AppMeta, devOnly?, isDevOnlyApp)
 │   ├── components/
-│   │   ├── PortalWorkspace.tsx     # Main desktop shell, header, footer, floating window manager, profile popout, promo & Get in Touch modals
+│   │   ├── PortalWorkspace.tsx     # Main desktop shell, header, footer, floating window manager, profile popout, promo & feedback modals
 │   │   ├── PortalBrand.tsx         # Top-left white wordmark logo
+│   │   ├── PortalIntro.tsx         # Full-screen intro animation (1.5s once per session; replayable)
 │   │   ├── AppLoadingBar.tsx       # Clean B-mark + sweeping maroon progress bar (no extra status text)
+│   │   ├── EarthGlobe.tsx          # Background MapLibre GL 3D globe (Lincoln, NE + live news cards & SVG leader lines)
+│   │   ├── ChristmasSnow.tsx       # Snowfall canvas + accumulating snow drift & pixel-art snowman
+│   │   ├── Showcard.tsx            # Admin-configurable promotional slideshow toast card
+│   │   ├── RoleBadge.tsx           # Custom colored user role badge renderer
 │   │   └── SiteChat.tsx            # "barron47 chat" window (public Chat tab + private Messages/DM tab + unread badge)
 │   ├── lib/
 │   │   ├── user-auth.ts            # UserRecord type, scrypt hashing, HMAC session tokens, rate limits, touchUserLastSeen()
 │   │   ├── user-auth-http.ts       # Auth HTTP handlers, sanitizeUser(), public profile, admin user CRUD, View As
 │   │   ├── admin-auth.ts           # Same-origin checks, client IP extraction, cookie parsing, admin role auth
 │   │   ├── admin-http.ts           # Admin API authorization helpers
+│   │   ├── json-store.ts           # Atomic JSON writes (writeJsonAtomic), statJsonFile, readJsonSafe
 │   │   ├── barrongpt.ts            # Ollama config persistence (${DATA_DIR}/barrongpt-config.json) + chat call + availability check
-│   │   ├── canvas-store.ts         # Bounded 6000x4000 vector strokes (${DATA_DIR}/canvas.json)
+│   │   ├── canvas-store.ts         # Bounded 6000x4000 vector strokes (${DATA_DIR}/canvas.json) with mtime caching
+│   │   ├── canvas-backup.ts        # Canvas backup snapshot writer
 │   │   ├── chat-backup.ts          # Non-overlapping auto/manual chat backup writer
 │   │   ├── content-index.ts        # Intercept articles/whitepapers/docs schema & starter items
 │   │   ├── docs-store.ts           # Live-editable Markdown docs (${DATA_DIR}/docs.json)
+│   │   ├── desktop-icons-store.ts  # Desktop icon tile persistence (+ desktop-icons-shared.ts defaults)
+│   │   ├── showcard-store.ts       # Promotional Showcard slideshow persistence
+│   │   ├── roles-store.ts          # Custom role badges (${DATA_DIR}/roles.json)
+│   │   ├── iptv.ts & iptv-hub.ts   # Univision/IPTV M3U parser, ranking, config & opaque-token HLS proxy
+│   │   ├── tv-access.ts            # 6-word passphrase TV access verification
+│   │   ├── highcard-store.ts       # HIGHCARD per-user progress persistence
+│   │   ├── highcard-leaderboard.ts # HIGHCARD Top 100 leaderboard
+│   │   ├── health.ts               # Server health & recent HTTP 5xx tracking for Admin Health tab
+│   │   ├── upload-store.ts         # Chunked >25 MB upload assembler (+ upload-chunks.ts)
 │   │   ├── email.ts                # Resend email helpers (verification, feature requests/contact, DM notifications)
 │   │   ├── flags.ts                # 255 pixel-art country flag validation & lookup
 │   │   ├── messages-store.ts       # Direct messages (${DATA_DIR}/messages.json) with 3-day auto-expiration
 │   │   ├── profanity.ts            # Word-boundary asterisk profanity filter (censorProfanity)
 │   │   ├── tetris-leaderboard.ts   # Persistent Top 100 Tetris scores (1 best per user)
 │   │   ├── typesite-leaderboard.ts # Persistent Top 100 TypeSite scores (1 best per user, >=75% acc)
+│   │   ├── wordle.ts               # Daily Wordle puzzle logic
+│   │   ├── spelling-bee.ts         # Spelling Bee rules (+ spelling-bee-server.ts & data bank)
+│   │   ├── crossword.ts            # Daily Crossword puzzle logic
+│   │   ├── word-dictionary.ts      # Server-side English word list validator
 │   │   └── url-safety.ts           # URL validation for extracted articles & external links
 │   ├── barrongpt/                  # barronGPT app (ChatGPT-styled dark UI, MarkdownMessage.tsx with code + KaTeX, T1-locked)
 │   ├── canvas/                     # Shared live vector-stroke drawing canvas (T1+ to draw, guests can view)
+│   ├── dm/ & cs2/                  # Constant Strike 2 (3D Three.js FPS deathmatch, bots, lobby store, Switchyard/Assault)
 │   ├── docs/                       # docs.barron47.com viewer (black/white editorial design, plain <a> links for Caddy rewrites)
-│   ├── intercept/ & reader/        # The Cartesian Intercept (Front Page, White Papers, Documents)
-│   ├── shelf/                      # Media/movie player reading from MEDIA_DIR
+│   ├── highcard/                   # HIGHCARD deckbuilder roguelike (pure engine/ + UI, audio, tutorial, pixel sprites)
+│   ├── intercept/ & reader/        # The Cartesian Intercept (Front Page, White Papers, Documents + Wordle, Spelling Bee, Crossword)
+│   ├── iptv/                       # Univision live IPTV player with quick picks & EPG
+│   ├── shelf/                      # Media/movie player reading from MEDIA_DIR + SRT/ASS/SSA/WebVTT subtitles
 │   ├── tetris/                     # Tetris app + localStorage pending-score preservation for guests
 │   ├── typesite/                   # TypeSite typing test + localStorage pending-score preservation for guests
+│   ├── vig/                        # VIG peer-to-peer betting UI (devOnly, client-side state only)
 │   ├── u/[username]/               # Public profile page + embeddable ProfileView (movable popout window inside portal)
 │   ├── account/                    # Account management page (tier, email verification, avatar, flag, bio, Preview Profile)
 │   ├── login/ & signup/            # Auth pages (cool neutral #e8e8ec / #f8f8fa palette; privacy footer link)
@@ -130,10 +155,14 @@ barron47/
 │   ├── og-image.png                # 1200x630 clean white B mark on #000000
 │   ├── apple-touch-icon.png        # 180x180 clean white B mark on #000000
 │   ├── docslogos/                  # Optimized PNG wordmarks & B marks (white & black)
+│   ├── vig/                        # VIG SVG/PNG brand assets copied from vig-brand-kit/
 │   └── flags/                      # 255 pixel-art 15x10 PNG flags
+├── server/
+│   └── local-api.ts                # Modular runtime API middleware router mounted by vite.config.ts
+├── vig-brand-kit/                  # Source VIG brand guide HTML + SVG/PNG exports
 ├── Caddyfile                       # Example only. Use live host configuration for comparison
 ├── deploy.sh                       # Local checks -> git push -> SSH pull/build -> restart -> curl verify
-└── vite.config.ts                  # Main API middleware router
+└── vite.config.ts                  # Vite/vinext/Cloudflare plugin config (mounts server/local-api.ts)
 ```
 
 <a id="behavior"></a>
@@ -154,6 +183,10 @@ barron47/
 | `/tetris` · `tetris` | [Game](app/tetris/TetrisApp.tsx) opens paused. [Engine](app/tetris/engine.ts) runs locally. Server scores feed public profiles. Local high score and pending account submission have separate lifecycles. |
 | `/typesite` · `typesite` | [Typing test](app/typesite/TypesiteApp.tsx) uses local word generation and server ranking. Edit `app/typesite/` for the portal. The top-level `typesite` Git link is a separate working tree. |
 | `/barrongpt` · `barrongpt` | [Chat UI](app/barrongpt/BarronGptApp.tsx) retrieves availability and session independently. Conversation history is local to the browser. Admin model configuration is server-side. |
+| `/highcard` · `highcard` | [Game](app/highcard/HighcardApp.tsx) runs a pure deckbuilder engine under `app/highcard/engine/` (zero React/DOM imports, directly testable in Node). Progress & Top 100 leaderboard sync to server for signed-in users. |
+| `/dm` · `dust2dm` | [3D FPS](app/dm/DmApp.tsx) renders a Three.js deathmatch on Switchyard/Assault with bots, weapons, sound bank and multiplayer lobby sync (`/api/dm/lobby/*`). Also aliased from `/cs2`. |
+| `/iptv` · `iptv` | [Live TV](app/iptv/IptvApp.tsx) plays HLS streams proxied through `app/lib/iptv-hub.ts` with opaque segment tokens, EPG, quick-pick bar and passphrase/account access. |
+| `/vig` · `vig` *(devOnly)* | [Peer-to-peer betting UI](app/vig/VigApp.tsx) built from `vig-brand-kit/` assets (copied to `public/vig/`). Pure client-side demo state with mutual winner confirmation; no backend persistence yet. |
 
 The admin content registry `APP_REGISTRY` describes content destinations including planned categories. It is separate from the launcher. Adding a utility does not automatically make it an upload destination. Profiles, account screens, login, signup, docs and the admin console have standalone routes. Public chat, private messages, contact, promotional dialogs and profile popouts belong to the shell.
 
@@ -165,6 +198,82 @@ The admin content registry `APP_REGISTRY` describes content destinations includi
 - [MarkdownMessage](app/barrongpt/MarkdownMessage.tsx) separates backtick and tilde fences from inline code and math, accepts language metadata and tolerates unfinished blocks. Each paragraph iteration consumes a line even if the current prefix is malformed. Copy uses the original code text. The stylesheet allows wide code or equations to scroll within the window.
 - KaTeX 0.16.22 and its CSS are bundled. Both dollar and backslash delimiters support inline and display formulas. Only KaTeX output goes into the formula HTML sink, with `trust: false`, `maxExpand: 500` and `maxSize: 20`. Parsing errors fall back to React text. Keep arbitrary reply HTML out of this sink. [Regression tests](tests/barrongpt-format.test.mjs) exercise incomplete prefixes, code, math, HTML escaping and currency.
 - Local history is a convenience, not confidential storage on a shared computer. It does not sync devices. The 24-hour cleanup is application logic. Existing requests and local data can survive maintenance mode. No server-side conversation archive is documented.
+
+<a id="site-guide"></a>
+
+## 2b. How the Site Operates & Is Laid Out (Zero-Code Guide)
+
+This section explains **barron47.com** purely from a visitor's and developer's perspective—no code access required.
+
+### Visual Concept & First Visit
+
+barron47.com is styled like a **retro-modern web desktop** wrapped in jet-black (`#000000`) and maroon (`#6d1a2c`) chrome, with neutral gray/white interior pages and a custom visual identity inside each app.
+
+When a visitor opens the homepage for the first time in a browser tab:
+1. A brief full-screen **intro animation (`PortalIntro`)** shows the white `barron47` wordmark and a sweeping maroon progress bar (`1.5s`, once per session; replays on `barron47:replay-intro`).
+2. The page waits until the session check and initial images finish loading (capped at `1.2s`) before fading in the interactive desktop.
+
+### Desktop Chrome & Always-On Elements
+
+| Region | What the visitor sees & can do |
+|---|---|
+| **Top Header Bar** | Fixed black bar with a maroon bottom accent. **Left:** `barron47` white wordmark (clicking closes all open windows), a clipped Terry Davis GIF beside it, and the animated **Codebase LOC Ticker** (counts up total codebase lines and handwritten lines with the quote *"You should be linemaxxing at all times" — Dr. Christopher Bourke*; collapsible on mobile). **Right:** `SNOW: ON / OFF` toggle button, account status (`SIGN IN` / `CREATE ACCOUNT` for guests; avatar, country flag, colored username, and optional custom role badge for signed-in users), plus `DEV` and `ADMIN` pills when applicable. |
+| **Left Sidebar Rail** | Lists two sections: **`* Applications *`** (`Home` + every launcher app, showing a colored status dot when an app window is open or dimmed when minimized, and a `DEV` tag for dev-only apps visible only to admins in Development Mode) and **`* System *`** (`Account`, `Admin Panel` for admins, or `Sign In` / `Create Account`, plus external link to **Docs** at `docs.barron47.com`). |
+| **Desktop Canvas & Featured Icons** | Behind open windows sit large clickable **featured desktop icon tiles** (configured in Admin → Desktop Icons). By default: **HIGHCARD**, **Constant Strike 2**, and **Univision**, each with its own branded logo, background color, border, and action button (`Play Now`, `Watch Live`). |
+| **Showcard Toast** | An admin-configured promotional card positioned on the desktop that auto-advances every `5.5s` (pauses on hover) with previous/next arrows, dot indicators, optional logo/badge, and a CTA button that opens a portal app directly. |
+| **Bottom Footer Bar** | **Left:** `barron47.com`, **Feature Request**, and **Bug Report** buttons (open compact modal forms for signed-in users). **Right:** **Minimize resources** / **Restore desktop** toggle (hides globe, snow, GIF, intro, and showcards for low-end devices; saved in `localStorage`) and **`made by barron`** link pointing to `/u/barron`. |
+| **Local Dev Bar** | Visible only in local dev / authorized view-as mode (`Alt+D` to hide/show). A draggable floating strip to quickly switch between `Guest`, `T1`, `T2`, and `Admin`, plus replay the intro animation. |
+
+### Background 3D Earth Globe
+
+Whenever the full desktop is active (not in `Minimize resources` mode), the background canvas renders an **interactive 3D Earth globe** (`MapLibre GL`) centered on **Lincoln, Nebraska**:
+- Visitors can drag to rotate and zoom around the planet.
+- The globe pulls live **Lincoln local news** (`/api/lincoln-news`) and **global news stories** (`/api/globe-news`) pinned to geographic coordinates.
+- As the globe turns, **SVG leader lines** connect visible points on the Earth's surface to floating news story cards on the screen.
+- Cards fade smoothly as points rotate past the horizon, avoid colliding with the header, left rail, chat window, showcard, and footer, and show up to **3 cards on desktop** (**1 on mobile**). Clicking or pinning a point holds that story card open briefly (`9s`).
+
+### Seasonal Snowfall & Pixel Snowman
+
+When `SNOW: ON` (default when desktop effects are enabled, or controlled via `?snow=gentle|blizzard|off`):
+- Animated snowflakes drift across the desktop and accumulate at the bottom into a **4px block snow drift** alongside a **pixel-art snowman**.
+- Admins with Development Mode enabled can preview the maximum snow accumulation state.
+- Users can toggle it off anytime from the top header bar.
+
+### Public Chat & Private Direct Messages (`barron47 chat`)
+
+A persistent floating **chat window** sits in the bottom-right corner of the desktop. It can be **minimized**, **restored**, and **resized** by dragging its edge, and has two tabs:
+- **Chat (public):** Open for everyone to read; signed-in **T1+** accounts can post. Displays each sender's avatar, pixel-art country flag, colored username (clickable to open their profile popout), optional custom role badge, timestamp, and profanity-filtered message text. Tracks an unread badge when minimized or viewing DMs. Capped at the latest 200 active messages; older messages are auto-archived to chat backups.
+- **Messages (private DMs):** Requires a signed-in **T1+** account. Lets users search for other site accounts, browse existing conversations with unread counts, and send/receive private threads with read receipts. Messages expire on read after **3 days**. Incoming DMs to an admin trigger a Resend email notification.
+
+### Window Manager, Profiles & Mobile Mode
+
+- **Desktop windows:** Clicking an app in the rail, a desktop icon, or a Showcard CTA opens it as a floating window. Windows can be **dragged** by the title bar, **resized** from the corner, **snapped left/right** to half-screen (with a translucent snap preview and restore bounds), **minimized**, **maximized** (also via double-clicking the title bar), and **closed**.
+- **Stacking & persistence:** Clicking a window brings it to the front. Layout order, positions, sizes, and minimized/maximized states persist in browser `localStorage` (`barron47-workspace-v1`). The focused window syncs its selection into the URL bar (`?app=...&movie=...&item=...`) without spamming browser history.
+- **Profile popouts (`/u/<username>`):** Clicking any user link anywhere inside the portal opens their public profile (avatar, flag, bio, role badge, join date, last seen, Tetris/TypeSite/HIGHCARD bests) inside a **movable, minimizable floating window** so the desktop stays usable behind it.
+- **Mobile (`<= 780px`):** Open windows automatically go **full-screen (`100dvh`)**, the header stays single-row (`CREATE ACCOUNT` shortens to `SIGN UP`), chat inputs use `16px` text to prevent iOS auto-zoom, and safe-area insets are respected.
+
+### Complete Application Directory
+
+| App | Route / Alias | Access | What it is & how it works |
+|---|---|---|---|
+| **The Cartesian Intercept** | `/intercept` · `?app=reader`, `tci` | Public read | Publication reader featuring **Front Page** articles, **White Papers**, and **Documents**, plus three built-in daily puzzle games: **Wordle**, **Spelling Bee** (365-day curated puzzle bank + dictionary check), and **Crossword**. |
+| **Shelf** | `/shelf` · `?app=shelf`, `shf` | Public watch | Movie and video library streaming from `MEDIA_DIR` (via DNS-only `media.barron47.com` in production for byte-range seeking). Includes custom video player, browser-local resume progress, deep-linked timestamps (`?movie=&play=1&t=`), and multilingual **SRT / ASS / SSA / WebVTT** subtitle support. |
+| **Tetris** | `/tetris` · `?app=tetris`, `tet` | Public play (T1+ saves) | Classic guideline Tetris (starts paused): 7-bag randomizer, SRS wall kicks, hold slot, hard drop, T-Spin Double scoring, and progressive gravity. Guests keep their pending score in `localStorage` until signing in; Top 100 leaderboard keeps 1 best per user. |
+| **HIGHCARD** | `/highcard` · `?app=highcard`, `hc`, `balatro` | Public play (T1+ syncs) | Balatro-inspired roguelike poker deckbuilder built around a pure TypeScript engine: ante blind progression, boss blinds, jokers, editions/seals, spectral & planet cards, booster packs, battles, collection viewer, interactive tutorial, pixel art sprites, and synthesized audio. Syncs run progress and Top 100 leaderboard for signed-in users. |
+| **TypeSite** | `/typesite` · `?app=typesite`, `type` | Public play (T1+ saves) | Minimalist typing speed & accuracy test with non-repeating word streams. Guests keep pending scores locally until signing in; Top 100 leaderboard requires `>= 75%` accuracy (1 best per user). |
+| **Canvas** | `/canvas` · `?app=canvas`, `draw` | Public view / T1+ draw | Shared live `6000×4000` vector-stroke whiteboard. Uses cover-fit zoom so there are never dead margins, polls sequenced deltas (`?since=seq`), supports undo of own strokes, and provides admin-only clear + backup management. |
+| **barronGPT** | `/barrongpt` · `?app=barrongpt`, `bgpt` | T1+ only | Dark ChatGPT-styled UI backed by local CPU-only Ollama (`smollm2:360m` default). Reveals replies smoothly while preserving exact whitespace, renders Markdown, copyable code fences, and KaTeX math. Keeps per-user 24-hour chat history in `localStorage`. |
+| **Constant Strike 2** | `/dm` · `?app=dust2dm`, `cs2`, `dm` | Public play | 3D Three.js first-person deathmatch shooter (Switchyard / Assault arena) with bots, rotating relay & raised-deck objectives, weapon viewmodels, holographic sights, operator models, synthesized sound bank, and live multiplayer lobby sync (`/api/dm/lobby/*`). |
+| **Univision** | `/iptv` · `?app=iptv`, `tv`, `univision` | Account / passphrase gated | Live IPTV streaming app with a channel browser, favorites, US sports/broadcast ranking, quick-pick channel bar, EPG program info, and an opaque-token HLS proxy hub (`app/lib/iptv-hub.ts`) that hides upstream stream URLs. Managed from Admin → Univision. |
+| **VIG** *(devOnly)* | `/vig` · `?app=vig`, `book`, `bets`, `props` | Admin Dev Mode (launcher) | Minimal peer-to-peer betting UI using the `vig-brand-kit/` identity (ink `#101214`, slate `#282c30`, line lime `#c1fa42`, custom dark scrollbar). Users view **Active**, **Open**, and **Settled** bets, post direct or open challenges, and settle head-to-head bets via mutual winner confirmation (`Confirm` / `Dispute`). Currently **UI-only** (no backend/escrow yet). |
+
+### Standalone Pages (Outside Floating Windows)
+
+- **`/login` & `/signup`:** Clean neutral-gray authentication screens for username/password (`T1`) or email-backed (`T2`) accounts.
+- **`/account`:** Profile editor (avatar, bio, pixel flag, username color), T2 email verification/upgrade, and profile preview.
+- **`/u/<username>`:** Full standalone public profile page (also opened as a floating popout when clicked inside the portal).
+- **`/docs` (`docs.barron47.com`) & `/docs/privacy`:** Black-and-white editorial documentation site using plain `<a>` links so Caddy subdomain rewrites work reliably.
+- **`/admin`:** Admin Console (`role === "admin"` only) with tabs/editors for **Articles & Content Index** (`ArticleEditor`), **Docs**, **Subtitles** (`SubtitleEditor`), **Users**, **Custom Roles** (`RolesEditor`), **Showcards** (`ShowcardEditor`), **Desktop Icons** (`DesktopIconsEditor`), **Leaderboards** (Tetris, TypeSite, HIGHCARD), **Chat Backups**, **Canvas Backups**, **barronGPT Settings**, **Univision / IPTV** (`UnivisionEditor`), **Health Dashboard** (`HealthDashboard`), and **View As / Development Mode**.
 
 <a id="access"></a>
 
@@ -202,7 +311,7 @@ The site uses **two account tiers** (`t1` / `t2`) plus an orthogonal **admin rol
 |---|---|---|
 | User session | [user-auth.ts](app/lib/user-auth.ts) signs a base64url payload. [user-auth-http.ts](app/lib/user-auth-http.ts) normally reloads the record for session output. | The signature detects changes. Cookie contents are readable by the holder. A missing user record can fall back to signed claims, including preview sessions. Deleting a user does not guarantee all issued tokens stop working. |
 | Role-only operations | [admin-http.ts](app/lib/admin-http.ts) checks the signed user token's admin role and origin for `authorizeAdminRole`. Includes user administration, development mode, leaderboard management, admin docs, model settings and clearing Canvas. | Existing token roles can differ from a newly edited user record. Test an actual protected API, not just a rendered shell. Consider revocation or live role lookups before relying on instant deprovisioning. |
-| Compatibility admin operations | `authorizeAdminMutation` accepts an admin-role user or a valid separate `barron47_admin_session`. Includes uploads, index writes, extraction, chat backup/clear and View As. Compatibility token lifetime is 12 hours. | The admin UI checks `isAdminRole`. A valid compatibility credential and admission to the visual console are different checks. Review whether this path is still needed before extending it. |
+| Admin mutations (retired legacy passcode) | `authorizeAdminMutation()` now delegates directly to `authorizeAdminRole()`, checking the live `users.json` record for non-preview accounts. `/api/admin/login` returns `410 Gone`; the legacy `barron47_admin_session` passcode path no longer grants admin access. | Demoting or deleting a real admin takes effect immediately. Only synthetic `preview-*` sessions trust signed claims. |
 | Browser request origin | [admin-auth.ts](app/lib/admin-auth.ts) compares the Origin host, including port, to forwarded host or Host. Missing Origin passes the helper. Auth, messaging, drawing and other handlers use this check in addition to their own authorization. | Host comparison alone does not authenticate a caller. It does not compare schemes. Keep session and resource ownership checks on the server. Verification links and thread reads also change state. |
 | Rate controls | Login tracks eight failures within 15 minutes per IP. Registration consults the shared limiter but does not record every signup attempt. Compatibility admin login has a separate five-failure window. Contact allows five submissions per 15 minutes. | Memory-local counters reset on restart and do not coordinate across processes. No universal per-user budget for Ollama, Canvas or Shelf has been demonstrated. |
 | Client identity | Node header normalization passes `CF-Connecting-IP`, the first `X-Forwarded-For` value and socket address to IP extraction in that priority. Caddy's `X-Real-IP` directive alone does not establish client identity. | Only trust edge-supplied identity from a verified proxy path. A shared publicly reachable origin weakens IP-based controls. Check trusted proxy configuration before using IPs for enforcement or attribution. |
@@ -234,7 +343,8 @@ The site uses **two account tiers** (`t1` / `t2`) plus an orthogonal **admin rol
 | `EMAIL_FROM` | Optional | `barron47 <noreply@barron47.com>` | Sender address for outbound Resend emails. |
 | `CONTACT_EMAIL` | Optional | `barron47@proton.me` | Recipient fallback for Get in Touch submissions and admin DM notifications. |
 | `NEXT_PUBLIC_SITE_URL` | Optional | `https://barron47.com` | Base URL for metadata/OpenGraph links. |
-| `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | Compatibility login | None assumed | Review privately. Never commit plaintext. |
+| `ADMIN_PASSWORD_HASH` / `ADMIN_PASSWORD` | Retired legacy login | None | Legacy passcode login at `/api/admin/login` returns `410 Gone`. Kept only for backwards-compatible logout/config helpers. |
+| `TRUST_CF_HEADERS` | Optional | Unset (`false`) | Set to `1` only when the origin firewall restricts ingress to Cloudflare IPs so `CF-Connecting-IP` cannot be spoofed. |
 | `USERS_JSON` | Optional override | Unset | When set, reads prefer this JSON string even though saves still target the file. An invalid override can look like an empty database. |
 | `CHAT_BACKUP_DIR` | Optional | `/var/lib/barron47/chat-backups` | Falls back to `~/barron47-chat-backups` for the service account if unwritable. |
 | `DEPLOY_HOST` / `DEPLOY_DIR` | Mac release | `barron@ssh.barron47.com` / `/barron47` | SSH destination and working directory. |
@@ -250,7 +360,7 @@ Use long independent production signing keys. Changing the effective user secret
 | File | Managed By | Retention / Cap |
 |---|---|---|
 | `users.json` | `app/lib/user-auth.ts` | Permanent. Includes `id, tier, username, email?, passwordHash, role, createdAt, emailVerified?, avatarUrl?, color?, flag?, bio?, lastSeenAt?`. |
-| `chat.json` | `vite.config.ts` (`/api/chat`) | Active public chat (capped at 200 messages; expired messages auto-archived via `chat-backup.ts`). |
+| `chat.json` | `server/local-api.ts` (`/api/chat`) | Active public chat (capped at 200 messages; expired messages auto-archived via `chat-backup.ts`). |
 | `chat-backup-*.json` (separate archive directory) | `app/lib/chat-backup.ts` | Non-overlapping manual and auto chat archives. |
 | `messages.json` | `app/lib/messages-store.ts` | Private DMs. **Filtered on read after 3 days** (`MAX_MESSAGE_AGE_MS`). Max 5000 messages. |
 | `tetris-leaderboard.json` | `app/lib/tetris-leaderboard.ts` | Top 100, **1 highest score per user**. Survives restarts. |
@@ -258,8 +368,14 @@ Use long independent production signing keys. Changing the effective user secret
 | `canvas.json` | `app/lib/canvas-store.ts` | Shared `6000×4000` vector strokes with sequence numbers for delta polling. |
 | `docs.json` | `app/lib/docs-store.ts` | Live-editable Markdown docs served at `/docs` and `docs.barron47.com`. |
 | `barrongpt-config.json` | `app/lib/barrongpt.ts` | Ollama URL, model, enabled flag, system prompt, temperature, topP, maxTokens. |
-| `feature-requests.json` | `vite.config.ts` | Get in Touch submissions (max 500). Local write attempted even without `RESEND_API_KEY`. |
-| `content-index.json` | `vite.config.ts` | Shared Intercept content index (articles, whitepapers, documents). |
+| `highcard-leaderboard.json` | `app/lib/highcard-leaderboard.ts` | Top 100 HIGHCARD runs (1 best per user). |
+| `highcard-progress.json` | `app/lib/highcard-store.ts` | Per-user HIGHCARD collection/unlock progress. |
+| `showcard.json` | `app/lib/showcard-store.ts` | Admin-configured desktop Showcard slideshow items. |
+| `desktop-icons.json` | `app/lib/desktop-icons-store.ts` | Featured desktop icon tiles shown on the portal canvas. |
+| `roles.json` | `app/lib/roles-store.ts` | Custom user role badges (label, colors) assigned from `/admin`. |
+| `iptv-config.json` & `iptv-pinned.json` | `app/lib/iptv-hub.ts` | Univision/IPTV provider settings (credentials masked) and pinned quick-pick channels. |
+| `feature-requests.json` | `server/local-api.ts` | Feature Request & Bug Report submissions (max 500). Local write attempted even without `RESEND_API_KEY`. |
+| `content-index.json` | `server/local-api.ts` | Shared Intercept content index (articles, whitepapers, documents). |
 | `whiteboard.json` | *(legacy)* | Previously observed on disk. Confirm no dependencies before archiving. |
 
 Chat archiving is demand-driven. Messages older than 24 hours are candidates for non-overlapping backups. Archive failures can defer pruning. The 200-entry write cap can evict recent messages before expiration. Do not promise a complete archive. The DM reader filters old entries on load and attempts to save trimmed data. TTL does not imply immediate secure erasure or deletion of prior backups.
@@ -302,8 +418,22 @@ Live state is outside the checkout. Locally `data/chat.json`, `data/content-inde
 | `/api/admin/uploads/:filename` | GET, HEAD | Public | Read an allowed upload. The admin prefix does not restrict downloads. |
 | `/api/shelf/files` | GET | Public | Lists filenames, sizes and MIME types. The UI joins this list with the catalog. |
 | `/api/shelf/media/:filename` | GET, HEAD | Public | Production main host redirects to DNS-only media. Single byte ranges supported. |
+| `/api/highcard/leaderboard`, `/api/highcard/progress` | `GET`, `POST` | Public GET / T1+ POST | HIGHCARD Top 100 runs and per-user synced progress. |
+| `/api/admin/highcard-leaderboard` | `GET`, `DELETE` | Admin | Manage/delete/clear HIGHCARD leaderboard entries. |
+| `/api/crossword/today`, `/api/crossword/check` | `GET`, `POST` | Public | Daily Crossword puzzle and cell check. |
+| `/api/wordle/today`, `/api/wordle/guess` | `GET`, `POST` | Public | Daily Wordle puzzle and guess evaluation. |
+| `/api/spelling-bee/today`, `/api/spelling-bee/guess` | `GET`, `POST` | Public | Daily Spelling Bee puzzle and dictionary-backed word validation. |
+| `/api/showcard`, `/api/admin/showcard` | `GET`, `PUT` | Public GET / Admin write | Desktop Showcard slideshow slides. |
+| `/api/desktop-icons`, `/api/admin/desktop-icons` | `GET`, `PUT` | Public GET / Admin write | Featured desktop icon tiles. |
+| `/api/admin/roles`, `/api/admin/roles/:id` | `GET`, `POST`, `PATCH`, `DELETE` | Admin | Custom role badge CRUD. |
+| `/api/admin/canvas-backups` | `GET`, `POST` | Admin | Manage Canvas backup snapshots. |
+| `/api/admin/health` | `GET` | Admin | Server health metrics, disk usage, Ollama status, recent 5xx log. |
+| `/api/dev/view-as` | `POST` | Local dev only | Switch local dev preview role (`guest` / `t1` / `t2` / `admin`). |
+| `/api/lincoln-news`, `/api/globe-news` | `GET` | Public | Live local and global news feeds for the background 3D Earth Globe. |
+| `/api/dm/lobby/*` | `GET`, `POST` | Public / Lobby | Constant Strike 2 multiplayer lobby `status`, `join`, `sync`, `event`, `leave`. |
+| `/api/iptv/*`, `/api/admin/iptv/*` | `GET`, `POST`, `DELETE` | Account/TV / Admin | Univision/IPTV catalog, state, quick picks, tuning, opaque HLS proxy (`hub/manifest.m3u8`, `hub/seg`), and admin EPG/config. |
 
-The default buffered JSON reader in `vite.config.ts` caps requests at 10 MiB. Selected smaller limits include 16 KiB for sending DMs and score submissions, 24 KiB for inference, 32 KiB for Get in Touch, 64 KiB for extraction, 128 KiB for Canvas strokes and 512 KiB for admin documentation. Raw upload streaming uses a different path. The smallest applicable limit wins.
+The default buffered JSON reader in `server/local-api.ts` caps requests at 10 MiB. Selected smaller limits include 16 KiB for sending DMs and score submissions, 24 KiB for inference, 32 KiB for Get in Touch, 64 KiB for extraction, 128 KiB for Canvas strokes and 512 KiB for admin documentation. Raw upload streaming uses a different path. The smallest applicable limit wins.
 
 To trace a failed request, capture the method, hostname, path without sensitive query values, response status, timestamp and Cloudflare Ray ID if present. Match hostname and edge route first, then Caddy handler, middleware branch and backing store. Avoid copying full access logs into tickets. They can include user identifiers, query tokens and other private information.
 
@@ -355,7 +485,7 @@ To trace a failed request, capture the method, hostname, path without sensitive 
 2. **Register app metadata** in [`app/workspace/apps.ts`](app/workspace/apps.ts) (set `devOnly: true` while testing).
 3. **Add deep-link ID & alias** in [`app/deep-link.ts`](app/deep-link.ts).
 4. **Wire into window manager** in [`PortalWorkspace.tsx`](app/components/PortalWorkspace.tsx) (`lazy(() => import(...))` + `switch` case inside `AppBody`).
-5. **Add backend endpoints** (if needed) directly in [`vite.config.ts`](vite.config.ts):
+5. **Add backend endpoints** (if needed) directly in [`server/local-api.ts`](server/local-api.ts) (mounted by `vite.config.ts`):
    - Always check `isSameOriginRequest(reqHeaders)` on mutating requests.
    - Check `getAuthSession(reqHeaders)` for T1+ features or `authorizeAdminRole(reqHeaders)` for admin features.
    - Persist state under `resolveStorageDirs().dataDir` (`process.env.DATA_DIR || "./data"`).
@@ -641,7 +771,7 @@ Netdata was the only new host monitoring deployment confirmed. No external uptim
 | Phase | Behavior | Operational consequence |
 |---|---|---|
 | Mac checks | Bash with `set -euo pipefail`. Changes to its own directory. Runs typecheck, lint and `npm test` unless `SKIP_CHECKS=1`. | Tests build first. A failing check normally stops before pushing. Do not use the skip flag as a routine fix. |
-| Git | Shows status. If porcelain output is non-empty, stages **everything** with `git add -A` and commits using argument one or “Update site”. Always calls `git push`. | A dirty nested TypeSite tree can trigger a commit with no stageable change. The script does not pin a branch or assert matching commits. Review untracked files and any staged work first. |
+| Git | Shows status. If changes are already staged, commits them. Otherwise, if `AUTO_COMMIT=1` (the **default**), stages all non-submodule changes with `git add -A` and commits using argument one or “Update site”. Set `AUTO_COMMIT=0` to refuse auto-staging uncommitted files. Always calls `git push`. | Dirty submodule worktrees are ignored via `--ignore-submodules=dirty`. Review untracked files and staged work first, or pass `AUTO_COMMIT=0` for stricter control. |
 | Ubuntu build | SSH to `DEPLOY_HOST`, default `barron@ssh.barron47.com` in the changed script. `DEPLOY_DIR` defaults to `/barron47`. Compares lockfile SHA-256 before and after `git pull --ff-only`. Runs `npm ci` only on a changed lockfile, then `npm run build`. | Provision dependencies explicitly on a new machine. A build failure after pulling can leave changed files and partially replaced assets. This is an in-place build with no automatic rollback. |
 | Restart | Second SSH session uses a TTY for `sudo systemctl restart barron47` and shows status of barron47 and Caddy. | Caddy stays running. A short 502 can occur before Node binds. Confirm recovery with retries. The script does not flip the Worker variable. |
 | Public checks | Prints HTTP codes for `/` and `/admin` with plain curl. Comments expect 200 and 403. | No equality assertion. An HTTP error can still print “Done”. Default curl Accept does not request the Worker HTML branch. Check the public GET, origin and protected APIs separately. |
@@ -763,7 +893,7 @@ git status --short
 
 ### Regression reminders
 
-- **Route ordering in `vite.config.ts`:** Static routes like `/api/users/search` **must** be matched before prefix routes like `/api/users/`.
+- **Route ordering in `server/local-api.ts`:** Static routes like `/api/users/search` **must** be matched before prefix routes like `/api/users/`.
 - **Production vs. repo `data/` directory:** Live runtime state is in `/srv/barron47/data` (set via `DATA_DIR` in `/etc/systemd/system/barron47.service`), **not** `/barron47/data`. Avoid committing local `data/chat.json` or touching the `typesite` submodule unintentionally.
 - **No cream (`#ece9d8`) on chrome/pages:** Home, Admin, Login, Signup, Account, and Profiles use jet black `#000000`, maroon `#6d1a2c`, neutral grays (`#f4f4f6`, `#f8f8fa`, `#e8e8ec`, `#d4d4d8`), and white `#ffffff`.
 - **No unnecessary UI text:** Keep loading screens (`<AppLoadingBar />`) and modals clean — do not add helper/status strings unless explicitly requested.
@@ -987,5 +1117,12 @@ Admin's Health tab polls `/api/admin/health` once per minute while visible. The 
 - **API modularization:** Extracted the middleware router from `vite.config.ts` into [`server/local-api.ts`](server/local-api.ts). Keep `vite.config.ts` focused on Vite/vinext/Cloudflare plugin config.
 - **Hot store caching & atomic writes:** Added [`app/lib/json-store.ts`](app/lib/json-store.ts) (`writeJsonAtomic`, `statJsonFile`, `readJsonSafe`). Updated [`app/lib/canvas-store.ts`](app/lib/canvas-store.ts) to cache reads in memory (invalidated on `mtimeMs`/`size` changes) and write atomically via temp file + rename. Canvas mutating writes refuse to overwrite an unreadable/corrupt file. `saveUsers()` in [`app/lib/user-auth.ts`](app/lib/user-auth.ts) now also writes atomically.
 - **Live admin role check & legacy passcode retirement:** `hasAdminRole()` in [`app/lib/admin-http.ts`](app/lib/admin-http.ts) now checks the live `users.json` record for non-preview accounts so demoting or deleting an admin takes effect immediately instead of waiting for token expiry. `authorizeAdminMutation()` now delegates directly to `authorizeAdminRole()`, and `/api/admin/login` returns `410 Gone` so the legacy `barron47_admin_session` passcode path can no longer grant admin access.
-- **Safer deploys & backup script:** [`deploy.sh`](deploy.sh) no longer blindly runs `git add -A` (commits already-staged files, or refuses if uncommitted tracked/untracked files exist unless `AUTO_COMMIT=1` is passed) and verifies `200` on `/` (with retries) plus `401`/`403` on `/api/admin/users`. Added [`scripts/backup-data.sh`](scripts/backup-data.sh) for verified `tar.gz` snapshots of `DATA_DIR` with retention pruning and optional `RSYNC_DEST` off-host sync.
+- **Safer deploys & backup script:** [`deploy.sh`](deploy.sh) ignores dirty submodule worktrees (`--ignore-submodules=dirty`), commits already-staged files if present, or auto-stages with `git add -A` when `AUTO_COMMIT=1` (default; pass `AUTO_COMMIT=0` to refuse auto-staging). It verifies `200` on `/` (with retries) plus `401`/`403` on `/api/admin/users`. Added [`scripts/backup-data.sh`](scripts/backup-data.sh) for verified `tar.gz` snapshots of `DATA_DIR` with retention pruning and optional `RSYNC_DEST` off-host sync.
 - **Maintenance Worker reference:** Updated the reference script above to use visibility-aware exponential backoff with a retry ceiling (8 attempts) instead of a fixed 30s meta-refresh. Also consider adding a Cloudflare route exclusion for `docs.barron47.com/api/*` in the dashboard to save Worker invocations.
+
+### Security & doc hardening updates (1 January 2027)
+
+- **Deleted-user session revocation:** `getAuthSession()` in [`app/lib/user-auth-http.ts`](app/lib/user-auth-http.ts) now checks that non-preview `session.sub` still exists in `users.json`. Deleted users receive `401 { authenticated: false }` with a cleared `barron47_session` cookie instead of falling back to signed token claims.
+- **Hardened client IP extraction (anti-spoofing):** `extractClientIp()` in [`app/lib/admin-auth.ts`](app/lib/admin-auth.ts) no longer blindly trusts `CF-Connecting-IP` or the leftmost `X-Forwarded-For` entry. `CF-Connecting-IP` is only honored when `TRUST_CF_HEADERS=1` **and** the socket peer is loopback; otherwise it falls back to the rightmost `X-Forwarded-For` hop appended by the local reverse proxy (or `remoteAddress` directly).
+- **Doc contradictions resolved:** Updated stale references to `vite.config.ts` (now `server/local-api.ts`), retired `barron47_admin_session` passcode wording, and `deploy.sh`'s `AUTO_COMMIT` default behavior.
+- **Remaining host/architecture work:** Schedule automated off-host runs of `scripts/backup-data.sh` + test a restore drill on Ubuntu; plan a tested move off `vite preview` in `barron47.service`; configure external uptime monitoring; and later replace 1–3s chat/canvas/DM/lobby polling with SSE/WebSockets.

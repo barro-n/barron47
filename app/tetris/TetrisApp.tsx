@@ -1032,7 +1032,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
             position: "absolute",
             inset: 0,
             zIndex: 40,
-            background: "var(--paper, #d4d0c8)",
+            background: "#070810",
             display: "grid",
             placeItems: "center",
           }}
@@ -1095,7 +1095,9 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
           />
           {(paused || hud.gameOver) && !showLeaderboard && (
             <div className="tetris-overlay" role="status">
-              <strong>{hud.gameOver ? "GAME OVER" : hud.score === 0 && startPaused ? "STANDBY" : "PAUSED"}</strong>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/tetris-logo.png" alt="Tetris" className="tetris-overlay-logo" />
+              <strong>{hud.gameOver ? "GAME OVER" : "PAUSE"}</strong>
               <p>
                 {hud.gameOver
                   ? `Final score: ${hud.score.toLocaleString()}`
