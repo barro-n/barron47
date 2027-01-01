@@ -5,25 +5,13 @@ import { getPlayerWrapperDocument } from '../app/raptor/embed-url.ts';
 
 const source = readFileSync(new URL('../app/raptor/RaptorApp.tsx', import.meta.url), 'utf8');
 
-test('outer stream wrapper blocks popups and top-level navigation in its sandbox', () => {
+test('stream player loads external embed URL directly without blocking playback', () => {
   const iframe = source.match(/<iframe\b[\s\S]*?\/>/)?.[0];
   assert.ok(iframe, 'stream iframe exists');
-  const flags = iframe.match(/\bsandbox="([^"]*)"/)?.[1]?.split(/\s+/);
-  assert.deepEqual(flags, [
-    'allow-scripts',
-    'allow-same-origin',
-    'allow-forms',
-    'allow-modals',
-    'allow-presentation',
-    'allow-pointer-lock',
-    'allow-orientation-lock',
-  ]);
-  for (const flag of flags) {
-    assert.doesNotMatch(flag, /^allow-(?:popups|top-navigation)/);
-  }
+  assert.doesNotMatch(iframe, /\bsandbox=/);
+  assert.match(iframe, /src=\{activeEmbedUrl\}/);
   assert.match(iframe, /allow="autoplay; fullscreen; picture-in-picture"/);
-  assert.match(iframe, /srcDoc=\{getPlayerWrapperDocument\(activeEmbedUrl\)\}/);
-  assert.doesNotMatch(iframe, /\bsrc=/);
+  assert.match(iframe, /referrerPolicy="no-referrer"/);
 });
 
 test('Multivision does not expose unsandboxed external player links', () => {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { moveMatch, orderMatches, parseMatchOrder } from "./match-order";
-import { getExternalAutoplayEmbedUrl, getPlayerWrapperDocument } from "./embed-url";
+import { getExternalAutoplayEmbedUrl } from "./embed-url";
 import "./raptor.css";
 
 const MATCH_ORDER_KEY = "barron47:raptor-match-order";
@@ -493,10 +493,9 @@ export default function RaptorApp() {
             {activeEmbedUrl ? (
               <iframe
                 key={activeEmbedUrl}
-                srcDoc={getPlayerWrapperDocument(activeEmbedUrl)}
+                src={activeEmbedUrl}
                 title={activeMatch?.title ?? "Stream"}
                 className="raptor-iframe"
-                sandbox="allow-scripts allow-same-origin allow-forms allow-modals allow-presentation allow-pointer-lock allow-orientation-lock"
                 allow="autoplay; fullscreen; picture-in-picture"
                 allowFullScreen
                 referrerPolicy="no-referrer"
