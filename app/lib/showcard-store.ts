@@ -1,5 +1,6 @@
 import path from "node:path";
 import { readJsonSafe, writeJsonAtomic } from "./json-store.ts";
+import { sanitizeShowcardAccent } from "./showcard-theme.ts";
 
 export type ShowcardSlide = {
   id: string;
@@ -9,6 +10,7 @@ export type ShowcardSlide = {
   body: string;
   logoUrl?: string;
   logoHeight?: number;
+  accentColor?: string;
   showBarronLogo?: boolean;
   ctaLabel?: string;
   appId?: string;
@@ -90,6 +92,7 @@ export function sanitizeShowcardSlides(raw: unknown): ShowcardSlide[] {
     const appId = cleanStr(obj.appId, 24);
     const logoUrl = cleanLogoUrl(obj.logoUrl);
     const ctaLabel = cleanStr(obj.ctaLabel, 40) || undefined;
+    const accentColor = sanitizeShowcardAccent(obj.accentColor);
 
     out.push({
       id,
@@ -98,6 +101,7 @@ export function sanitizeShowcardSlides(raw: unknown): ShowcardSlide[] {
       title: cleanStr(obj.title, 60) || "Untitled",
       body: cleanStr(obj.body, 180),
       ...(logoUrl ? { logoUrl } : {}),
+      ...(accentColor ? { accentColor } : {}),
       ...(typeof obj.logoHeight === "number" && Number.isFinite(obj.logoHeight)
         ? { logoHeight: Math.max(12, Math.min(144, Math.round(obj.logoHeight))) }
         : {}),

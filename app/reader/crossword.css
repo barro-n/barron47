@@ -363,9 +363,9 @@
 }
 
 .cw-clue-item.is-crossing {
-  background: var(--cw-accent-soft);
-  border-left-color: var(--cw-accent);
-  color: #000000;
+  background: #f3f9fd;
+  border-left-color: #d6eaf7;
+  color: #3f3f46;
 }
 
 .cw-clue-item b {

@@ -15,6 +15,7 @@ import { getFlagUrl } from "@/app/lib/flags";
 import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 import { Icon } from "@/app/workspace/Icon";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
+import { showcardAccentStyle } from "@/app/lib/showcard-theme";
 
 import { restoreWindows, snappedWindowBounds, unsnappedDragHeight, WORKSPACE_STORAGE_KEY, type SnapSide } from "@/app/workspace/persistence";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
@@ -78,7 +79,7 @@ const APP_ICON_META: Record<
     accent: "#ff1ea1",
   },
   vig: {
-    logo: "/vig/VIG-icon.svg",
+    logo: "/vig/VIG-mark.svg",
     icon: "vig",
     bg: "#101214",
     accent: "#c1fa42",
@@ -1053,7 +1054,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                         <img
                           src={meta.logo}
                           alt=""
-                          className={`portal-app-tile-img${id === "vig" ? " is-full" : ""}`}
+                          className={`portal-app-tile-img${id === "vig" ? " is-vig-mark" : ""}`}
                         />
                       ) : (
                         <Icon name={meta.icon} size={26} />
@@ -1134,7 +1135,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                           <img
                             src={meta.logo}
                             alt={apps[id].name}
-                            className={`portal-rail-logo-img${id === "vig" ? " is-full" : ""}`}
+                            className={`portal-rail-logo-img${id === "vig" ? " is-vig-mark" : ""}`}
                           />
                         ) : (
                           <Icon name={meta.icon} size={20} />
@@ -1362,6 +1363,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           <aside
             className="portal-hc-toast"
             aria-label="Showcard"
+            style={showcardAccentStyle(slide.accentColor)}
             onMouseEnter={() => setPromoPaused(true)}
             onMouseLeave={() => setPromoPaused(false)}
           >

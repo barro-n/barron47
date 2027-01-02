@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Showcard } from "@/app/components/Showcard";
 import { apps, type AppId } from "@/app/workspace/apps";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
+import { DEFAULT_SHOWCARD_ACCENT, showcardAccentStyle } from "@/app/lib/showcard-theme";
 
 const APP_OPTIONS = [
   "highcard",
@@ -128,7 +129,7 @@ export function ShowcardEditor() {
           style={{
             background: "#ffffff",
             border: "1px solid #d4d4d8",
-            borderLeft: `4px solid ${slide.enabled ? "#6d1a2c" : "#a1a1aa"}`,
+            borderLeft: `4px solid ${slide.enabled ? slide.accentColor ?? DEFAULT_SHOWCARD_ACCENT : "#a1a1aa"}`,
             padding: "12px",
             display: "grid",
             gap: "8px",
@@ -225,6 +226,23 @@ export function ShowcardEditor() {
             </label>
           </div>
 
+          <div style={{ display: "flex", alignItems: "flex-end", gap: "8px", flexWrap: "wrap" }}>
+            <label style={{ display: "grid", gap: "4px", fontSize: "11px", fontWeight: 700 }}>
+              Accent color
+              <span style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+                <input
+                  type="color"
+                  value={slide.accentColor ?? DEFAULT_SHOWCARD_ACCENT}
+                  onChange={(e) => updateSlide(idx, { accentColor: e.target.value })}
+                  style={{ width: "42px", height: "30px", padding: "2px", cursor: "pointer", border: "1px solid #d4d4d8" }}
+                />
+                <span style={{ fontFamily: "monospace" }}>{slide.accentColor ?? DEFAULT_SHOWCARD_ACCENT}</span>
+              </span>
+            </label>
+            <button type="button" className="adm-btn" onClick={() => updateSlide(idx, { accentColor: undefined })}>
+              Reset to maroon
+            </button>
+          </div>
           {slide.logoUrl && slide.theme !== "xmas" && (
             <label style={{ display: "grid", gap: 4, fontSize: 12 }}>
               Logo height · {slide.logoHeight ?? (slide.id === "highcard" ? 83 : 24)} px
@@ -238,7 +256,7 @@ export function ShowcardEditor() {
             </label>
           )}
           <div style={{ fontSize: 12, fontWeight: 700 }}>Live preview</div>
-          <div className="portal-hc-toast portal-showcard-preview" aria-label="Showcard preview">
+          <div className="portal-hc-toast portal-showcard-preview" aria-label="Showcard preview" style={showcardAccentStyle(slide.accentColor)}>
             <Showcard slide={slide} />
           </div>
         </div>

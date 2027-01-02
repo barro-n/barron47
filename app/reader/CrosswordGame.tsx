@@ -10,6 +10,7 @@ import {
   crosswordClueAtCell,
   getCrosswordFitCellSize,
   stepCrosswordCell,
+  type CrosswordCheckMode,
   type CrosswordDirection,
   type CrosswordVariant,
   type PublicCrosswordClue,
@@ -20,7 +21,6 @@ import "./crossword.css";
 
 const AUTO_CHECK_STORAGE_KEY = "barron47-crossword-autocheck";
 
-type CheckMode = "word" | "puzzle" | "reveal-word" | "reveal-puzzle";
 type CheckResult = {
   solved?: boolean;
   checked?: SavedCrosswordState["checks"];
@@ -31,9 +31,8 @@ function requestCheck(
   puzzle: PublicCrosswordPuzzle,
   variant: CrosswordVariant,
   cells: Record<string, string>,
-  mode: CheckMode,
-  clue?: PublicCrosswordClue | null,
-  signal?: AbortSignal,
+  mode: CrosswordCheckMode,
+  options?: { clue?: PublicCrosswordClue | null; cell?: { row: number; col: number }; signal?: AbortSignal },
 ) {
   return fetch("/api/crossword/check", {
     method: "POST",
@@ -41,9 +40,10 @@ function requestCheck(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       variant, date: puzzle.date, puzzleId: puzzle.puzzleId, mode, cells,
-      clueNumber: clue?.number, direction: clue?.direction,
+      clueNumber: options?.clue?.number, direction: options?.clue?.direction,
+      row: options?.cell?.row, col: options?.cell?.col,
     }),
-    signal,
+    signal: options?.signal,
   });
 }
 
@@ -321,14 +321,14 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   );
 
   const handleServerCheck = useCallback(
-    async (mode: CheckMode) => {
+    async (mode: CrosswordCheckMode) => {
       focusInput();
       if (!puzzle) return;
       const currentKey = puzzle.date + ":" + puzzle.puzzleId;
       const revision = editRevisionRef.current;
       setBusy(true);
       try {
-        const res = await requestCheck(puzzle, variant, cells, mode, activeClue);
+        const res = await requestCheck(puzzle, variant, cells, mode, { clue: activeClue, cell: mode === "reveal-letter" ? selected : undefined });
         if (activePuzzleRef.current !== currentKey) return;
         if (res.status === 409) {
           activePuzzleRef.current = null;
@@ -351,7 +351,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         if (activePuzzleRef.current === currentKey) setBusy(false);
       }
     },
-    [puzzle, variant, cells, activeClue, focusInput],
+    [puzzle, variant, cells, activeClue, selected, focusInput],
   );
 
   // Check immediately after an edit; cancel outdated requests without ever
@@ -369,7 +369,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       activePuzzleRef.current === currentKey && editRevisionRef.current === revision;
     void (async () => {
       try {
-        const res = await requestCheck(puzzle, variant, cells, "puzzle", null, controller.signal);
+        const res = await requestCheck(puzzle, variant, cells, "puzzle", { signal: controller.signal });
         if (!isCurrent()) return;
         if (res.status === 409) {
           activePuzzleRef.current = null;
@@ -569,8 +569,8 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
               {([
                 ["word", "Check Word"],
                 ["puzzle", "Check Puzzle"],
+                ["reveal-letter", "Reveal Letter"],
                 ["reveal-word", "Reveal Word"],
-                ["reveal-puzzle", "Reveal Puzzle"],
               ] as const).map(([mode, label]) => (
                 <button
                   key={mode}

@@ -929,6 +929,8 @@ export function handleLocalContentRequest(
           cells?: unknown;
           clueNumber?: unknown;
           direction?: unknown;
+          row?: unknown;
+          col?: unknown;
         };
         const variant: CrosswordVariant = body.variant === "mini" ? "mini" : "crossword";
         const safeDate =
@@ -939,9 +941,13 @@ export function handleLocalContentRequest(
           body.mode === "word" ||
           body.mode === "puzzle" ||
           body.mode === "reveal-word" ||
-          body.mode === "reveal-puzzle"
+          body.mode === "reveal-letter"
             ? body.mode
-            : "puzzle";
+            : body.mode === undefined ? "puzzle" : null;
+        if (!mode) {
+          sendJson(res, 400, { error: "Invalid crossword check mode." });
+          return;
+        }
         const rawCells =
           body.cells && typeof body.cells === "object"
             ? (body.cells as Record<string, unknown>)
@@ -961,11 +967,19 @@ export function handleLocalContentRequest(
           sendJson(res, 409, { error: "The puzzle has changed. Reload the crossword." });
           return;
         }
+        const targetCell = typeof body.row === "number" && typeof body.col === "number" &&
+          Number.isInteger(body.row) && Number.isInteger(body.col)
+          ? { row: body.row, col: body.col } : undefined;
+        if (mode === "reveal-letter" && (!targetCell || !puzzle.grid[targetCell.row]?.[targetCell.col] || puzzle.grid[targetCell.row][targetCell.col] === "#")) {
+          sendJson(res, 400, { error: "Select a valid crossword square." });
+          return;
+        }
         const result = checkCrosswordCells(
           puzzle,
           userCells,
           mode,
           clueNumber ? { number: clueNumber, direction } : undefined,
+          targetCell,
         );
         sendJson(res, 200, result, { "Cache-Control": "no-store" });
       })

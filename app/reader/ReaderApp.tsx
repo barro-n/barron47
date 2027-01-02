@@ -538,50 +538,6 @@ export default function ReaderApp({
               <div className="tci-games-grid">
                 <button
                   type="button"
-                  className="tci-game-card wordle"
-                  onClick={() => openGame("wordle")}
-                >
-                  <div className="tci-game-icon" aria-hidden="true">
-                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
-                      <rect x="2" y="2" width="19" height="19" rx="3" fill="#787c7e" />
-                      <rect x="24.5" y="2" width="19" height="19" rx="3" fill="#b59f3b" />
-                      <rect x="47" y="2" width="19" height="19" rx="3" fill="#787c7e" />
-                      <rect x="2" y="24.5" width="19" height="19" rx="3" fill="#538d4e" />
-                      <rect x="24.5" y="24.5" width="19" height="19" rx="3" fill="#538d4e" />
-                      <rect x="47" y="24.5" width="19" height="19" rx="3" fill="#b59f3b" />
-                      <rect x="2" y="47" width="19" height="19" rx="3" fill="#538d4e" />
-                      <rect x="24.5" y="47" width="19" height="19" rx="3" fill="#538d4e" />
-                      <rect x="47" y="47" width="19" height="19" rx="3" fill="#538d4e" />
-                    </svg>
-                  </div>
-                  <h3>Wordle</h3>
-                  <p>Guess the hidden 5-letter word in 6 tries.</p>
-                  <span className="tci-game-cta">Play</span>
-                </button>
-
-                <button
-                  type="button"
-                  className="tci-game-card bee"
-                  onClick={() => openGame("spelling-bee")}
-                >
-                  <div className="tci-game-icon" aria-hidden="true">
-                    <svg width="72" height="72" viewBox="0 0 80 80" fill="none">
-                      <polygon points="30,11 40,17 40,28 30,34 20,28 20,17" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
-                      <polygon points="50,11 60,17 60,28 50,34 40,28 40,17" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
-                      <polygon points="20,28 30,34 30,45 20,51 10,45 10,34" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
-                      <polygon points="40,28 50,34 50,45 40,51 30,45 30,34" fill="#f7da21" stroke="#121212" strokeWidth="2" />
-                      <polygon points="60,28 70,34 70,45 60,51 50,45 50,34" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
-                      <polygon points="30,45 40,51 40,62 30,68 20,62 20,51" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
-                      <polygon points="50,45 60,51 60,62 50,68 40,62 40,51" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
-                    </svg>
-                  </div>
-                  <h3>Spelling Bee</h3>
-                  <p>Make words from 7 letters using the center hex.</p>
-                  <span className="tci-game-cta">Play</span>
-                </button>
-
-                <button
-                  type="button"
                   className="tci-game-card"
                   onClick={() => openGame("crossword")}
                 >
@@ -630,6 +586,50 @@ export default function ReaderApp({
                   </div>
                   <h3>The Mini</h3>
                   <p>Fast daily mini crossword. New puzzle at 12:00 PM CST.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tci-game-card wordle"
+                  onClick={() => openGame("wordle")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
+                      <rect x="2" y="2" width="19" height="19" rx="3" fill="#787c7e" />
+                      <rect x="24.5" y="2" width="19" height="19" rx="3" fill="#b59f3b" />
+                      <rect x="47" y="2" width="19" height="19" rx="3" fill="#787c7e" />
+                      <rect x="2" y="24.5" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="24.5" y="24.5" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="47" y="24.5" width="19" height="19" rx="3" fill="#b59f3b" />
+                      <rect x="2" y="47" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="24.5" y="47" width="19" height="19" rx="3" fill="#538d4e" />
+                      <rect x="47" y="47" width="19" height="19" rx="3" fill="#538d4e" />
+                    </svg>
+                  </div>
+                  <h3>Wordle</h3>
+                  <p>Guess the hidden 5-letter word in 6 tries.</p>
+                  <span className="tci-game-cta">Play</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="tci-game-card bee"
+                  onClick={() => openGame("spelling-bee")}
+                >
+                  <div className="tci-game-icon" aria-hidden="true">
+                    <svg width="72" height="72" viewBox="0 0 80 80" fill="none">
+                      <polygon points="30,11 40,17 40,28 30,34 20,28 20,17" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="50,11 60,17 60,28 50,34 40,28 40,17" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="20,28 30,34 30,45 20,51 10,45 10,34" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="40,28 50,34 50,45 40,51 30,45 30,34" fill="#f7da21" stroke="#121212" strokeWidth="2" />
+                      <polygon points="60,28 70,34 70,45 60,51 50,45 50,34" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="30,45 40,51 40,62 30,68 20,62 20,51" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                      <polygon points="50,45 60,51 60,62 50,68 40,62 40,51" fill="#e6e6e6" stroke="#121212" strokeWidth="1.6" />
+                    </svg>
+                  </div>
+                  <h3>Spelling Bee</h3>
+                  <p>Make words from 7 letters using the center hex.</p>
                   <span className="tci-game-cta">Play</span>
                 </button>
               </div>

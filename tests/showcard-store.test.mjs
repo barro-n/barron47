@@ -8,6 +8,7 @@ import {
   loadShowcardSlides,
   saveShowcardSlides,
 } from "../app/lib/showcard-store.ts";
+import { DEFAULT_SHOWCARD_ACCENT, showcardAccentStyle } from "../app/lib/showcard-theme.ts";
 
 test("showcard store returns defaults, persists changes, sanitizes fields, and filters enabled slides", () => {
   const prevDataDir = process.env.DATA_DIR;
@@ -29,6 +30,7 @@ test("showcard store returns defaults, persists changes, sanitizes fields, and f
         logoUrl: "javascript:alert(1)", // rejected
         appId: "iptv",
         logoHeight: 64,
+        accentColor: "#C1FA42",
         ctaLabel: "Play",
       },
       {
@@ -37,20 +39,35 @@ test("showcard store returns defaults, persists changes, sanitizes fields, and f
         badge: "OFF",
         title: "Hidden",
         body: "Not shown publicly",
+        accentColor: "red; color: black",
       },
     ]);
 
     assert.equal(saved.length, 2);
     assert.equal(saved[0].logoUrl, undefined);
     assert.equal(saved[0].appId, "iptv");
+    assert.equal(saved[0].accentColor, "#c1fa42");
+    assert.equal(saved[1].accentColor, undefined);
 
     const publicSlides = getPublicShowcardSlides();
     assert.equal(publicSlides.length, 1);
     assert.equal(publicSlides[0].logoHeight, 64);
     assert.equal(publicSlides[0].title, "HIGHCARD");
+    assert.equal(publicSlides[0].accentColor, "#c1fa42");
+    assert.equal(loadShowcardSlides()[0].accentColor, "#c1fa42");
+    assert.equal(saveShowcardSlides([{ ...saved[0], accentColor: undefined }])[0].accentColor, undefined);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
     if (prevDataDir === undefined) delete process.env.DATA_DIR;
     else process.env.DATA_DIR = prevDataDir;
   }
+});
+
+test("showcard accents preserve the maroon default and choose readable button text", () => {
+  assert.equal(showcardAccentStyle(undefined)["--showcard-accent"], DEFAULT_SHOWCARD_ACCENT);
+  assert.equal(showcardAccentStyle("invalid")["--showcard-accent"], DEFAULT_SHOWCARD_ACCENT);
+  assert.equal(showcardAccentStyle(DEFAULT_SHOWCARD_ACCENT)["--showcard-accent-text"], "#ffffff");
+  assert.equal(showcardAccentStyle("#c1fa42")["--showcard-accent-text"], "#000000");
+  assert.equal(showcardAccentStyle("#ffffff")["--showcard-accent-text"], "#000000");
+  assert.equal(showcardAccentStyle("#000000")["--showcard-accent-text"], "#ffffff");
 });

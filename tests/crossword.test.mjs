@@ -99,6 +99,38 @@ test("public crossword payload strips answers and checkCrosswordCells validates 
   assert.equal(revealRes.revealed["0,0"], sample.grid[0][0]);
 });
 
+test("Reveal Letter reveals only the selected square in both crossword variants", () => {
+  const banks = getCrosswordBanksForTest();
+  for (const variant of ["mini", "crossword"]) {
+    const puzzle = banks[variant][0];
+    const { row, col } = puzzle.across[0];
+    const key = cellKey(row, col);
+    const answer = puzzle.grid[row][col];
+    const wrong = answer === "Z" ? "A" : "Z";
+    const revealed = checkCrosswordCells(puzzle, { [key]: wrong }, "reveal-letter", undefined, { row, col });
+    assert.deepEqual(revealed.revealed, { [key]: answer });
+    assert.deepEqual(revealed.checked, { [key]: "correct" });
+    assert.equal(revealed.solved, false);
+
+    const filled = {};
+    for (let r = 0; r < puzzle.rows; r++) {
+      for (let c = 0; c < puzzle.cols; c++) {
+        if (puzzle.grid[r][c] !== "#") filled[cellKey(r, c)] = puzzle.grid[r][c];
+      }
+    }
+    delete filled[key];
+    assert.equal(checkCrosswordCells(puzzle, filled, "reveal-letter", undefined, { row, col }).solved, true);
+    for (const invalid of [undefined, { row: -1, col: 0 }, { row: 0, col: puzzle.cols }, { row: 0.5, col: 0 }]) {
+      assert.deepEqual(checkCrosswordCells(puzzle, {}, "reveal-letter", undefined, invalid).revealed, {});
+    }
+    const blockedRow = puzzle.grid.findIndex(line => line.includes("#"));
+    if (blockedRow !== -1) {
+      const blocked = { row: blockedRow, col: puzzle.grid[blockedRow].indexOf("#") };
+      assert.deepEqual(checkCrosswordCells(puzzle, {}, "reveal-letter", undefined, blocked).revealed, {});
+    }
+  }
+});
+
 test("Tab and Shift+Tab traverse Across and Down in clue order, switching orientation only at the ends", () => {
   for (const variant of ["mini", "crossword"]) {
     const puzzle = toPublicCrosswordPuzzle(variant, "2026-12-28");

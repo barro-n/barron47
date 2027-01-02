@@ -1,4 +1,6 @@
 .portal-hc-toast {
+  --showcard-accent: #6d1a2c;
+  --showcard-accent-text: #ffffff;
   position: absolute;
   right: 16px;
   top: 90px;
@@ -6,9 +8,9 @@
   z-index: 4;
   background: #0c0c0e;
   color: #ffffff;
-  border: 2px solid #6d1a2c;
+  border: 2px solid var(--showcard-accent);
   box-shadow:
-    4px 4px 0 #6d1a2c,
+    4px 4px 0 var(--showcard-accent),
     6px 6px 0 #000000,
     0 14px 32px rgba(0, 0, 0, 0.55);
   font-family: "Courier New", ui-monospace, Menlo, monospace;
@@ -19,7 +21,7 @@
   align-items: center;
   justify-content: space-between;
   background: #000000;
-  border-bottom: 2px solid #6d1a2c;
+  border-bottom: 2px solid var(--showcard-accent);
   padding: 6px 9px;
   font-size: 10px;
   font-weight: 900;
@@ -103,10 +105,10 @@
   margin-top: 2px;
   width: 100%;
   padding: 8px 12px;
-  background: #6d1a2c;
+  background: var(--showcard-accent);
   border: 2px solid #ffffff;
   box-shadow: 0 2px 0 #000000;
-  color: #ffffff;
+  color: var(--showcard-accent-text);
   font-family: inherit;
   font-size: 11px;
   font-weight: 900;
@@ -115,7 +117,8 @@
 }
 
 .portal-hc-toast-play:hover {
-  background: #851e38;
+  outline: 1px solid var(--showcard-accent);
+  outline-offset: 2px;
 }
 
 .portal-hc-toast-xmas-icon {
@@ -182,7 +185,7 @@
     max-width: none;
     margin: 2px auto 52px;
     box-shadow:
-      3px 3px 0 #6d1a2c,
+      3px 3px 0 var(--showcard-accent),
       5px 5px 0 #000000;
   }
 }

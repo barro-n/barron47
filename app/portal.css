@@ -422,10 +422,9 @@
   object-fit: contain;
 }
 
-.portal-rail-logo-img.is-full {
-  height: 32px;
-  width: 32px;
-  border-radius: 6px;
+.portal-rail-logo-img.is-vig-mark {
+  width: 26px;
+  height: 24px;
 }
 
 @media (max-width: 780px) {
@@ -516,10 +515,9 @@
   object-fit: contain;
 }
 
-.portal-app-tile-img.is-full {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
+.portal-app-tile-img.is-vig-mark {
+  width: 38px;
+  height: 38px;
 }
 
 .portal-app-label {

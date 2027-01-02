@@ -1,5 +1,6 @@
 export type CrosswordVariant = "crossword" | "mini";
 export type CrosswordDirection = "across" | "down";
+export type CrosswordCheckMode = "word" | "puzzle" | "reveal-letter" | "reveal-word";
 
 export type CrosswordClue = {
   number: number;
@@ -568,8 +569,9 @@ export function toPublicCrosswordPuzzle(
 export function checkCrosswordCells(
   puzzle: CrosswordPuzzle,
   userCells: Record<string, string>,
-  mode: "word" | "puzzle" | "reveal-word" | "reveal-puzzle",
+  mode: CrosswordCheckMode,
   targetClue?: { number: number; direction: CrosswordDirection },
+  targetCell?: { row: number; col: number },
 ): {
   solved: boolean;
   checked: Record<string, "correct" | "wrong" | "empty">;
@@ -591,15 +593,15 @@ export function checkCrosswordCells(
       }
     }
   }
-  const solved = totalOpen > 0 && totalCorrect === totalOpen;
-
-  const isReveal = mode === "reveal-word" || mode === "reveal-puzzle";
+  const isReveal = mode === "reveal-word" || mode === "reveal-letter";
   const applyToKey = (r: number, c: number) => {
-    const ch = puzzle.grid[r][c];
-    if (ch === "#") return;
+    if (!Number.isInteger(r) || !Number.isInteger(c)) return;
+    const ch = puzzle.grid[r]?.[c];
+    if (!ch || ch === "#") return;
     const k = cellKey(r, c);
     const val = (userCells[k] || "").trim().toUpperCase();
     if (isReveal) {
+      if (val !== ch && !(k in revealed)) totalCorrect++;
       revealed[k] = ch;
       checked[k] = "correct";
     } else if (!val) {
@@ -609,13 +611,15 @@ export function checkCrosswordCells(
     }
   };
 
-  if (mode === "puzzle" || mode === "reveal-puzzle") {
+  if (mode === "puzzle") {
     for (let r = 0; r < puzzle.rows; r++) {
       for (let c = 0; c < puzzle.cols; c++) {
         applyToKey(r, c);
       }
     }
-  } else if (targetClue) {
+  } else if (mode === "reveal-letter") {
+    if (targetCell) applyToKey(targetCell.row, targetCell.col);
+  } else if ((mode === "word" || mode === "reveal-word") && targetClue) {
     const list = targetClue.direction === "across" ? puzzle.across : puzzle.down;
     const clue = list.find((cl) => cl.number === targetClue.number);
     if (clue) {
@@ -628,7 +632,7 @@ export function checkCrosswordCells(
   }
 
   return {
-    solved: solved || mode === "reveal-puzzle",
+    solved: totalOpen > 0 && totalCorrect === totalOpen,
     checked,
     revealed,
   };
