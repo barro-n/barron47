@@ -471,7 +471,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     : puzzle.copyright;
 
   return (
-    <div className="cw-root" style={{ "--cw-zoom": zoom / 100 } as React.CSSProperties}>
+    <div className="cw-root" data-variant={variant} style={{ "--cw-zoom": zoom / 100 } as React.CSSProperties}>
       <div className="cw-header">
         <div className="cw-title-group">
           <h2>{variant === "mini" ? "The Mini" : "Cartesian Crossword"}</h2>

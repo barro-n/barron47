@@ -618,13 +618,14 @@ export default function ReaderApp({
                 >
                   <div className="tci-game-icon" aria-hidden="true">
                     <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
-                      <rect x="8" y="8" width="52" height="52" rx="4" fill="#ffffff" stroke="#121212" strokeWidth="2" />
-                      <line x1="25.3" y1="8" x2="25.3" y2="60" stroke="#121212" strokeWidth="1.5" />
-                      <line x1="42.6" y1="8" x2="42.6" y2="60" stroke="#121212" strokeWidth="1.5" />
-                      <line x1="8" y1="25.3" x2="60" y2="25.3" stroke="#121212" strokeWidth="1.5" />
-                      <line x1="8" y1="42.6" x2="60" y2="42.6" stroke="#121212" strokeWidth="1.5" />
-                      <rect x="25.3" y="25.3" width="17.3" height="17.3" fill="#9bd2f4" />
-                      <rect x="8" y="8" width="17.3" height="17.3" fill="#e4f3ff" />
+                      <rect x="2" y="2" width="64" height="64" rx="4" fill="#121212" />
+                      <rect x="3.5" y="3.5" width="19.3" height="19.3" fill="#ffffff" />
+                      <rect x="24.35" y="3.5" width="19.3" height="19.3" fill="#ffffff" />
+                      <rect x="3.5" y="24.35" width="19.3" height="19.3" fill="#e4f3ff" />
+                      <rect x="24.35" y="24.35" width="19.3" height="19.3" fill="#9bd2f4" />
+                      <rect x="45.2" y="24.35" width="19.3" height="19.3" fill="#e4f3ff" />
+                      <rect x="24.35" y="45.2" width="19.3" height="19.3" fill="#ffffff" />
+                      <rect x="45.2" y="45.2" width="19.3" height="19.3" fill="#ffffff" />
                     </svg>
                   </div>
                   <h3>The Mini</h3>
