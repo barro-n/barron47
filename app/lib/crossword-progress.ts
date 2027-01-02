@@ -33,7 +33,7 @@ function decodeProgress(raw: string | null, puzzle: PuzzleIdentity, legacy: bool
     if (!parsed || parsed.date !== puzzle.date || !parsed.cells || typeof parsed.cells !== "object" ||
       Array.isArray(parsed.cells)) return null;
     if (parsed.puzzleId !== puzzle.puzzleId &&
-      !(legacy && parsed.puzzleId === undefined && !puzzle.puzzleId.startsWith("usa-"))) return null;
+      !(legacy && parsed.puzzleId === undefined && !puzzle.puzzleId.startsWith("usa-") && !puzzle.puzzleId.startsWith("nyt-mini-"))) return null;
 
     const validKey = (key: string) => {
       if (!/^\d+,\d+$/.test(key)) return false;

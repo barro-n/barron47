@@ -1330,7 +1330,7 @@
 [data-window-app="barrongpt"] { --window-accent: #454545; }
 [data-window-app="dust2dm"] { --window-accent: #ad781e; }
 [data-window-app="vig"] { --window-accent: #c1fa42; }
-[data-window-app="raptor"] { --window-accent: #d00000; }
+[data-window-app="multivision"] { --window-accent: #d00000; }
 [data-window-app="shop"] { --window-accent: #18181b; }
 .win-app[data-window-app="shop"] {
   border: 1px solid #52525b;
@@ -1945,7 +1945,7 @@
 }
 
 /* Only freely floating theatre windows follow the video dimensions. Docked windows keep their assigned rectangle. */
-.win-app[data-window-app="raptor"]:not(.snapped, .maximized):has(.raptor-root.is-theatre) {
+.win-app[data-window-app="multivision"]:not(.snapped, .maximized):has(.raptor-root.is-theatre) {
   height: auto !important;
   bottom: auto !important;
   right: auto !important;
@@ -1953,29 +1953,29 @@
   max-height: none;
 }
 
-.win-app[data-window-app="raptor"]:not(.snapped, .maximized):has(.raptor-root.is-theatre) .win-app-body {
+.win-app[data-window-app="multivision"]:not(.snapped, .maximized):has(.raptor-root.is-theatre) .win-app-body {
   flex: none;
   overflow: hidden;
 }
 
-[data-window-app="raptor"] .app-loading {
+[data-window-app="multivision"] .app-loading {
   min-height: 0;
   gap: 22px;
   background: #16171a;
   color: #e51923;
 }
 
-[data-window-app="raptor"] .app-loading-custom-logo {
+[data-window-app="multivision"] .app-loading-custom-logo {
   width: min(320px, 85%);
 }
 
-[data-window-app="raptor"] .app-loading-track {
+[data-window-app="multivision"] .app-loading-track {
   width: min(168px, 60%);
   height: 3px;
   background: #2f323b;
 }
 
-[data-window-app="raptor"] .app-loading-track span {
+[data-window-app="multivision"] .app-loading-track span {
   background: #e51923;
 }
 

@@ -47,7 +47,7 @@ export const apps = {
     group: "Play",
     path: "/vig",
   },
-  raptor: {
+  multivision: {
     section: "Applications",
     name: "Multivision",
     group: "Media",

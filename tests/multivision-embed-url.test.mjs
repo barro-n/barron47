@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { getAutoplayEmbedUrl, getExternalAutoplayEmbedUrl } from '../app/raptor/embed-url.ts';
+import { getAutoplayEmbedUrl, getExternalAutoplayEmbedUrl } from '../app/multivision/embed-url.ts';
 
 test('requests autoplay for a plain embed URL', () => {
   assert.equal(getAutoplayEmbedUrl('https://example.com/embed'), 'https://example.com/embed?autoplay=1');

@@ -29,7 +29,7 @@ const paths = {
   dust2dm: "M12 2l3 7h7l-5.5 4 2 7L12 16l-6.5 4 2-7L2 9h7z",
   iptv: "M3 7h18v12H3z M8 3l4 4 4-4 M9 21h6",
   vig: "M4 5h4l4 10 4-10h4l-6 14h-4z M13 5h7",
-  raptor: "M4 17l4-10 4 6 4-6 4 10 M3 20h18",
+  multivision: "M4 17l4-10 4 6 4-6 4 10 M3 20h18",
   shop: "M5 8h14l-1 11H6L5 8z M9 8V6a3 3 0 0 1 6 0v2",
 };
 export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {

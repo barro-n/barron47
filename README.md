@@ -52,6 +52,7 @@ WRANGLER_LOG_PATH=.wrangler/types.log npx wrangler types worker-configuration.d.
 | --- | --- | --- |
 | `DATA_DIR` | `./data` | Directory for JSON stores (users, chat, content index, leaderboards, IPTV config, feature requests/bug reports) |
 | `CROSSWORD_USA_TODAY_ENABLED` | `0` | Enable the authorized USA TODAY daily crossword import on the server |
+| `CROSSWORD_NYT_MINI_ENABLED` | `0` | Enable the authorized New York Times Mini daily import on the server |
 | `CROSSWORD_XWORD_DL` | `xword-dl` | Path to the installed xword-dl executable |
 | `MEDIA_DIR` | `./media` | Video files served by Shelf |
 | `UPLOADS_DIR` | `./uploads` | Chunked upload staging directory |
@@ -113,13 +114,14 @@ Selected endpoint groups:
 - `worker/index.ts` is referenced by `@cloudflare/vite-plugin` in `vite.config.ts`.
 - Read `ARCHITECTURE.md` before changing server topology, storage paths, or reverse-proxy behavior.
 
-## Daily USA TODAY crossword (authorized syndication)
+## Daily USA TODAY crossword and New York Times Mini (authorized syndication)
 
-The Cartesian Crossword supports the daily USA TODAY puzzle when the operator has permission to republish it. Install the MIT-licensed [xword-dl](https://github.com/thisisparker/xword-dl) on the production host (for example, `uv tool install xword-dl`), then configure the barron47 service environment:
+The Cartesian Crossword and Mini support the daily USA TODAY and New York Times Mini puzzles when the operator has permission to republish them. USA TODAY uses the MIT-licensed [xword-dl](https://github.com/thisisparker/xword-dl) (for example, `uv tool install xword-dl`). The NYT Mini uses the authorized dated JSON endpoint directly, without `xword-dl` or a login token. Configure the barron47 service environment:
 
 ```ini
 CROSSWORD_USA_TODAY_ENABLED=1
+CROSSWORD_NYT_MINI_ENABLED=1
 CROSSWORD_XWORD_DL=/absolute/path/to/xword-dl
 ```
 
-Use the actual executable path accessible to the service user (for example, the output of `command -v xword-dl`). Restart the service to activate the importer; no external downloads happen unless enabled. At startup and at the existing 18:00 UTC reset, the running server downloads the dated `.puz` once, validates it, and persists the selected puzzle under `${DATA_DIR}/crossword-usa/`. Requests also recover a reset missed during downtime. A failed import pins the original crossword for that calendar cycle to avoid switching puzzles during play. The Mini uses its existing bank, and imported solutions are never included in the public puzzle payload. Scrambled files and rebus puzzles are not supported; they trigger the fallback. The live publisher endpoint has not been exercised by the automated tests.
+Use the actual executable path accessible to the service user (for example, the output of `command -v xword-dl`) for USA TODAY only. Restart the service to activate the importers; no external downloads happen unless enabled. At startup and at the existing 18:00 UTC reset, the running server downloads each enabled dated puzzle once, validates it, and persists the selected puzzle independently under `${DATA_DIR}/crossword-usa/` (`.puz` data) or `${DATA_DIR}/crossword-nyt-mini/` (NYT JSON). Previously cached Mini `.puz` selections remain readable. Requests also recover a reset missed during downtime. A failed import pins that variant's original daily puzzle for the calendar cycle to avoid switching puzzles during play. Imported solutions are never included in the public puzzle payload. Scrambled files and rebus puzzles are not supported; they trigger the fallback. The automated tests use synthetic puzzles, not live publisher requests.

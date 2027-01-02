@@ -67,3 +67,11 @@ test("legacy progress migrates only for the matching puzzle and rejects invalid 
   assert.equal(restored.cells["0,2"], undefined);
   assert.equal(restored.cells["1,1"], undefined);
 });
+
+test("legacy mini progress without an identity never migrates into a NYT import", () => {
+  const storage = memoryStorage();
+  const mini = { ...puzzle, variant: "mini", puzzleId: "mini-01" };
+  storage.setItem("barron47-crossword-mini-v1", JSON.stringify({ ...partial, date: mini.date }));
+  assert.equal(loadCrosswordProgress(storage, mini).elapsedSec, 42);
+  assert.equal(loadCrosswordProgress(storage, { ...mini, puzzleId: "nyt-mini-abc" }), null);
+});

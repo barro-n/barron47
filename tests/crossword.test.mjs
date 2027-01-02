@@ -5,6 +5,7 @@ import {
   cellKey,
   crosswordBackspaceAction,
   firstAvailableCrosswordCell,
+  nextUnfilledCrosswordCell,
   previousCrosswordCell,
   stepCrosswordCell,
   checkCrosswordCells,
@@ -180,20 +181,43 @@ test("arrow navigation wraps onto the previous or next row and column, skipping 
   assert.equal(stepCrosswordCell(puzzle, { row: 2, col: 4 }, "down", 1), null);
 });
 
-test("autocheck protects correct letters until a second distinct Backspace press", () => {
+test("Backspace skips known correct letters in both orientations when autocheck is on", () => {
   const puzzle = toPublicCrosswordPuzzle("mini", "2026-12-28");
-  const clue = puzzle.across[0];
-  const first = { row: clue.row, col: clue.col };
-  const next = { row: clue.row, col: clue.col + 1 };
-  const key = cellKey(first.row, first.col);
-  const cells = { [key]: "A" };
-  const checks = { [key]: "correct" };
-  const armed = crosswordBackspaceAction(puzzle, "across", next, cells, checks, true, null);
-  assert.deepEqual(armed, { selected: first, erase: false, armedKey: key });
-  assert.equal(crosswordBackspaceAction(puzzle, "across", first, cells, checks, true, key, true).erase, false);
-  assert.deepEqual(crosswordBackspaceAction(puzzle, "across", first, cells, checks, true, key), {
-    selected: first, erase: true, armedKey: null,
-  });
-  assert.equal(crosswordBackspaceAction(puzzle, "across", next, cells, checks, false, null).erase, true);
-  assert.equal(crosswordBackspaceAction(puzzle, "across", next, cells, { [key]: "wrong" }, true, null).erase, true);
+  for (const direction of ["across", "down"]) {
+    const clue = puzzle[direction][0];
+    const at = (i) => ({ row: clue.row + (direction === "down" ? i : 0), col: clue.col + (direction === "across" ? i : 0) });
+    const key = (i) => cellKey(at(i).row, at(i).col);
+    const cells = { [key(0)]: "T", [key(1)]: "I", [key(2)]: "E" };
+    const checks = { [key(1)]: "correct", [key(2)]: "wrong" };
+    // Delete E, then skip I to erase T and leave I untouched.
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(3), cells, checks, true), at(2));
+    delete cells[key(2)];
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, true), at(0));
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(1), cells, checks, true), at(0));
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, false), at(1));
+    assert.equal(crosswordBackspaceAction(puzzle, direction, at(1), cells, { ...checks, [key(0)]: "correct" }, true), null);
+  }
+});
+
+test("Backspace skips a correct run across clue boundaries without wrapping", () => {
+  const puzzle = toPublicCrosswordPuzzle("mini", "2026-12-28");
+  for (const direction of ["across", "down"]) {
+    const [first, second] = puzzle[direction];
+    const last = { row: first.row + (direction === "down" ? first.length - 1 : 0), col: first.col + (direction === "across" ? first.length - 1 : 0) };
+    const prior = previousCrosswordCell(puzzle, direction, last);
+    const lastKey = cellKey(last.row, last.col);
+    const priorKey = cellKey(prior.row, prior.col);
+    const cells = { [lastKey]: "I", [priorKey]: "T" };
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, second, cells, { [lastKey]: "correct" }, true), prior);
+  }
+});
+
+test("typing skips prefilled crossing letters in either direction without crossing black squares", () => {
+  const puzzle = { layout: ["....#.", "......", "......", "......", "#.....", "......"] };
+  const cells = { "0,1": "S", "0,2": "E", "1,0": "S", "2,0": "E" };
+  assert.deepEqual(nextUnfilledCrosswordCell(puzzle, "across", { row: 0, col: 0 }, cells), { row: 0, col: 3 });
+  assert.deepEqual(nextUnfilledCrosswordCell(puzzle, "down", { row: 0, col: 0 }, cells), { row: 3, col: 0 });
+  assert.equal(nextUnfilledCrosswordCell(puzzle, "across", { row: 0, col: 0 }, { ...cells, "0,3": "T" }), null);
+  assert.equal(nextUnfilledCrosswordCell(puzzle, "down", { row: 0, col: 0 }, { ...cells, "3,0": "T" }), null);
+  assert.equal(nextUnfilledCrosswordCell(puzzle, "down", { row: 5, col: 0 }, cells), null);
 });

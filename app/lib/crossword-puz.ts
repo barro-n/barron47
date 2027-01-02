@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { computeCellNumbers, cellKey, type CrosswordPuzzle } from "./crossword.ts";
+import { computeCellNumbers, cellKey, type CrosswordPuzzle, type CrosswordVariant } from "./crossword.ts";
 
 /** Read a standard, unlocked Across Lite .puz file supplied by an authorized source. */
-export function parsePuz(bytes: Buffer): CrosswordPuzzle {
+export function parsePuz(bytes: Buffer, variant: CrosswordVariant = "crossword"): CrosswordPuzzle {
   const fail = (): never => { throw new Error("Unsupported or invalid crossword file."); };
   if (bytes.length < 0x34 || bytes.length > 1024 * 1024 ||
       bytes.subarray(2, 14).toString("ascii") !== "ACROSS&DOWN\0") return fail();
@@ -27,7 +27,7 @@ export function parsePuz(bytes: Buffer): CrosswordPuzzle {
     if (s.length > 4000) return fail();
     return s;
   }
-  const title = readString();
+  const title = readString() || (variant === "mini" ? "The Mini Crossword" : "");
   const author = readString();
   const copyright = readString();
   const clues = Array.from({ length: clueCount }, readString);
@@ -80,8 +80,8 @@ export function parsePuz(bytes: Buffer): CrosswordPuzzle {
   if (!title || !across.length || !down.length || at !== clues.length ||
       covered.size !== solution.replaceAll("#", "").length) return fail();
   return {
-    id: "usa-" + createHash("sha256").update(bytes).digest("hex").slice(0, 24),
-    variant: "crossword", title, rows, cols, grid, across, down,
-    source: "USA TODAY", author, copyright, circles,
+    id: (variant === "mini" ? "nyt-mini-" : "usa-") + createHash("sha256").update(bytes).digest("hex").slice(0, 24),
+    variant, title, rows, cols, grid, across, down,
+    source: variant === "mini" ? "The New York Times" : "USA TODAY", author, copyright, circles,
   };
 }

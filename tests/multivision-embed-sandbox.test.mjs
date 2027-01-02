@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
-import { getPlayerWrapperDocument } from '../app/raptor/embed-url.ts';
+import { getPlayerWrapperDocument } from '../app/multivision/embed-url.ts';
 
-const source = readFileSync(new URL('../app/raptor/RaptorApp.tsx', import.meta.url), 'utf8');
+const source = readFileSync(new URL('../app/multivision/MultivisionApp.tsx', import.meta.url), 'utf8');
 
 test('stream player loads external embed URL directly without blocking playback', () => {
   const iframe = source.match(/<iframe\b[\s\S]*?\/>/)?.[0];

@@ -10,7 +10,7 @@ export type DeepLinkAppId =
   | "dust2dm"
   | "iptv"
   | "vig"
-  | "raptor"
+  | "multivision"
   | "shop";
 
 export type DeepLinkState = {
@@ -50,8 +50,8 @@ const APP_ALIASES: Record<string, DeepLinkAppId> = {
   book: "vig",
   bets: "vig",
   props: "vig",
-  raptor: "raptor",
-  multivision: "raptor",
+  raptor: "multivision",
+  multivision: "multivision",
   shop: "shop",
   store: "shop",
 };
@@ -130,7 +130,7 @@ export function buildDeepLinkSearch(
   const includeApp = options?.includeApp ?? true;
   const params = new URLSearchParams();
   if (includeApp) {
-    params.set("app", state.app === "raptor" ? "multivision" : state.app);
+    params.set("app", state.app);
   }
 
   if (state.app === "reader" && state.item) {

@@ -133,8 +133,9 @@ barron47/
 │   │   ├── wordle.ts               # Daily Wordle puzzle logic
 │   │   ├── spelling-bee.ts         # Spelling Bee rules (+ spelling-bee-server.ts & data bank)
 │   │   ├── crossword.ts            # Daily Crossword puzzle logic
-│   │   ├── crossword-server.ts     # Authorized daily USA TODAY download, cache and fallback
+│   │   ├── crossword-server.ts     # Authorized USA TODAY and NYT Mini daily imports, cache and fallback
 │   │   ├── crossword-puz.ts        # Server-only Across Lite parser
+│   │   ├── crossword-nyt.ts        # Server-only dated NYT Mini JSON parser
 │   │   ├── word-dictionary.ts      # Server-side English word list validator
 │   │   └── url-safety.ts           # URL validation for extracted articles & external links
 │   ├── barrongpt/                  # barronGPT app (ChatGPT-styled dark UI, MarkdownMessage.tsx with code + KaTeX, T1-locked)
@@ -331,6 +332,8 @@ The site uses **two account tiers** (`t1` / `t2`) plus an orthogonal **admin rol
 | `SESSION_SECRET` | Production user signing | Falls back to `ADMIN_SESSION_SECRET` if absent | User session and email tokens. Ephemeral fallback in development only. |
 | `ADMIN_SESSION_SECRET` | Production compatibility login | No user-secret fallback for this path | Separate admin signing key. Both key paths check for at least 16 characters. |
 | `DATA_DIR` | Prod | `./data` | Production: `/srv/barron47/data`. Stores all JSON state files. |
+| `CROSSWORD_USA_TODAY_ENABLED` / `CROSSWORD_NYT_MINI_ENABLED` | Optional | `0` | Independently enable licensed daily full/mini puzzle downloads; cache each selection in `DATA_DIR`. |
+| `CROSSWORD_XWORD_DL` | Optional | `xword-dl` | USA TODAY downloader executable. The NYT Mini is imported directly from its authorized JSON endpoint. |
 | `MEDIA_DIR` | Prod | — | Production: `/srv/barron47/media`. Shelf video/media files. |
 | `UPLOADS_DIR` | Prod | — | Production: `/srv/barron47/uploads`. Admin uploaded files/PDFs. |
 | `RESEND_API_KEY` | For email | — | Resend API key. If unset, emails silently fail while local persistence still works. |
@@ -414,7 +417,7 @@ Live state is outside the checkout. Locally `data/chat.json`, `data/content-inde
 | `/api/shelf/media/:filename` | GET, HEAD | Public | Production main host redirects to DNS-only media. Single byte ranges supported. |
 | `/api/highcard/leaderboard`, `/api/highcard/progress` | `GET`, `POST` | Public GET / T1+ POST | HIGHCARD Top 100 runs and per-user synced progress. |
 | `/api/admin/highcard-leaderboard` | `GET`, `DELETE` | Admin | Manage/delete/clear HIGHCARD leaderboard entries. |
-| `/api/crossword/today`, `/api/crossword/check` | `GET`, `POST` | Public | Daily Crossword puzzle and cell check; supports an optional authorized USA TODAY daily import. |
+| `/api/crossword/today`, `/api/crossword/check` | `GET`, `POST` | Public | Daily Crossword puzzle and cell check; supports independent authorized USA TODAY and NYT Mini imports. |
 | `/api/wordle/today`, `/api/wordle/guess` | `GET`, `POST` | Public | Daily Wordle puzzle and guess evaluation. |
 | `/api/spelling-bee/today`, `/api/spelling-bee/guess` | `GET`, `POST` | Public | Daily Spelling Bee puzzle and dictionary-backed word validation. |
 | `/api/showcard`, `/api/admin/showcard` | `GET`, `PUT` | Public GET / Admin write | Desktop Showcard slideshow slides. |

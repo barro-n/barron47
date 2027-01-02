@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from '../app/raptor/player-size.ts';
+import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from '../app/multivision/player-size.ts';
 
 test('Raptor resize locks the player, excluding sidebar and controls', () => {
   for (const [extraWidth, extraHeight] of [[284, 144], [4, 65]]) {

@@ -18,7 +18,7 @@ import type { ShowcardSlide } from "@/app/lib/showcard-store";
 
 import { restoreWindows, snappedWindowBounds, unsnappedDragHeight, WORKSPACE_STORAGE_KEY, type SnapSide } from "@/app/workspace/persistence";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
-import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from "@/app/raptor/player-size";
+import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from "@/app/multivision/player-size";
 
 // Switch between "rail-logos" (logo menu), "icon-grid" (desktop tiles), or "rail-text" (classic text menu).
 const APP_LAUNCHER_MODE: "rail-logos" | "icon-grid" | "rail-text" = "rail-logos";
@@ -83,9 +83,9 @@ const APP_ICON_META: Record<
     bg: "#101214",
     accent: "#c1fa42",
   },
-  raptor: {
+  multivision: {
     logo: "/multivision/wordmark.svg",
-    icon: "raptor",
+    icon: "multivision",
     bg: "#16171a",
     accent: "#e51923",
   },
@@ -104,7 +104,7 @@ const BarronGptApp = lazy(() => import("@/app/barrongpt/BarronGptApp"));
 const DmApp = lazy(() => import("@/app/dm/DmApp"));
 const IptvApp = lazy(() => import("@/app/iptv/IptvApp"));
 const VigApp = lazy(() => import("@/app/vig/VigApp"));
-const RaptorApp = lazy(() => import("@/app/raptor/RaptorApp"));
+const MultivisionApp = lazy(() => import("@/app/multivision/MultivisionApp"));
 const ShopApp = lazy(() => import("@/app/shop/ShopApp"));
 
 type WinState = {
@@ -124,10 +124,10 @@ function defaultRect(id: AppId, index: number): Pick<WinState, "x" | "y" | "w" |
   if (id === "tetris") {
     return { x: 240 + offset, y: 88 + offset, w: 540, h: 580 };
   }
-  if (id === "highcard" || id === "dust2dm" || id === "iptv" || id === "vig" || id === "raptor") {
+  if (id === "highcard" || id === "dust2dm" || id === "iptv" || id === "vig" || id === "multivision") {
     const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
     const vh = typeof window !== "undefined" ? window.innerHeight : 800;
-    const large = id === "dust2dm" || id === "iptv" || id === "vig" || id === "raptor";
+    const large = id === "dust2dm" || id === "iptv" || id === "vig" || id === "multivision";
     return {
       x: 170 + offset,
       y: 78 + offset,
@@ -203,8 +203,8 @@ function AppBody({
       return <IptvApp />;
     case "vig":
       return <VigApp />;
-    case "raptor":
-      return <RaptorApp devMode={devMode} />;
+    case "multivision":
+      return <MultivisionApp devMode={devMode} />;
     case "shop":
       return <ShopApp />;
   }
@@ -711,7 +711,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     if (handlingPopStateRef.current) {
       handlingPopStateRef.current = false;
       lastHistoryAppRef.current = activeAppId;
-      if (activeAppId === "raptor" && nextUrl !== currentUrl) {
+      if (activeAppId === "multivision" && nextUrl !== currentUrl) {
         window.history.replaceState(window.history.state, "", nextUrl);
       }
       return;
@@ -776,8 +776,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     const frame = e.currentTarget.closest(".win-app");
     const video = mode === "resize" && win.id === "iptv" ? frame?.querySelector("video") : null;
     const bounds = frame?.getBoundingClientRect();
-    const theatreWindow = win.id === "raptor" && Boolean(frame?.querySelector(".raptor-root.is-theatre"));
-    const raptorPlayer = win.id === "raptor" && (mode === "resize" || (theatreWindow && win.snapSide))
+    const theatreWindow = win.id === "multivision" && Boolean(frame?.querySelector(".raptor-root.is-theatre"));
+    const raptorPlayer = win.id === "multivision" && (mode === "resize" || (theatreWindow && win.snapSide))
       ? frame?.querySelector(".raptor-player-wrap")
       : null;
     const player = (video ?? raptorPlayer)?.getBoundingClientRect();
@@ -824,7 +824,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           if (w.restoreBounds && !d.unsnapped && Math.hypot(dx, dy) > 6) {
             let restoredW = w.restoreBounds.w;
             let restoredH = unsnappedDragHeight(d.origH);
-            if (d.id === "raptor" && d.videoFrame) {
+            if (d.id === "multivision" && d.videoFrame) {
               // Floating Theatre mode derives its height from the video width.
               // Choose a matching width so the reduced height survives unsnapping.
               const { ratio, extraWidth, extraHeight } = d.videoFrame;
@@ -863,7 +863,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         }
         if (d.videoFrame) {
           const { ratio, extraWidth, extraHeight } = d.videoFrame;
-          if (d.id === "raptor") {
+          if (d.id === "multivision") {
             return {
               ...w,
               ...resizeRaptorPlayer(d.origW + dx, d.origH + dy, extraWidth, extraHeight, window.innerWidth, getDesktopSnapBounds().height),
@@ -1317,7 +1317,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             </div>
 
             <div className={`win-app-body app-${win.id}`}>
-              <Suspense fallback={win.id === "raptor" ? <AppLoadingBar name="Multivision" logoSrc="/multivision/logo.svg" /> : <AppLoading name={apps[win.id].name} />}>
+              <Suspense fallback={win.id === "multivision" ? <AppLoadingBar name="Multivision" logoSrc="/multivision/logo.svg" /> : <AppLoading name={apps[win.id].name} />}>
                 <AppBody
                   id={win.id}
                   visible={!win.minimized}

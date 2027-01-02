@@ -607,7 +607,7 @@ export default function ReaderApp({
                     </svg>
                   </div>
                   <h3>Crossword</h3>
-                  <p>Daily 10×10 crossword. New puzzle at 12:00 PM CST.</p>
+                  <p>Daily crossword. New puzzle at 12:00 PM CST.</p>
                   <span className="tci-game-cta">Play</span>
                 </button>
 
@@ -628,7 +628,7 @@ export default function ReaderApp({
                     </svg>
                   </div>
                   <h3>The Mini</h3>
-                  <p>Fast daily 5×5 puzzle. New puzzle at 12:00 PM CST.</p>
+                  <p>Fast daily mini crossword. New puzzle at 12:00 PM CST.</p>
                   <span className="tci-game-cta">Play</span>
                 </button>
               </div>

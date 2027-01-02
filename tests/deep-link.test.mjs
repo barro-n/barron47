@@ -51,14 +51,14 @@ test("buildDeepLinkSearch and buildDeepLinkUrl serialize minimal shareable URLs"
 });
 
 test("Multivision and legacy Raptor aliases resolve to the same app", () => {
-  assert.deepEqual(parseDeepLink("?app=multivision"), { app: "raptor" });
-  assert.deepEqual(parseDeepLink("?app=raptor"), { app: "raptor" });
+  assert.deepEqual(parseDeepLink("?app=multivision"), { app: "multivision" });
+  assert.deepEqual(parseDeepLink("?app=raptor"), { app: "multivision" });
 });
 
 test("Multivision serializes its public name while preserving legacy route compatibility", () => {
-  assert.equal(buildDeepLinkSearch({ app: "raptor" }), "?app=multivision");
-  assert.equal(buildDeepLinkUrl("https://barron47.com", "/", { app: "raptor" }), "https://barron47.com/?app=multivision");
-  assert.equal(buildDeepLinkUrl("https://barron47.com", "/raptor", { app: "raptor" }), "https://barron47.com/multivision");
+  assert.equal(buildDeepLinkSearch({ app: "multivision" }), "?app=multivision");
+  assert.equal(buildDeepLinkUrl("https://barron47.com", "/", { app: "multivision" }), "https://barron47.com/?app=multivision");
+  assert.equal(buildDeepLinkUrl("https://barron47.com", "/raptor", { app: "multivision" }), "https://barron47.com/multivision");
   assert.equal(canonicalDeepLinkPath("/raptor/"), "/multivision");
   assert.equal(canonicalDeepLinkPath("/intercept"), "/intercept");
 });

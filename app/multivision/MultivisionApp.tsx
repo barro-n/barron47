@@ -6,7 +6,7 @@ import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react
 import { moveMatch, orderMatches, parseMatchOrder } from "./match-order";
 import { getExternalAutoplayEmbedUrl } from "./embed-url";
 import { MultivisionNotice, NOTICE_STORAGE_KEY } from "./MultivisionNotice";
-import "./raptor.css";
+import "./multivision.css";
 
 const MATCH_ORDER_KEY = "barron47:raptor-match-order";
 
@@ -67,7 +67,7 @@ function formatSourceLabel(src: MatchSource, index: number): string {
   return `Alt ${index}`;
 }
 
-export default function RaptorApp({ devMode = false }: { devMode?: boolean }) {
+export default function MultivisionApp({ devMode = false }: { devMode?: boolean }) {
   const [tab, setTab] = useState<"live" | "upcoming" | "all">("live");
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
@@ -91,7 +91,7 @@ export default function RaptorApp({ devMode = false }: { devMode?: boolean }) {
     if (isRefresh) setRefreshing(true);
     setError(null);
     try {
-      const res = await fetch("/api/raptor/matches", { cache: "no-store" });
+      const res = await fetch("/api/multivision/matches", { cache: "no-store" });
       if (res.status === 401) {
         setSignedIn(false);
         return;

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync, existsSync } from 'node:fs';
-import { getNoticeLinks } from '../app/raptor/notice-links.ts';
+import { getNoticeLinks } from '../app/multivision/notice-links.ts';
 
-const notice = readFileSync(new URL('../app/raptor/MultivisionNotice.tsx', import.meta.url), 'utf8');
-const app = readFileSync(new URL('../app/raptor/RaptorApp.tsx', import.meta.url), 'utf8');
+const notice = readFileSync(new URL('../app/multivision/MultivisionNotice.tsx', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../app/multivision/MultivisionApp.tsx', import.meta.url), 'utf8');
 
 test('notice locks Continue for ten seconds and never auto-dismisses', () => {
   assert.match(notice, /NOTICE_DURATION_MS = 10000/);

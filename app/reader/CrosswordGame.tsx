@@ -5,6 +5,7 @@ import {
   adjacentCrosswordClue,
   cellKey,
   firstAvailableCrosswordCell,
+  nextUnfilledCrosswordCell,
   crosswordBackspaceAction,
   stepCrosswordCell,
   type CrosswordDirection,
@@ -73,7 +74,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const [helperOpen, setHelperOpen] = useState(false);
   const helperRef = useRef<HTMLDivElement | null>(null);
   const helperId = useId();
-  const [armedErase, setArmedErase] = useState<string | null>(null);
   const [zoom, setZoom] = useState(100);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -99,7 +99,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         setPuzzle(data);
         setError(null);
         setBusy(false);
-        setArmedErase(null);
         setHelperOpen(false);
         try {
           setAutoCheck(window.localStorage.getItem(AUTO_CHECK_STORAGE_KEY) !== "off");
@@ -288,7 +287,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const handleServerCheck = useCallback(
     async (mode: CheckMode) => {
       focusInput();
-      setArmedErase(null);
       if (!puzzle) return;
       const currentKey = puzzle.date + ":" + puzzle.puzzleId;
       const revision = editRevisionRef.current;
@@ -371,20 +369,16 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       }
 
       if (letter) {
-        const nextR = direction === "down" ? r + 1 : r;
-        const nextC = direction === "across" ? c + 1 : c;
-        if (isCellOpen(nextR, nextC)) {
-          setSelected({ row: nextR, col: nextC });
-        }
+        const next = nextUnfilledCrosswordCell(puzzle, direction, { row: r, col: c }, cells);
+        if (next) setSelected(next);
       }
     },
-    [puzzle, solved, cells, direction, isCellOpen],
+    [puzzle, solved, cells, direction],
   );
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement | HTMLDivElement>) => {
       if (!puzzle) return;
-      if (e.key !== "Backspace") setArmedErase(null);
       if (e.key === "ArrowRight") {
         e.preventDefault();
         if (direction !== "across") setDirection("across");
@@ -411,28 +405,26 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       } else if (e.key === " ") {
         e.preventDefault();
         setDirection((d) => (d === "across" ? "down" : "across"));
-      } else if (e.key === "Backspace") {
+      } else if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault();
         if (solved) return;
-        const action = crosswordBackspaceAction(
-          puzzle, direction, selected, cells, checks, autoCheck, armedErase, e.repeat,
+        const target = crosswordBackspaceAction(
+          puzzle, direction, selected, cells, checks, autoCheck,
         );
-        if (action) {
-          setSelected(action.selected);
-          setArmedErase(action.armedKey);
-          if (action.erase) setCellLetter(action.selected.row, action.selected.col, "");
+        if (target) {
+          setSelected(target);
+          setCellLetter(target.row, target.col, "");
         }
       } else if (/^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
         setCellLetter(selected.row, selected.col, e.key.toUpperCase());
       }
     },
-    [puzzle, direction, stepCell, selected, cells, checks, autoCheck, armedErase, solved, setCellLetter],
+    [puzzle, direction, stepCell, selected, cells, checks, autoCheck, solved, setCellLetter],
   );
 
   const handleCellClick = (r: number, c: number) => {
     if (!isCellOpen(r, c)) return;
-    setArmedErase(null);
     if (selected.row === r && selected.col === c) {
       setDirection((d) => (d === "across" ? "down" : "across"));
     } else {
@@ -442,7 +434,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   };
 
   const handleClueClick = (clue: PublicCrosswordClue) => {
-    setArmedErase(null);
     setDirection(clue.direction);
     setSelected(firstAvailableCrosswordCell(clue, cells));
     focusInput();
@@ -556,7 +547,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                 aria-pressed={autoCheck}
                 onClick={() => {
                   setHelperOpen(false);
-                  setArmedErase(null);
                   editRevisionRef.current++;
                   const next = !autoCheck;
                   setAutoCheck(next);
@@ -629,12 +619,10 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                 const isActive = selected.row === r && selected.col === c;
                 const isInWord = activeWordKeys.has(k);
                 const status = checks[k];
-                const eraseArmed = isActive && autoCheck && armedErase === k && status === "correct";
                 const cls = [
                   "cw-cell",
                   isInWord ? "is-in-word" : "",
                   isActive ? "is-active" : "",
-                  eraseArmed ? "is-erase-armed" : "",
                   puzzle.circles?.includes(k) ? "is-circled" : "",
                   status === "correct" ? "is-correct" : "",
                   status === "wrong" ? "is-wrong" : "",
@@ -647,7 +635,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                     key={k}
                     role="gridcell"
                     className={cls}
-                    title={eraseArmed ? "Press Backspace again to delete this correct letter" : undefined}
                     onClick={() => handleCellClick(r, c)}
                   >
                     {num ? <span className="cw-num">{num}</span> : null}

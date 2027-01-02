@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { moveMatch, orderMatches, parseMatchOrder } from '../app/raptor/match-order.ts';
+import { moveMatch, orderMatches, parseMatchOrder } from '../app/multivision/match-order.ts';
 
 test('saved match order survives refresh and new matches follow it', () => {
   const order = parseMatchOrder('["c","a","b"]');

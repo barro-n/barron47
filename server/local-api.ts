@@ -2793,7 +2793,7 @@ export function handleLocalContentRequest(
   }
 
   // 4b. Live Raptor match feed (public CORS JSON from ntv.cx, 60s memory cache, requires T1+ session)
-  if (url.pathname === "/api/raptor/matches" && req.method === "GET") {
+  if ((url.pathname === "/api/multivision/matches" || url.pathname === "/api/raptor/matches") && req.method === "GET") {
     const sessionRes = getAuthSession(reqHeaders);
     if (sessionRes.status !== 200 || !sessionRes.body.authenticated) {
       sendJson(res, 401, { error: "Sign in with a T1 account to use Raptor." }, { "Cache-Control": "no-store" });
