@@ -106,6 +106,49 @@ export function adjacentCrosswordClue(
   return clues[(current + (backwards ? -1 : 1) + clues.length) % clues.length];
 }
 
+/** Prefer an unfinished square when entering a clue, with a safe fallback for filled words. */
+export function firstAvailableCrosswordCell(
+  clue: PublicCrosswordClue,
+  cells: Record<string, string>,
+): { row: number; col: number } {
+  for (let i = 0; i < clue.length; i++) {
+    const row = clue.row + (clue.direction === "down" ? i : 0);
+    const col = clue.col + (clue.direction === "across" ? i : 0);
+    if (!cells[cellKey(row, col)]) return { row, col };
+  }
+  return { row: clue.row, col: clue.col };
+}
+
+/** Backspace follows clue order, crossing black squares and row/column boundaries. */
+export function previousCrosswordCell(
+  puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
+  direction: CrosswordDirection,
+  selected: { row: number; col: number },
+): { row: number; col: number } | null {
+  const clues = puzzle[direction];
+  const index = clues.findIndex((clue) =>
+    direction === "across"
+      ? selected.row === clue.row && selected.col >= clue.col && selected.col < clue.col + clue.length
+      : selected.col === clue.col && selected.row >= clue.row && selected.row < clue.row + clue.length,
+  );
+  if (index < 0) return null;
+  const clue = clues[index];
+  if (selected.row !== clue.row || selected.col !== clue.col) {
+    return {
+      row: selected.row - (direction === "down" ? 1 : 0),
+      col: selected.col - (direction === "across" ? 1 : 0),
+    };
+  }
+  // Do not wrap around at the first clue: deleting should never unexpectedly
+  // jump to the opposite end of the puzzle.
+  const previous = clues[index - 1];
+  if (!previous) return null;
+  return {
+    row: previous.row + (direction === "down" ? previous.length - 1 : 0),
+    col: previous.col + (direction === "across" ? previous.length - 1 : 0),
+  };
+}
+
 export function computeCellNumbers(grid: string[]): Record<string, number> {
   const rows = grid.length;
   const cols = rows ? grid[0].length : 0;

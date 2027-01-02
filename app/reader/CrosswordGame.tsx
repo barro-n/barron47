@@ -1,27 +1,46 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   adjacentCrosswordClue,
   cellKey,
+  firstAvailableCrosswordCell,
+  previousCrosswordCell,
   type CrosswordDirection,
   type CrosswordVariant,
   type PublicCrosswordClue,
   type PublicCrosswordPuzzle,
 } from "@/app/lib/crossword";
+import { loadCrosswordProgress, saveCrosswordProgress, type SavedCrosswordState } from "@/app/lib/crossword-progress";
 import "./crossword.css";
 
-type SavedCrosswordState = {
-  puzzleId?: string;
-  date: string;
-  cells: Record<string, string>;
-  checks: Record<string, "correct" | "wrong" | "empty">;
-  elapsedSec: number;
-  solved: boolean;
+const AUTO_CHECK_STORAGE_KEY = "barron47-crossword-autocheck";
+
+type CheckMode = "word" | "puzzle" | "reveal-word" | "reveal-puzzle";
+type CheckResult = {
+  solved?: boolean;
+  checked?: SavedCrosswordState["checks"];
+  revealed?: Record<string, string>;
 };
 
-function storageKey(variant: CrosswordVariant): string {
-  return `barron47-crossword-${variant}-v1`;
+function requestCheck(
+  puzzle: PublicCrosswordPuzzle,
+  variant: CrosswordVariant,
+  cells: Record<string, string>,
+  mode: CheckMode,
+  clue?: PublicCrosswordClue | null,
+  signal?: AbortSignal,
+) {
+  return fetch("/api/crossword/check", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      variant, date: puzzle.date, puzzleId: puzzle.puzzleId, mode, cells,
+      clueNumber: clue?.number, direction: clue?.direction,
+    }),
+    signal,
+  });
 }
 
 function formatClock(totalSec: number): string {
@@ -38,29 +57,6 @@ function formatCountdown(ms: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function loadSaved(variant: CrosswordVariant, date: string, puzzleId: string): SavedCrosswordState | null {
-  try {
-    const raw = window.localStorage.getItem(storageKey(variant));
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedCrosswordState>;
-    if (parsed.date !== date || !parsed.cells || typeof parsed.cells !== "object") return null;
-    // Earlier saves are safe only for the original built-in puzzle.
-    if (parsed.puzzleId !== puzzleId && (parsed.puzzleId || puzzleId.startsWith("usa-"))) return null;
-    return {
-      date,
-      puzzleId,
-      cells: parsed.cells as Record<string, string>,
-      checks: (parsed.checks && typeof parsed.checks === "object"
-        ? parsed.checks
-        : {}) as Record<string, "correct" | "wrong" | "empty">,
-      elapsedSec: typeof parsed.elapsedSec === "number" ? parsed.elapsedSec : 0,
-      solved: Boolean(parsed.solved),
-    };
-  } catch {
-    return null;
-  }
-}
-
 export default function CrosswordGame({ variant }: { variant: CrosswordVariant }) {
   const [puzzle, setPuzzle] = useState<PublicCrosswordPuzzle | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -72,10 +68,16 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const [solved, setSolved] = useState(false);
   const [countdown, setCountdown] = useState("");
   const [busy, setBusy] = useState(false);
+  const [autoCheck, setAutoCheck] = useState(true);
+  const [zoom, setZoom] = useState(100);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const activePuzzleRef = useRef<string | null>(null);
+  const editRevisionRef = useRef(0);
+  const focusInput = useCallback(() => {
+    inputRef.current?.focus({ preventScroll: true });
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -86,11 +88,22 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       })
       .then((data) => {
         if (!active) return;
+        editRevisionRef.current++;
         activePuzzleRef.current = data.date + ":" + data.puzzleId;
         setPuzzle(data);
         setError(null);
         setBusy(false);
-        const saved = loadSaved(variant, data.date, data.puzzleId);
+        try {
+          setAutoCheck(window.localStorage.getItem(AUTO_CHECK_STORAGE_KEY) !== "off");
+        } catch {
+          // Default to on when storage is not available.
+        }
+        let saved: SavedCrosswordState | null = null;
+        try {
+          saved = loadCrosswordProgress(window.localStorage, data);
+        } catch {
+          // The browser may deny storage access.
+        }
         if (saved) {
           setCells(saved.cells);
           setChecks(saved.checks);
@@ -102,11 +115,15 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           setElapsedSec(0);
           setSolved(false);
         }
-        // Start with the first clue, so both the selection and orientation agree.
-        const firstClue = data.across[0] ?? data.down[0];
-        if (firstClue) {
-          setSelected({ row: firstClue.row, col: firstClue.col });
-          setDirection(firstClue.direction);
+        if (saved?.selected && saved.direction) {
+          setSelected(saved.selected);
+          setDirection(saved.direction);
+        } else {
+          const firstClue = data.across[0] ?? data.down[0];
+          if (firstClue) {
+            setSelected(firstAvailableCrosswordCell(firstClue, saved?.cells ?? {}));
+            setDirection(firstClue.direction);
+          }
         }
       })
       .catch((err: unknown) => {
@@ -129,23 +146,18 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     }
   }, [puzzle?.puzzleId]);
 
-  // Persist progress per day/variant
-  useEffect(() => {
-    if (!puzzle) return;
+  // Persist each committed move, including completion, before the next paint.
+  useLayoutEffect(() => {
+    if (!puzzle || puzzle.variant !== variant ||
+      activePuzzleRef.current !== puzzle.date + ":" + puzzle.puzzleId) return;
     try {
-      const payload: SavedCrosswordState = {
-        date: puzzle.date,
-        puzzleId: puzzle.puzzleId,
-        cells,
-        checks,
-        elapsedSec,
-        solved,
-      };
-      window.localStorage.setItem(storageKey(variant), JSON.stringify(payload));
+      saveCrosswordProgress(window.localStorage, puzzle, {
+        cells, checks, elapsedSec, solved, selected, direction,
+      });
     } catch {
-      // ignore storage errors
+      // The browser may deny storage access.
     }
-  }, [puzzle, variant, cells, checks, elapsedSec, solved]);
+  }, [puzzle, variant, cells, checks, elapsedSec, solved, selected, direction]);
 
   // Solve timer
   useEffect(() => {
@@ -226,28 +238,14 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   );
 
   const handleServerCheck = useCallback(
-    async (
-      mode: "word" | "puzzle" | "reveal-word" | "reveal-puzzle",
-      overrideCells?: Record<string, string>,
-    ) => {
+    async (mode: CheckMode) => {
+      focusInput();
       if (!puzzle) return;
       const currentKey = puzzle.date + ":" + puzzle.puzzleId;
+      const revision = editRevisionRef.current;
       setBusy(true);
       try {
-        const res = await fetch("/api/crossword/check", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            variant,
-            date: puzzle.date,
-            puzzleId: puzzle.puzzleId,
-            mode,
-            cells: overrideCells ?? cells,
-            clueNumber: activeClue?.number,
-            direction: activeClue?.direction ?? direction,
-          }),
-        });
+        const res = await requestCheck(puzzle, variant, cells, mode, activeClue);
         if (activePuzzleRef.current !== currentKey) return;
         if (res.status === 409) {
           activePuzzleRef.current = null;
@@ -256,40 +254,75 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           return;
         }
         if (!res.ok) return;
-        const data = (await res.json()) as {
-          solved?: boolean;
-          checked?: Record<string, "correct" | "wrong" | "empty">;
-          revealed?: Record<string, string>;
-        };
-        if (activePuzzleRef.current !== currentKey) return;
+        const data = (await res.json()) as CheckResult;
+        if (activePuzzleRef.current !== currentKey || editRevisionRef.current !== revision) return;
         if (data.revealed && Object.keys(data.revealed).length > 0) {
+          editRevisionRef.current++;
           setCells((prev) => ({ ...prev, ...data.revealed }));
         }
-        if (data.checked) {
-          setChecks((prev) => ({ ...prev, ...data.checked }));
-        }
-        if (data.solved) {
-          setSolved(true);
-        }
+        if (data.checked) setChecks((prev) => ({ ...prev, ...data.checked }));
+        if (data.solved) setSolved(true);
+      } catch {
+        // Leave the user's current entries intact if checking is unavailable.
       } finally {
         if (activePuzzleRef.current === currentKey) setBusy(false);
       }
     },
-    [puzzle, variant, cells, activeClue, direction],
+    [puzzle, variant, cells, activeClue, focusInput],
   );
+
+  // Check after a short idle period, without disabling typing or issuing a
+  // request for every keystroke. Even with autocheck off, check completion.
+  useEffect(() => {
+    if (!puzzle || solved || busy || !Object.values(cells).some(Boolean)) return;
+    const allFilled = puzzle.layout.every((row, r) =>
+      [...row].every((cell, c) => cell === "#" || Boolean(cells[cellKey(r, c)])),
+    );
+    if (!autoCheck && !allFilled) return;
+    const currentKey = puzzle.date + ":" + puzzle.puzzleId;
+    const revision = editRevisionRef.current;
+    const controller = new AbortController();
+    const isCurrent = () => !controller.signal.aborted &&
+      activePuzzleRef.current === currentKey && editRevisionRef.current === revision;
+    const timer = window.setTimeout(async () => {
+      try {
+        const res = await requestCheck(puzzle, variant, cells, "puzzle", null, controller.signal);
+        if (!isCurrent()) return;
+        if (res.status === 409) {
+          activePuzzleRef.current = null;
+          setPuzzle(null);
+          setReloadKey((value) => value + 1);
+          return;
+        }
+        if (!res.ok) return;
+        const data = (await res.json()) as CheckResult;
+        if (!isCurrent()) return;
+        if (autoCheck && data.checked) setChecks((prev) => ({ ...prev, ...data.checked }));
+        if (data.solved) setSolved(true);
+      } catch {
+        // No error for canceled/background checks; manual checks remain available.
+      }
+    }, 180);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [puzzle, variant, cells, autoCheck, busy, solved]);
 
   const setCellLetter = useCallback(
     (r: number, c: number, letter: string) => {
       if (!puzzle || solved) return;
       const k = cellKey(r, c);
-      const nextCells = { ...cells, [k]: letter };
-      setCells(nextCells);
-      setChecks((prev) => {
-        if (!prev[k]) return prev;
-        const copy = { ...prev };
-        delete copy[k];
-        return copy;
-      });
+      if ((cells[k] || "") !== letter) {
+        editRevisionRef.current++;
+        setCells((prev) => ({ ...prev, [k]: letter }));
+        setChecks((prev) => {
+          if (!prev[k]) return prev;
+          const copy = { ...prev };
+          delete copy[k];
+          return copy;
+        });
+      }
 
       if (letter) {
         const nextR = direction === "down" ? r + 1 : r;
@@ -297,23 +330,9 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         if (isCellOpen(nextR, nextC)) {
           setSelected({ row: nextR, col: nextC });
         }
-        // Auto-check when every open cell is filled
-        let allFilled = true;
-        for (let rr = 0; rr < puzzle.rows; rr++) {
-          for (let cc = 0; cc < puzzle.cols; cc++) {
-            if (puzzle.layout[rr][cc] !== "#" && !nextCells[cellKey(rr, cc)]) {
-              allFilled = false;
-              break;
-            }
-          }
-          if (!allFilled) break;
-        }
-        if (allFilled) {
-          void handleServerCheck("puzzle", nextCells);
-        }
       }
     },
-    [puzzle, solved, cells, direction, isCellOpen, handleServerCheck],
+    [puzzle, solved, cells, direction, isCellOpen],
   );
 
   const handleKeyDown = useCallback(
@@ -339,7 +358,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         const clue = adjacentCrosswordClue(puzzle, direction, selected, e.shiftKey);
         if (clue) {
           e.preventDefault();
-          setSelected({ row: clue.row, col: clue.col });
+          setSelected(firstAvailableCrosswordCell(clue, cells));
         }
       } else if (e.key === " ") {
         e.preventDefault();
@@ -350,11 +369,10 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         if (cells[k]) {
           setCellLetter(selected.row, selected.col, "");
         } else {
-          const prevR = direction === "down" ? selected.row - 1 : selected.row;
-          const prevC = direction === "across" ? selected.col - 1 : selected.col;
-          if (isCellOpen(prevR, prevC)) {
-            setSelected({ row: prevR, col: prevC });
-            setCellLetter(prevR, prevC, "");
+          const previous = previousCrosswordCell(puzzle, direction, selected);
+          if (previous) {
+            setSelected(previous);
+            setCellLetter(previous.row, previous.col, "");
           }
         }
       } else if (/^[a-zA-Z]$/.test(e.key)) {
@@ -362,7 +380,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         setCellLetter(selected.row, selected.col, e.key.toUpperCase());
       }
     },
-    [puzzle, direction, stepCell, selected, cells, setCellLetter, isCellOpen],
+    [puzzle, direction, stepCell, selected, cells, setCellLetter],
   );
 
   const handleCellClick = (r: number, c: number) => {
@@ -372,24 +390,26 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     } else {
       setSelected({ row: r, col: c });
     }
-    inputRef.current?.focus();
+    focusInput();
   };
 
   const handleClueClick = (clue: PublicCrosswordClue) => {
     setDirection(clue.direction);
-    setSelected({ row: clue.row, col: clue.col });
-    inputRef.current?.focus();
+    setSelected(firstAvailableCrosswordCell(clue, cells));
+    focusInput();
   };
 
   const handleClear = () => {
+    editRevisionRef.current++;
     setCells({});
     setChecks({});
     setSolved(false);
     setElapsedSec(0);
-    inputRef.current?.focus();
+    focusInput();
   };
 
   const handleCopyShare = () => {
+    focusInput();
     if (!puzzle || !navigator.clipboard) return;
     const label = variant === "mini" ? "Cartesian Mini" : "Cartesian Crossword";
     const text = `${label} #${puzzle.puzzleNumber} (${puzzle.date}) — Solved in ${formatClock(elapsedSec)}`;
@@ -414,10 +434,10 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     );
   }
 
-  const cellSize = variant === "mini" ? 56 : Math.min(40, Math.floor(450 / puzzle.cols));
+  const cellSize = Math.round((variant === "mini" ? 56 : Math.min(40, Math.floor(450 / puzzle.cols))) * zoom / 100);
 
   return (
-    <div className="cw-root">
+    <div className="cw-root" style={{ "--cw-zoom": zoom / 100 } as React.CSSProperties}>
       <div className="cw-header">
         <div className="cw-title-group">
           <h2>{variant === "mini" ? "The Mini" : "Cartesian Crossword"}</h2>
@@ -485,6 +505,34 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         <button type="button" className="cw-btn" onClick={handleClear}>
           Clear
         </button>
+        <button
+          type="button"
+          className={`cw-btn${autoCheck ? " primary" : ""}`}
+          aria-pressed={autoCheck}
+          onClick={() => {
+            editRevisionRef.current++;
+            const next = !autoCheck;
+            setAutoCheck(next);
+            try {
+              window.localStorage.setItem(AUTO_CHECK_STORAGE_KEY, next ? "on" : "off");
+            } catch {
+              // Keep the setting for this session if storage is unavailable.
+            }
+            focusInput();
+          }}
+        >
+          Auto-check: {autoCheck ? "On" : "Off"}
+        </button>
+        <div className="cw-zoom-controls" role="group" aria-label="Puzzle size">
+          <button type="button" className="cw-btn" aria-label="Decrease puzzle size" disabled={zoom <= 80}
+            onClick={() => { setZoom((value) => Math.max(80, value - 10)); focusInput(); }}>
+            −
+          </button>
+          <button type="button" className="cw-btn" aria-label="Increase puzzle size" disabled={zoom >= 150}
+            onClick={() => { setZoom((value) => Math.min(150, value + 10)); focusInput(); }}>
+            +
+          </button>
+        </div>
       </div>
 
       {activeClue ? (
