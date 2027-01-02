@@ -1557,6 +1557,12 @@
     overflow: visible !important;
   }
 
+  .portal-brand-gif {
+    /* The header must allow account popovers to escape, but the GIF must not.
+       Its -26px bottom margin extends 19px beyond the 7px header padding. */
+    clip-path: inset(0 0 19px 0);
+  }
+
   .portal-dev-switcher,
   .portal-dev-toggle,
   .portal-hc-toast {

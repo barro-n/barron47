@@ -221,6 +221,7 @@
 }
 
 .cw-grid {
+  --cw-cell-size: var(--cw-preferred-cell-size, 44px);
   display: grid;
   border: 2px solid #000000;
   background: #000000;
@@ -361,6 +362,12 @@
   color: #000000;
 }
 
+.cw-clue-item.is-crossing {
+  background: var(--cw-accent-soft);
+  border-left-color: var(--cw-accent);
+  color: #000000;
+}
+
 .cw-clue-item b {
   display: inline-block;
   min-width: 22px;
@@ -421,4 +428,73 @@
   border: 1px solid currentColor;
   border-radius: 50%;
   pointer-events: none;
+}
+
+@media (max-width: 780px) {
+  .tci-paper[data-crossword-active="true"] .tci-masthead {
+    padding: 4px 8px 0;
+  }
+
+  .tci-paper[data-crossword-active="true"] .tci-masthead-top {
+    display: flex;
+    justify-content: center;
+    padding-bottom: 3px;
+  }
+
+  .tci-paper[data-crossword-active="true"] .tci-brand-logo {
+    height: 24px;
+  }
+
+  .tci-paper[data-crossword-active="true"] .tci-date-col,
+  .tci-paper[data-crossword-active="true"] .tci-search-box {
+    display: none;
+  }
+
+  .tci-paper[data-crossword-active="true"] .tci-section-links {
+    gap: 9px;
+  }
+
+  .tci-paper[data-crossword-active="true"] .tci-scroll {
+    padding: 8px 6px 12px;
+  }
+
+  .tci-paper[data-crossword-active="true"] .tci-game-view {
+    --tci-game-inset: 0px;
+    padding: 0;
+  }
+
+  .tci-paper[data-crossword-active="true"] .cw-root {
+    width: 100%;
+    padding: 2px 0 16px;
+  }
+
+  .cw-header {
+    align-items: flex-start;
+    gap: 5px;
+    padding-bottom: 6px;
+    margin-bottom: 6px;
+  }
+
+  .cw-title-group h2 { font-size: 20px; }
+  .cw-meta { font-size: 10px; }
+  .cw-status-group { gap: 6px; }
+  .cw-timer { font-size: 13px; padding: 3px 7px; }
+  .cw-refresh { font-size: 10px; }
+  .cw-toolbar { margin-bottom: 6px; }
+  .cw-active-clue-bar { padding: 6px 8px; margin-bottom: 6px; gap: 6px; }
+  .cw-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+  .cw-solved-banner { padding: 6px 8px; margin-bottom: 6px; font-size: 12px; gap: 5px; }
+  .cw-board-wrap { overflow-x: hidden; }
+  .cw-grid { --cw-cell-size: min(var(--cw-preferred-cell-size, 44px), var(--cw-fit-cell-size, 20px)); }
+  .cw-root .cw-letter,
+  .cw-root[data-variant="mini"] .cw-letter {
+    font-size: calc(var(--cw-cell-size) * 0.64);
+    padding-top: calc(var(--cw-cell-size) * 0.08);
+  }
+  .cw-root .cw-num,
+  .cw-root[data-variant="mini"] .cw-num {
+    top: 1px;
+    left: 2px;
+    font-size: clamp(6px, calc(var(--cw-cell-size) * 0.30), 13px);
+  }
 }

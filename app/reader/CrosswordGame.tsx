@@ -2,11 +2,13 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  adjacentCrosswordClue,
+  adjacentUnfinishedCrosswordClue,
   cellKey,
   firstAvailableCrosswordCell,
   nextUnfilledCrosswordCell,
   crosswordBackspaceAction,
+  crosswordClueAtCell,
+  getCrosswordFitCellSize,
   stepCrosswordCell,
   type CrosswordDirection,
   type CrosswordVariant,
@@ -77,10 +79,13 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const [zoom, setZoom] = useState(100);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
-  const activeClueButtonRef = useRef<HTMLButtonElement | null>(null);
+  const boardRef = useRef<HTMLDivElement | null>(null);
+  const acrossClueButtonRef = useRef<HTMLButtonElement | null>(null);
+  const downClueButtonRef = useRef<HTMLButtonElement | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const activePuzzleRef = useRef<string | null>(null);
   const editRevisionRef = useRef(0);
+  const explicitlySelectedCellRef = useRef<string | null>(null);
   const focusInput = useCallback(() => {
     inputRef.current?.focus({ preventScroll: true });
   }, []);
@@ -95,6 +100,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       .then((data) => {
         if (!active) return;
         editRevisionRef.current++;
+        explicitlySelectedCellRef.current = null;
         activePuzzleRef.current = data.date + ":" + data.puzzleId;
         setPuzzle(data);
         setError(null);
@@ -228,35 +234,65 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     };
   }, [puzzle?.nextRefreshAt]);
 
-  const activeClue: PublicCrosswordClue | null = useMemo(() => {
-    if (!puzzle) return null;
-    const list = direction === "across" ? puzzle.across : puzzle.down;
-    const hit = list.find((cl) => {
-      if (direction === "across") {
-        return cl.row === selected.row && selected.col >= cl.col && selected.col < cl.col + cl.length;
-      }
-      return cl.col === selected.col && selected.row >= cl.row && selected.row < cl.row + cl.length;
-    });
-    return hit ?? list[0] ?? null;
-  }, [puzzle, direction, selected]);
+  const acrossClue = useMemo(() => puzzle ? crosswordClueAtCell(puzzle, "across", selected) : null, [puzzle, selected]);
+  const downClue = useMemo(() => puzzle ? crosswordClueAtCell(puzzle, "down", selected) : null, [puzzle, selected]);
+  const activeClue = direction === "across" ? acrossClue : downClue;
 
-  // Keep the selected clue visible in its own scrollable column. Do not
+  // On mobile, fit the full board into the actual space left after the
+  // masthead, game header and active clue (including wrapped clues).
+  useLayoutEffect(() => {
+    const board = boardRef.current;
+    const scroll = board?.closest<HTMLElement>(".tci-scroll");
+    const root = board?.closest<HTMLElement>(".cw-root");
+    if (!puzzle || !board || !scroll || !root) return;
+    const mobile = window.matchMedia("(max-width: 780px)");
+    const fit = () => {
+      if (!mobile.matches) {
+        board.style.removeProperty("--cw-fit-cell-size");
+        return;
+      }
+      const offset = board.getBoundingClientRect().top - scroll.getBoundingClientRect().top - scroll.clientTop + scroll.scrollTop;
+      const height = scroll.clientHeight - offset - 6;
+      const size = `${getCrosswordFitCellSize(puzzle.rows, puzzle.cols, board.clientWidth, height)}px`;
+      if (board.style.getPropertyValue("--cw-fit-cell-size") !== size) board.style.setProperty("--cw-fit-cell-size", size);
+    };
+    fit();
+    // Defer observer-triggered writes to avoid resizing an observed box
+    // during ResizeObserver's delivery cycle.
+    let frame = 0;
+    const observer = new ResizeObserver(() => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(fit);
+    });
+    observer.observe(scroll);
+    observer.observe(root);
+    observer.observe(board);
+    mobile.addEventListener("change", fit);
+    return () => {
+      observer.disconnect();
+      cancelAnimationFrame(frame);
+      mobile.removeEventListener("change", fit);
+      board.style.removeProperty("--cw-fit-cell-size");
+    };
+  }, [puzzle, activeClue, solved, zoom]);
+
+  // Keep both intersecting clues visible in their own scrollable columns. Do not
   // scroll the whole Cartesian window when keyboard navigation changes clues.
   useLayoutEffect(() => {
-    if (!activeClue) return;
-    const button = activeClueButtonRef.current;
-    const list = button?.closest(".cw-clue-list");
-    if (!button || !list) return;
-    const item = button.getBoundingClientRect();
-    const viewport = list.getBoundingClientRect();
-    const top = viewport.top + list.clientTop;
-    const bottom = top + list.clientHeight;
-    if (item.top < top || item.height > list.clientHeight) {
-      list.scrollTop += item.top - top;
-    } else if (item.bottom > bottom) {
-      list.scrollTop += item.bottom - bottom;
+    for (const button of [acrossClueButtonRef.current, downClueButtonRef.current]) {
+      const list = button?.closest(".cw-clue-list");
+      if (!button || !list) continue;
+      const item = button.getBoundingClientRect();
+      const viewport = list.getBoundingClientRect();
+      const top = viewport.top + list.clientTop;
+      const bottom = top + list.clientHeight;
+      if (item.top < top || item.height > list.clientHeight) {
+        list.scrollTop += item.top - top;
+      } else if (item.bottom > bottom) {
+        list.scrollTop += item.bottom - bottom;
+      }
     }
-  }, [activeClue, zoom]);
+  }, [acrossClue, downClue, direction, zoom]);
 
   const activeWordKeys = useMemo(() => {
     const set = new Set<string>();
@@ -379,6 +415,8 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement | HTMLDivElement>) => {
       if (!puzzle) return;
+      const deliberateErase = explicitlySelectedCellRef.current === cellKey(selected.row, selected.col);
+      explicitlySelectedCellRef.current = null;
       if (e.key === "ArrowRight") {
         e.preventDefault();
         if (direction !== "across") setDirection("across");
@@ -396,25 +434,26 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         if (direction !== "down") setDirection("down");
         else stepCell("down", -1);
       } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        const clue = adjacentCrosswordClue(puzzle, direction, selected, e.shiftKey);
-        if (clue) {
+        const next = adjacentUnfinishedCrosswordClue(puzzle, direction, selected, cells, checks, e.shiftKey);
+        if (next) {
           e.preventDefault();
-          setDirection(clue.direction);
-          setSelected(firstAvailableCrosswordCell(clue, cells));
+          setDirection(next.clue.direction);
+          setSelected(next.selected);
         }
       } else if (e.key === " ") {
         e.preventDefault();
         setDirection((d) => (d === "across" ? "down" : "across"));
-      } else if (e.key === "Backspace" || e.key === "Delete") {
+      } else if (e.key === "Delete") {
+        e.preventDefault();
+        if (!solved) setCellLetter(selected.row, selected.col, "");
+      } else if (e.key === "Backspace") {
         e.preventDefault();
         if (solved) return;
-        const target = crosswordBackspaceAction(
-          puzzle, direction, selected, cells, checks, autoCheck,
+        const action = crosswordBackspaceAction(
+          puzzle, direction, selected, cells, checks, autoCheck, deliberateErase || e.shiftKey,
         );
-        if (target) {
-          setSelected(target);
-          setCellLetter(target.row, target.col, "");
-        }
+        if (action.erase) setCellLetter(action.erase.row, action.erase.col, "");
+        setSelected(action.selected);
       } else if (/^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
         setCellLetter(selected.row, selected.col, e.key.toUpperCase());
@@ -425,6 +464,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
 
   const handleCellClick = (r: number, c: number) => {
     if (!isCellOpen(r, c)) return;
+    explicitlySelectedCellRef.current = cellKey(r, c);
     if (selected.row === r && selected.col === c) {
       setDirection((d) => (d === "across" ? "down" : "across"));
     } else {
@@ -434,6 +474,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   };
 
   const handleClueClick = (clue: PublicCrosswordClue) => {
+    explicitlySelectedCellRef.current = null;
     setDirection(clue.direction);
     setSelected(firstAvailableCrosswordCell(clue, cells));
     focusInput();
@@ -589,7 +630,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       ) : null}
 
       <div className="cw-layout">
-        <div className="cw-board-wrap">
+        <div className="cw-board-wrap" ref={boardRef}>
           <input
             ref={inputRef}
             type="text"
@@ -608,7 +649,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
             role="grid"
             style={{
               gridTemplateColumns: `repeat(${puzzle.cols}, var(--cw-cell-size))`,
-              ["--cw-cell-size" as string]: `${cellSize}px`,
+              ["--cw-preferred-cell-size" as string]: `${cellSize}px`,
             }}
             onKeyDown={handleKeyDown}
             tabIndex={0}
@@ -654,14 +695,15 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
             <h3>Across</h3>
             <ul className="cw-clue-list">
               {puzzle.across.map((cl) => {
-                const isActive =
-                  activeClue?.direction === "across" && activeClue.number === cl.number;
+                const isSelected = acrossClue?.number === cl.number;
+                const isActive = isSelected && direction === "across";
                 return (
                   <li key={`a-${cl.number}`}>
                     <button
                       type="button"
-                      className={`cw-clue-item${isActive ? " is-active" : ""}`}
-                      ref={isActive ? activeClueButtonRef : undefined}
+                      className={`cw-clue-item${isActive ? " is-active" : isSelected ? " is-crossing" : ""}`}
+                      ref={isSelected ? acrossClueButtonRef : undefined}
+                      aria-current={isSelected ? "true" : undefined}
                       onClick={() => handleClueClick(cl)}
                     >
                       <b>{cl.number}</b>
@@ -676,14 +718,15 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
             <h3>Down</h3>
             <ul className="cw-clue-list">
               {puzzle.down.map((cl) => {
-                const isActive =
-                  activeClue?.direction === "down" && activeClue.number === cl.number;
+                const isSelected = downClue?.number === cl.number;
+                const isActive = isSelected && direction === "down";
                 return (
                   <li key={`d-${cl.number}`}>
                     <button
                       type="button"
-                      className={`cw-clue-item${isActive ? " is-active" : ""}`}
-                      ref={isActive ? activeClueButtonRef : undefined}
+                      className={`cw-clue-item${isActive ? " is-active" : isSelected ? " is-crossing" : ""}`}
+                      ref={isSelected ? downClueButtonRef : undefined}
+                      aria-current={isSelected ? "true" : undefined}
                       onClick={() => handleClueClick(cl)}
                     >
                       <b>{cl.number}</b>

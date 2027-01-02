@@ -2,9 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   adjacentCrosswordClue,
+  adjacentUnfinishedCrosswordClue,
   cellKey,
   crosswordBackspaceAction,
+  crosswordClueAtCell,
   firstAvailableCrosswordCell,
+  getCrosswordFitCellSize,
   nextUnfilledCrosswordCell,
   previousCrosswordCell,
   stepCrosswordCell,
@@ -14,6 +17,20 @@ import {
   getNextCrosswordRefresh,
   toPublicCrosswordPuzzle,
 } from "../app/lib/crossword.ts";
+
+test("mobile crossword cells fit the full board width and available height", () => {
+  for (const [rows, cols, width, height] of [
+    [15, 15, 308, 350], [15, 15, 378, 300], [5, 5, 348, 280], [7, 7, 398, 330],
+    [21, 21, 300, 400], [12, 15, 340, 302],
+  ]) {
+    const size = getCrosswordFitCellSize(rows, cols, width, height);
+    assert.ok(size * cols + cols - 1 + 4 <= width);
+    assert.ok(size * rows + rows - 1 + 4 <= height);
+    assert.ok((size + 1) * cols + cols - 1 + 4 > width || (size + 1) * rows + rows - 1 + 4 > height);
+  }
+  // A very short viewport may scroll vertically instead of making letters unreadable.
+  assert.equal(getCrosswordFitCellSize(15, 15, 350, 120), 16);
+});
 
 test("crossword cycle rolls over daily at 12:00 PM CST (18:00 UTC)", () => {
   const beforeNoonCst = new Date("2026-12-28T17:59:59Z");
@@ -103,6 +120,34 @@ test("Tab and Shift+Tab traverse Across and Down in clue order, switching orient
   }
 });
 
+test("Tab and Shift+Tab skip filled words, wrap orientations, and revisit known errors", () => {
+  const puzzle = {
+    across: [0, 1, 2].map(row => ({ row, col: 0, direction: "across", number: row + 1, length: 3, clue: "Across" })),
+    down: [0, 1, 2].map(col => ({ row: 0, col, direction: "down", number: col + 1, length: 3, clue: "Down" })),
+  };
+  const cells = {};
+  for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) cells[cellKey(r, c)] = "A";
+  delete cells["2,2"];
+  const unfinished = { row: 2, col: 2 };
+  assert.deepEqual(adjacentUnfinishedCrosswordClue(puzzle, "across", puzzle.across[0], cells, {}), { clue: puzzle.across[2], selected: unfinished });
+  assert.deepEqual(adjacentUnfinishedCrosswordClue(puzzle, "across", puzzle.across[0], cells, {}, true), { clue: puzzle.down[2], selected: unfinished });
+  assert.deepEqual(adjacentUnfinishedCrosswordClue(puzzle, "across", unfinished, cells, {}), { clue: puzzle.down[2], selected: unfinished });
+  assert.deepEqual(adjacentUnfinishedCrosswordClue(puzzle, "down", unfinished, cells, {}), { clue: puzzle.across[2], selected: unfinished });
+  cells["2,2"] = "A";
+  assert.equal(adjacentUnfinishedCrosswordClue(puzzle, "across", puzzle.across[0], cells, {}), null);
+  assert.deepEqual(adjacentUnfinishedCrosswordClue(puzzle, "across", puzzle.across[0], cells, { "2,2": "wrong" }), { clue: puzzle.across[2], selected: unfinished });
+});
+
+test("clue highlighting locates both intersecting clues even when their numbers differ", () => {
+  const across = { number: 25, direction: "across", row: 4, col: 10, length: 4, clue: "Across" };
+  const down = { number: 22, direction: "down", row: 3, col: 10, length: 3, clue: "Down" };
+  const puzzle = { across: [across], down: [down] };
+  assert.equal(crosswordClueAtCell(puzzle, "across", { row: 4, col: 10 }), across);
+  assert.equal(crosswordClueAtCell(puzzle, "down", { row: 4, col: 10 }), down);
+  assert.equal(crosswordClueAtCell(puzzle, "down", { row: 4, col: 11 }), null);
+  assert.equal(crosswordClueAtCell(puzzle, "across", { row: 3, col: 10 }), null);
+});
+
 test("backspace crosses clue boundaries in the selected direction but stops at the first cell", () => {
   for (const variant of ["mini", "crossword"]) {
     const puzzle = toPublicCrosswordPuzzle(variant, "2026-12-28");
@@ -181,25 +226,29 @@ test("arrow navigation wraps onto the previous or next row and column, skipping 
   assert.equal(stepCrosswordCell(puzzle, { row: 2, col: 4 }, "down", 1), null);
 });
 
-test("Backspace skips known correct letters in both orientations when autocheck is on", () => {
+test("Backspace moves one square at a time and preserves correct letters with autocheck on", () => {
   const puzzle = toPublicCrosswordPuzzle("mini", "2026-12-28");
   for (const direction of ["across", "down"]) {
     const clue = puzzle[direction][0];
     const at = (i) => ({ row: clue.row + (direction === "down" ? i : 0), col: clue.col + (direction === "across" ? i : 0) });
     const key = (i) => cellKey(at(i).row, at(i).col);
-    const cells = { [key(0)]: "T", [key(1)]: "I", [key(2)]: "E" };
-    const checks = { [key(1)]: "correct", [key(2)]: "wrong" };
-    // Delete E, then skip I to erase T and leave I untouched.
-    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(3), cells, checks, true), at(2));
-    delete cells[key(2)];
-    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, true), at(0));
-    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(1), cells, checks, true), at(0));
-    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, false), at(1));
-    assert.equal(crosswordBackspaceAction(puzzle, direction, at(1), cells, { ...checks, [key(0)]: "correct" }, true), null);
+    const cells = { [key(0)]: "T", [key(1)]: "I", [key(2)]: "P" };
+    const checks = { [key(0)]: "correct", [key(1)]: "wrong", [key(2)]: "correct" };
+    // Empty -> P (preserved) -> I (erased) -> T.
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(3), cells, checks, true), { selected: at(2), erase: null });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, true), { selected: at(1), erase: null });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(1), cells, checks, true), { selected: at(0), erase: at(1) });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, false), { selected: at(1), erase: at(2) });
+    // Explicitly selecting the correct P (or using Shift+Backspace) permits its removal.
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(2), cells, checks, true, true), { selected: at(1), erase: at(2) });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(3), cells, checks, true, true), { selected: at(2), erase: null });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(1), cells, {}, true), { selected: at(0), erase: at(1) });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(0), cells, checks, true), { selected: at(0), erase: null });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, at(0), cells, checks, false), { selected: at(0), erase: at(0) });
   }
 });
 
-test("Backspace skips a correct run across clue boundaries without wrapping", () => {
+test("Backspace traverses correct cells and clue boundaries without wrapping", () => {
   const puzzle = toPublicCrosswordPuzzle("mini", "2026-12-28");
   for (const direction of ["across", "down"]) {
     const [first, second] = puzzle[direction];
@@ -208,7 +257,8 @@ test("Backspace skips a correct run across clue boundaries without wrapping", ()
     const lastKey = cellKey(last.row, last.col);
     const priorKey = cellKey(prior.row, prior.col);
     const cells = { [lastKey]: "I", [priorKey]: "T" };
-    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, second, cells, { [lastKey]: "correct" }, true), prior);
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, { row: second.row, col: second.col }, cells, { [lastKey]: "correct" }, true), { selected: last, erase: null });
+    assert.deepEqual(crosswordBackspaceAction(puzzle, direction, last, cells, { [lastKey]: "correct" }, true), { selected: prior, erase: null });
   }
 });
 

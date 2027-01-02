@@ -257,7 +257,7 @@ export default function ReaderApp({
   }
 
   return (
-    <div className="tci-paper">
+    <div className="tci-paper" data-crossword-active={filter === "games" && !activeItem && (activeGame === "crossword" || activeGame === "mini") ? "true" : undefined}>
       <header className={mastheadCollapsed ? "tci-masthead collapsed" : "tci-masthead"}>
         <div className="tci-masthead-top">
           <div className="tci-date-col">

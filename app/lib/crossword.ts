@@ -88,6 +88,25 @@ export function cellKey(row: number, col: number): string {
   return `${row},${col}`;
 }
 
+/** Largest square cell that fits a phone's board area with 1px gaps and a 2px border.
+ *  On very short screens, preserve usable cells and allow vertical scrolling. */
+export function getCrosswordFitCellSize(rows: number, cols: number, width: number, height: number): number {
+  const widthLimit = Math.floor((width - (cols - 1) - 4) / cols);
+  const heightLimit = Math.floor((height - (rows - 1) - 4) / rows);
+  return Math.max(1, Math.min(widthLimit, Math.max(16, heightLimit)));
+}
+
+/** Return the clue in the requested direction that actually contains this square. */
+export function crosswordClueAtCell(
+  puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
+  direction: CrosswordDirection,
+  selected: { row: number; col: number },
+): PublicCrosswordClue | null {
+  return puzzle[direction].find((clue) => direction === "across"
+    ? selected.row === clue.row && selected.col >= clue.col && selected.col < clue.col + clue.length
+    : selected.col === clue.col && selected.row >= clue.row && selected.row < clue.row + clue.length) ?? null;
+}
+
 /** Move through the clue list, changing orientation only when crossing its boundary. */
 export function adjacentCrosswordClue(
   puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
@@ -120,6 +139,32 @@ export function firstAvailableCrosswordCell(
     if (!cells[cellKey(row, col)]) return { row, col };
   }
   return { row: clue.row, col: clue.col };
+}
+
+/** Tab through unfinished words only, preferring an empty cell to a known error. */
+export function adjacentUnfinishedCrosswordClue(
+  puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
+  direction: CrosswordDirection,
+  selected: { row: number; col: number },
+  cells: Record<string, string>,
+  checks: Record<string, "correct" | "wrong" | "empty">,
+  backwards = false,
+): { clue: PublicCrosswordClue; selected: { row: number; col: number } } | null {
+  const count = puzzle.across.length + puzzle.down.length;
+  let candidate = adjacentCrosswordClue(puzzle, direction, selected, backwards);
+  for (let i = 0; i < count && candidate; i++) {
+    let wrong: { row: number; col: number } | null = null;
+    for (let j = 0; j < candidate.length; j++) {
+      const row = candidate.row + (candidate.direction === "down" ? j : 0);
+      const col = candidate.col + (candidate.direction === "across" ? j : 0);
+      const key = cellKey(row, col);
+      if (!cells[key]) return { clue: candidate, selected: { row, col } };
+      if (checks[key] === "wrong" && !wrong) wrong = { row, col };
+    }
+    if (wrong) return { clue: candidate, selected: wrong };
+    candidate = adjacentCrosswordClue(puzzle, candidate.direction, candidate, backwards);
+  }
+  return null;
 }
 
 /** Advance past already-filled crossing letters without leaving the current word. */
@@ -189,7 +234,7 @@ export function previousCrosswordCell(
   };
 }
 
-/** Resolve one Backspace press, skipping confirmed correct letters with autocheck on. */
+/** Backspace moves one square backward; deliberate edits can override autocheck protection. */
 export function crosswordBackspaceAction(
   puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
   direction: CrosswordDirection,
@@ -197,16 +242,11 @@ export function crosswordBackspaceAction(
   cells: Record<string, string>,
   checks: Record<string, "correct" | "wrong" | "empty">,
   autoCheck: boolean,
-): { row: number; col: number } | null {
-  let target = cells[cellKey(selected.row, selected.col)]
-    ? selected
-    : previousCrosswordCell(puzzle, direction, selected);
-  while (target && autoCheck) {
-    const key = cellKey(target.row, target.col);
-    if (!cells[key] || checks[key] !== "correct") break;
-    target = previousCrosswordCell(puzzle, direction, target);
-  }
-  return target;
+  deliberateErase = false,
+): { selected: { row: number; col: number }; erase: { row: number; col: number } | null } {
+  const key = cellKey(selected.row, selected.col);
+  const erase = cells[key] && (deliberateErase || !autoCheck || checks[key] !== "correct") ? selected : null;
+  return { selected: previousCrosswordCell(puzzle, direction, selected) ?? selected, erase };
 }
 
 export function computeCellNumbers(grid: string[]): Record<string, number> {
