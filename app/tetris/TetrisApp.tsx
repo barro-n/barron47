@@ -256,7 +256,7 @@ export default function TetrisApp({ startPaused = false }: { startPaused?: boole
   useEffect(() => {
     const music = musicRef.current;
     if (!music) return;
-    music.volume = musicVolume / 100;
+    music.volume = (musicVolume / 100) * 0.25;
     if (paused || hud.gameOver || musicVolume === 0 || document.hidden) music.pause();
     else void music.play().catch(() => {});
   }, [paused, hud.gameOver, musicVolume]);

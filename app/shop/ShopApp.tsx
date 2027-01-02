@@ -78,7 +78,11 @@ export default function ShopApp() {
     <div className="shop-app">
       <header className="shop-header">
         <div className="shop-header-left">
-          <span className="shop-brand">barron47 Shop</span>
+          <span className="shop-brand">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/docslogos/barron47-wordmark-white.png" alt="barron47" width={450} height={88} className="shop-brand-logo" />
+            <span>Shop</span>
+          </span>
           <span className="shop-brand-badge">Dev</span>
         </div>
         <div className="shop-header-right">
@@ -141,7 +145,8 @@ export default function ShopApp() {
                       // eslint-disable-next-line @next/next/no-img-element
                       <img src={item.imageUrl} alt={item.title} />
                     ) : (
-                      <span className="shop-thumb-placeholder">barron47</span>
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src="/docslogos/barron47-wordmark-white.png" alt="No product image" className="shop-thumb-placeholder" width={450} height={88} />
                     )}
                     {item.badge && <span className="shop-badge">{item.badge}</span>}
                   </div>
