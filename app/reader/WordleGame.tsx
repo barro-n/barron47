@@ -5,7 +5,7 @@ import {
   buildKeyboardStates,
   createEmptyWordleStats,
   formatWordleShareText,
-  getTodayWordleDate,
+  getWordleCycleDate,
   recordWordleResult,
   type TileState,
   type WordleStats,
@@ -112,7 +112,7 @@ export default function WordleGame() {
   useEffect(() => {
     let active = true;
     const init = async () => {
-      let today = getTodayWordleDate();
+      let today = getWordleCycleDate();
       let num = 1;
       try {
         const res = await fetch("/api/wordle/today", { cache: "no-store" });

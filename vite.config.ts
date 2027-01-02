@@ -5,6 +5,8 @@ import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
 import { handleLocalContentRequest } from "./server/local-api";
 import { startCrosswordRefresh } from "./app/lib/crossword-server";
+import { startSpellingBeeRefresh } from "./app/lib/spelling-bee-server";
+import { startWordleRefresh } from "./app/lib/wordle-server";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -29,13 +31,25 @@ function localContentServer(): Plugin {
     name: "barron47-local-content-server",
     configureServer(server) {
       server.middlewares.use(handleLocalContentRequest);
-      const stop = startCrosswordRefresh();
-      server.httpServer?.once("close", stop);
+      const stopCrossword = startCrosswordRefresh();
+      const stopWordle = startWordleRefresh();
+      const stopBee = startSpellingBeeRefresh();
+      server.httpServer?.once("close", () => {
+        stopCrossword();
+        stopWordle();
+        stopBee();
+      });
     },
     configurePreviewServer(server) {
       server.middlewares.use(handleLocalContentRequest);
-      const stop = startCrosswordRefresh();
-      server.httpServer?.once("close", stop);
+      const stopCrossword = startCrosswordRefresh();
+      const stopWordle = startWordleRefresh();
+      const stopBee = startSpellingBeeRefresh();
+      server.httpServer?.once("close", () => {
+        stopCrossword();
+        stopWordle();
+        stopBee();
+      });
     },
   };
 }

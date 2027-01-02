@@ -11,14 +11,20 @@ export function isWildCard(card: Card): boolean {
   return card.enhancement === "wild" && !card.debuffed;
 }
 
-export function isFaceCard(card: Card): boolean {
+export function isFaceCard(card: Card, pareidolia = false): boolean {
   if (isStoneCard(card)) return false;
+  if (pareidolia) return true;
   return card.rank === 11 || card.rank === 12 || card.rank === 13;
 }
 
-export function cardMatchesSuit(card: Card, suit: Suit): boolean {
+export function cardMatchesSuit(card: Card, suit: Suit, smeared = false): boolean {
   if (isStoneCard(card)) return false;
   if (isWildCard(card)) return true;
+  if (smeared) {
+    const isRed = card.suit === "hearts" || card.suit === "diamonds";
+    const targetRed = suit === "hearts" || suit === "diamonds";
+    return isRed === targetRed;
+  }
   return card.suit === suit;
 }
 
@@ -40,13 +46,13 @@ function getRankGroups(cards: Card[]): Map<Rank, Card[]> {
   return groups;
 }
 
-function findFlushCards(cards: Card[], minCount: number): Card[] | null {
+function findFlushCards(cards: Card[], minCount: number, smeared = false): Card[] | null {
   const nonStone = cards.filter((c) => !isStoneCard(c));
   if (nonStone.length < minCount) return null;
 
   let best: Card[] | null = null;
   for (const suit of ALL_SUITS) {
-    const matched = nonStone.filter((c) => cardMatchesSuit(c, suit));
+    const matched = nonStone.filter((c) => cardMatchesSuit(c, suit, smeared));
     if (matched.length >= minCount) {
       if (!best || matched.length > best.length) {
         best = matched;
@@ -154,8 +160,9 @@ export function evaluateHand(
 
   const minFlushStraight = options.fourFingers ? 4 : 5;
   const shortcut = Boolean(options.shortcut);
+  const smeared = Boolean(options.smeared);
 
-  const flushCards = findFlushCards(playedCards, minFlushStraight);
+  const flushCards = findFlushCards(playedCards, minFlushStraight, smeared);
   const straightCards = findStraightCards(playedCards, minFlushStraight, shortcut);
 
   const groups = getRankGroups(playedCards);
@@ -246,7 +253,7 @@ export function evaluationContains(
         handId === "straight_flush" ||
         handId === "flush_house" ||
         handId === "flush_five" ||
-        findFlushCards(playedCards, minFS) !== null
+        findFlushCards(playedCards, minFS, Boolean(options.smeared)) !== null
       );
     case "straight":
       return (

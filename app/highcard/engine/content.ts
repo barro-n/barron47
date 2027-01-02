@@ -1,3 +1,4 @@
+import { createSeededRng, pickRandom } from "./rng.ts";
 import type {
   BossBlindDef,
   BossBlindId,
@@ -84,11 +85,17 @@ const ANTE_BASE_CHIPS: readonly number[] = [
 ];
 
 export function getBaseAnteTarget(ante: number): number {
-  const idx = Math.max(1, Math.floor(ante));
-  if (idx <= ANTE_BASE_CHIPS.length) return ANTE_BASE_CHIPS[idx - 1];
-  // Smooth exponential Endless Mode curve beyond Ante 8
-  const k = idx - ANTE_BASE_CHIPS.length;
-  return Math.round(50000 * Math.pow(2.2, k) * Math.pow(1.18, k * (k - 1) * 0.5) / 100) * 100;
+  const level = Math.floor(ante);
+  if (level < 1) return 100;
+  if (level <= ANTE_BASE_CHIPS.length) return ANTE_BASE_CHIPS[level - 1];
+  const k = 0.75;
+  const a = 50000;
+  const b = 1.6;
+  const c = level - 8;
+  const d = 1 + 0.2 * c;
+  const amount = Math.floor(a * Math.pow(b + Math.pow(k * c, d), c));
+  const step = Math.pow(10, Math.floor(Math.log10(amount) - 1));
+  return amount - (amount % step);
 }
 
 export function getBlindTarget(
@@ -201,6 +208,37 @@ export const JOKER_DEFS: Record<JokerId, JokerDef> = {
   four_fingers: { id: "four_fingers", name: "Four Fingers", rarity: "uncommon", cost: 7, description: "All Flushes and Straights can be made with 4 cards." },
   shortcut: { id: "shortcut", name: "Shortcut", rarity: "uncommon", cost: 7, description: "Allows Straights to be made with gaps of 1 rank." },
   oops_all_6s: { id: "oops_all_6s", name: "Oops! All 6s", rarity: "uncommon", cost: 4, description: "Doubles all listed probabilities (e.g. 1 in 4 → 2 in 4)." },
+  // Wave 2 Jokers (Phase 4)
+  smeared_joker: { id: "smeared_joker", name: "Smeared Joker", rarity: "uncommon", cost: 7, description: "Hearts and Diamonds count as the same suit; Spades and Clubs count as the same suit." },
+  pareidolia: { id: "pareidolia", name: "Pareidolia", rarity: "uncommon", cost: 5, description: "All cards are considered face cards." },
+  hanging_chad: { id: "hanging_chad", name: "Hanging Chad", rarity: "common", cost: 4, description: "Retrigger first played card used in scoring 2 additional times." },
+  bloodstone: { id: "bloodstone", name: "Bloodstone", rarity: "uncommon", cost: 7, description: "1 in 2 chance for played Hearts to give X1.5 Mult when scored." },
+  arrowhead: { id: "arrowhead", name: "Arrowhead", rarity: "uncommon", cost: 7, description: "Played Spades give +50 Chips when scored." },
+  onyx_agate: { id: "onyx_agate", name: "Onyx Agate", rarity: "uncommon", cost: 7, description: "Played Clubs give +7 Mult when scored." },
+  rough_gem: { id: "rough_gem", name: "Rough Gem", rarity: "uncommon", cost: 7, description: "Played Diamonds earn $1 when scored." },
+  misprint: { id: "misprint", name: "Misprint", rarity: "common", cost: 4, description: "+0 to +23 Mult." },
+  bull: { id: "bull", name: "Bull", rarity: "uncommon", cost: 6, description: "+2 Chips for each $1 you have." },
+  bootstraps: { id: "bootstraps", name: "Bootstraps", rarity: "uncommon", cost: 7, description: "+2 Mult for every $5 you have." },
+  blue_joker: { id: "blue_joker", name: "Blue Joker", rarity: "common", cost: 5, description: "+2 Chips for each remaining card in your deck." },
+  stencil: { id: "stencil", name: "Joker Stencil", rarity: "uncommon", cost: 8, description: "X1 Mult for each empty Joker slot (Joker Stencil included)." },
+  // Wave 3 Scaling & Synergy Jokers (Phase 5)
+  green_joker: { id: "green_joker", name: "Green Joker", rarity: "common", cost: 4, description: "+1 Mult per hand played, -1 Mult per discard." },
+  ride_the_bus: { id: "ride_the_bus", name: "Ride the Bus", rarity: "common", cost: 6, description: "+1 Mult per consecutive hand played without a scoring face card." },
+  runner: { id: "runner", name: "Runner", rarity: "common", cost: 5, description: "Gains +15 Chips if played hand contains a Straight." },
+  square_joker: { id: "square_joker", name: "Square Joker", rarity: "common", cost: 4, description: "Gains +4 Chips if played hand has exactly 4 cards." },
+  spare_trousers: { id: "spare_trousers", name: "Spare Trousers", rarity: "uncommon", cost: 6, description: "Gains +2 Mult if played hand contains a Two Pair." },
+  constellation: { id: "constellation", name: "Constellation", rarity: "uncommon", cost: 6, description: "Gains X0.1 Mult every time a Planet card is used." },
+  hologram: { id: "hologram", name: "Hologram", rarity: "uncommon", cost: 7, description: "Gains X0.25 Mult every time a playing card is added to your deck." },
+  steel_joker: { id: "steel_joker", name: "Steel Joker", rarity: "uncommon", cost: 7, description: "Gives X0.2 Mult for each Steel Card in your full deck." },
+  glass_joker: { id: "glass_joker", name: "Glass Joker", rarity: "uncommon", cost: 6, description: "Gains X0.75 Mult for every Glass Card that is destroyed." },
+  lucky_cat: { id: "lucky_cat", name: "Lucky Cat", rarity: "uncommon", cost: 6, description: "Gains X0.25 Mult every time a Lucky card successfully triggers." },
+  card_sharp: { id: "card_sharp", name: "Card Sharp", rarity: "uncommon", cost: 6, description: "X3 Mult if played poker hand has already been played this round." },
+  driver_license: { id: "driver_license", name: "Driver's License", rarity: "rare", cost: 7, description: "X3 Mult if you have at least 16 Enhanced cards in your full deck." },
+  // Wave 4 Utility & Clutch Jokers (Phase 6)
+  mr_bones: { id: "mr_bones", name: "Mr. Bones", rarity: "uncommon", cost: 5, description: "Prevents Death if chips scored are at least 25% of required chips (self-destructs)." },
+  luchador: { id: "luchador", name: "Luchador", rarity: "uncommon", cost: 5, description: "Sell this card to disable the current Boss Blind." },
+  diet_cola: { id: "diet_cola", name: "Diet Cola", rarity: "uncommon", cost: 6, description: "Sell this card to create a free Double Tag." },
+  showman: { id: "showman", name: "Showman", rarity: "uncommon", cost: 5, description: "Joker, Tarot, Planet, and Spectral cards may appear multiple times." },
 };
 
 export const DECK_DEFS: Record<DeckId, DeckDef> = {
@@ -211,20 +249,28 @@ export const DECK_DEFS: Record<DeckId, DeckDef> = {
   black: { id: "black", name: "Black Deck", description: "+1 Joker slot, -1 hand every round." },
   abandoned: { id: "abandoned", name: "Abandoned Deck", description: "Start with no face cards (J, Q, K)." },
   checkered: { id: "checkered", name: "Checkered Deck", description: "Start with 26 Spades and 26 Hearts." },
+  magic: { id: "magic", name: "Magic Deck", description: "Start with Crystal Ball voucher and 2 copies of The Fool." },
+  nebula: { id: "nebula", name: "Nebula Deck", description: "Start with Telescope voucher, -1 consumable slot." },
+  ghost: { id: "ghost", name: "Ghost Deck", description: "Spectral cards may appear in shop; start with a Hex card." },
+  zodiac: { id: "zodiac", name: "Zodiac Deck", description: "Start with Tarot Merchant, Planet Merchant, and Overstock." },
+  painted: { id: "painted", name: "Painted Deck", description: "+2 hand size, -1 Joker slot." },
+  anaglyph: { id: "anaglyph", name: "Anaglyph Deck", description: "After defeating each Boss Blind, gain a Double Tag." },
+  plasma: { id: "plasma", name: "Plasma Deck", description: "Balance Chips and Mult when scoring; 2× base Blind size." },
+  erratic: { id: "erratic", name: "Erratic Deck", description: "All Ranks and Suits in deck are randomized." },
 };
 
 export const STAKE_DEFS: Record<StakeId, StakeDef> = {
   white: { id: "white", name: "White Stake", description: "Base difficulty.", targetMultiplier: 1 },
   red: { id: "red", name: "Red Stake", description: "Small Blind gives no reward money.", targetMultiplier: 1 },
   green: { id: "green", name: "Green Stake", description: "Required score scales faster (1.35×).", targetMultiplier: 1.35 },
-  black: { id: "black", name: "Black Stake", description: "Required score scales faster (1.7×).", targetMultiplier: 1.7 },
-  blue: { id: "blue", name: "Blue Stake", description: "-1 Discard per round.", targetMultiplier: 1.7 },
+  black: { id: "black", name: "Black Stake", description: "Shop Jokers can be Eternal (1.7×).", targetMultiplier: 1.7 },
+  blue: { id: "blue", name: "Blue Stake", description: "-1 Discard per round (1.7×).", targetMultiplier: 1.7 },
   purple: { id: "purple", name: "Purple Stake", description: "Required score scales faster (2.1×).", targetMultiplier: 2.1 },
-  orange: { id: "orange", name: "Orange Stake", description: "Rerolls start at $6.", targetMultiplier: 2.1 },
-  gold: { id: "gold", name: "Gold Stake", description: "2.6× targets and -1 hand size.", targetMultiplier: 2.6 },
+  orange: { id: "orange", name: "Orange Stake", description: "Shop Jokers can be Perishable; rerolls start at $6.", targetMultiplier: 2.1 },
+  gold: { id: "gold", name: "Gold Stake", description: "Shop Jokers can be Rental; 2.6× targets, -1 hand size.", targetMultiplier: 2.6 },
 };
 
-export function createDeckForType(deckId: DeckId = "red"): Card[] {
+export function createDeckForType(deckId: DeckId = "red", seed: string | number = "HIGHCARD"): Card[] {
   const base = createStandardDeck();
   if (deckId === "abandoned") {
     return base.filter((card) => card.rank < 11 || card.rank === 14);
@@ -235,6 +281,17 @@ export function createDeckForType(deckId: DeckId = "red"): Card[] {
       if (card.suit === "diamonds") return { ...card, suit: "hearts", id: `hearts-d-${card.rank}` };
       return card;
     });
+  }
+  if (deckId === "erratic") {
+    const rng = createSeededRng(JSON.stringify(["erratic", seed]));
+    const suits: readonly Suit[] = ["spades", "hearts", "clubs", "diamonds"];
+    const ranks: readonly Rank[] = [2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14];
+    return base.map((card, i) => ({
+      ...card,
+      id: `erratic-${i}`,
+      suit: pickRandom(suits, rng),
+      rank: pickRandom(ranks, rng),
+    }));
   }
   return base;
 }

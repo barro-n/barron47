@@ -78,6 +78,27 @@ export function getTodayWordleDate(now: Date = new Date()): string {
   return `${y}-${m}-${d}`;
 }
 
+const CHICAGO_DATE_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Chicago",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+/** Returns today's America/Chicago date as `YYYY-MM-DD`. */
+export function getWordleCycleDate(now: Date = new Date()): string {
+  return CHICAGO_DATE_FMT.format(now);
+}
+
+/** Returns the next midnight in America/Chicago (handles CST/CDT transitions). */
+export function getNextWordleRefresh(now: Date = new Date()): Date {
+  const today = getWordleCycleDate(now);
+  const [y, m, d] = today.split("-").map(Number);
+  const cdtMidnight = new Date(Date.UTC(y, m - 1, d + 1, 5, 0, 0, 0));
+  if (getWordleCycleDate(cdtMidnight) !== today) return cdtMidnight;
+  return new Date(Date.UTC(y, m - 1, d + 1, 6, 0, 0, 0));
+}
+
 /** Validates a `YYYY-MM-DD` date string. */
 export function isValidWordleDate(value: unknown): value is string {
   if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;

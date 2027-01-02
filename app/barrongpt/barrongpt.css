@@ -15,6 +15,47 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/* Custom dark scrollbar scoped to barronGPT */
+.bgpt-app,
+.bgpt-app * {
+  scrollbar-width: thin;
+  scrollbar-color: #3a3a3a transparent;
+}
+
+.bgpt-app::-webkit-scrollbar,
+.bgpt-app *::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.bgpt-app::-webkit-scrollbar-track,
+.bgpt-app *::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.bgpt-app::-webkit-scrollbar-thumb,
+.bgpt-app *::-webkit-scrollbar-thumb {
+  background-color: #3a3a3a;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+
+.bgpt-app::-webkit-scrollbar-thumb:hover,
+.bgpt-app *::-webkit-scrollbar-thumb:hover {
+  background-color: #525252;
+}
+
+.bgpt-app::-webkit-scrollbar-thumb:active,
+.bgpt-app *::-webkit-scrollbar-thumb:active {
+  background-color: #6a6a6a;
+}
+
+.bgpt-app::-webkit-scrollbar-corner,
+.bgpt-app *::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
 .bgpt-sidebar {
   display: flex;
   flex-direction: column;

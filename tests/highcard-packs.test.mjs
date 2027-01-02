@@ -18,7 +18,7 @@ test("shop packs and their choices are deterministic for string and numeric seed
     assert.deepEqual(rollShopPacks(seed), packs);
 
     for (const pack of packs) {
-      assert.equal(rollPackChoices(pack.id, pack.kind).length, pack.choiceCount);
+      assert.equal(rollPackChoices(pack.id, pack.kind, { choiceCount: pack.choiceCount }).length, pack.choiceCount);
     }
     for (const kind of packKinds) {
       assert.deepEqual(rollPackChoices(seed, kind), rollPackChoices(seed, kind));
@@ -61,10 +61,10 @@ test("standard packs can roll each modifier as well as unmodified cards", () => 
 test("celestial packs can include secret hands once played", () => {
   const playedHand = "five_of_a_kind";
   const seeds = Array.from({ length: 32 }, (_, seed) => seed);
-  assert.ok(seeds.every((seed) => rollPackChoices(seed, "celestial").every(({ secret }) => !secret)));
+  assert.ok(seeds.every((seed) => rollPackChoices(seed, "celestial").every((c) => c.kind === "spectral" ? c.spectralId === "black_hole" : !c.secret)));
   const unlocked = seeds.flatMap((seed) => rollPackChoices(seed, "celestial", { playedHands: [playedHand] }));
   assert.ok(unlocked.some(({ handId }) => handId === playedHand));
-  assert.ok(unlocked.every(({ handId, secret }) => !secret || handId === playedHand));
+  assert.ok(unlocked.every((c) => c.kind === "spectral" ? c.spectralId === "black_hole" : !c.secret || c.handId === playedHand));
 });
 
 test("ante vouchers are deterministic and skip all owned vouchers", () => {

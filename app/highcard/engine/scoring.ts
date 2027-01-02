@@ -21,20 +21,25 @@ import type {
 } from "./types.ts";
 
 /** Apply a Boss Blind debuff check to a card. */
-export function isCardDebuffedByBoss(card: Card, bossBlind?: BossBlindId | null, playedCardIdsThisAnte?: readonly string[]): boolean {
+export function isCardDebuffedByBoss(
+  card: Card,
+  bossBlind?: BossBlindId | null,
+  playedCardIdsThisAnte?: readonly string[],
+  options?: { smeared?: boolean; pareidolia?: boolean },
+): boolean {
   if (bossBlind === "verdant_leaf" || card.debuffed || (bossBlind === "the_pillar" && playedCardIdsThisAnte?.includes(card.id))) return true;
   if (!bossBlind || isStoneCard(card)) return false;
   switch (bossBlind) {
     case "the_window":
-      return cardMatchesSuit(card, "diamonds");
+      return cardMatchesSuit(card, "diamonds", options?.smeared);
     case "the_head":
-      return cardMatchesSuit(card, "hearts");
+      return cardMatchesSuit(card, "hearts", options?.smeared);
     case "the_club":
-      return cardMatchesSuit(card, "clubs");
+      return cardMatchesSuit(card, "clubs", options?.smeared);
     case "the_goad":
-      return cardMatchesSuit(card, "spades");
+      return cardMatchesSuit(card, "spades", options?.smeared);
     case "the_plant":
-      return isFaceCard(card);
+      return isFaceCard(card, options?.pareidolia);
     default:
       return false;
   }
@@ -73,7 +78,6 @@ export function resolveEffectiveJokerId(jokers: Joker[], index: number): JokerId
 /** Jokers whose abilities cannot be copied by Blueprint or Brainstorm. */
 const NON_COPYABLE_JOKERS: ReadonlySet<JokerId> = new Set<JokerId>([
   "chicot",
-  "perkeo",
   "golden_joker",
   "delayed_gratification",
   "faceless_joker",
@@ -88,6 +92,12 @@ const NON_COPYABLE_JOKERS: ReadonlySet<JokerId> = new Set<JokerId>([
   "four_fingers",
   "shortcut",
   "oops_all_6s",
+  "smeared_joker",
+  "pareidolia",
+  "mr_bones",
+  "luchador",
+  "diet_cola",
+  "showman",
 ]);
 
 export type CopyCompatibility = "compatible" | "incompatible" | "none";
@@ -176,15 +186,17 @@ export function evaluateSelection(ctx: Pick<ScoringContext,
   const hasChicot = ctx.jokers.some((j) => !j.disabled && j.id === "chicot");
   const effectiveBoss = hasChicot ? null : ctx.bossBlind;
 
-  // Apply boss debuffs to copies without mutating caller state.
-  const playedCards = ctx.playedCards.map((c) => ({
-    ...c,
-    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
-  }));
   const handOptions = {
     fourFingers: ctx.handOptions?.fourFingers || ctx.jokers.some((j) => !j.disabled && j.id === "four_fingers"),
     shortcut: ctx.handOptions?.shortcut || ctx.jokers.some((j) => !j.disabled && j.id === "shortcut"),
+    smeared: ctx.handOptions?.smeared || ctx.jokers.some((j) => !j.disabled && j.id === "smeared_joker"),
+    pareidolia: ctx.handOptions?.pareidolia || ctx.jokers.some((j) => !j.disabled && j.id === "pareidolia"),
   };
+  // Apply boss debuffs to copies without mutating caller state.
+  const playedCards = ctx.playedCards.map((c) => ({
+    ...c,
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte, handOptions),
+  }));
   const rawHand = evaluateHand(playedCards, handOptions);
   const hand = ctx.jokers.some((j) => !j.disabled && j.id === "splash")
     ? { ...rawHand, scoringCards: playedCards, unscoredCards: [] }
@@ -209,12 +221,13 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
   const { effectiveBoss, playedCards, handOptions, hand, level, baseStats } = selection;
   const heldCards = ctx.heldCards.map((c) => ({
     ...c,
-    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte),
+    debuffed: isCardDebuffedByBoss(c, effectiveBoss, ctx.playedCardIdsThisAnte, handOptions),
   }));
 
   let chips = baseStats.chips;
   let mult = baseStats.mult;
   let moneyEarned = 0;
+  let luckyTriggers = 0;
   const steps: ScoreStep[] = [];
   const shatteredCardIds: string[] = [];
 
@@ -261,8 +274,9 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
     }
   };
 
-  // Pre-compute first face card ID for Photograph.
-  const firstFaceCardId = hand.scoringCards.find((c) => !c.debuffed && isFaceCard(c))?.id ?? null;
+  // Pre-compute first face card ID for Photograph and first scoring card for Hanging Chad.
+  const firstFaceCardId = hand.scoringCards.find((c) => !c.debuffed && isFaceCard(c, handOptions.pareidolia))?.id ?? null;
+  const firstScoringCardId = hand.scoringCards[0]?.id ?? null;
 
   const countCardRetriggers = (card: Card, inHand: boolean): number => {
     if (card.debuffed) return 0;
@@ -274,9 +288,10 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
       if (inHand) {
         if (jId === "mime") triggers += 1;
       } else {
-        if (jId === "sock_and_buskin" && isFaceCard(card)) triggers += 1;
+        if (jId === "sock_and_buskin" && isFaceCard(card, handOptions.pareidolia)) triggers += 1;
         if (jId === "hack" && !isStoneCard(card) && card.rank >= 2 && card.rank <= 5) triggers += 1;
         if (jId === "dusk" && handsRemaining === 1) triggers += 1;
+        if (jId === "hanging_chad" && firstScoringCardId && card.id === firstScoringCardId) triggers += 2;
       }
     }
     return triggers;
@@ -291,25 +306,25 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
 
       switch (jId) {
         case "greedy_joker":
-          if (cardMatchesSuit(card, "diamonds")) {
+          if (cardMatchesSuit(card, "diamonds", handOptions.smeared)) {
             mult += 3;
             push("joker", "mult", joker.instanceId, `${name}: +3 Mult`, 3);
           }
           break;
         case "lusty_joker":
-          if (cardMatchesSuit(card, "hearts")) {
+          if (cardMatchesSuit(card, "hearts", handOptions.smeared)) {
             mult += 3;
             push("joker", "mult", joker.instanceId, `${name}: +3 Mult`, 3);
           }
           break;
         case "wrathful_joker":
-          if (cardMatchesSuit(card, "spades")) {
+          if (cardMatchesSuit(card, "spades", handOptions.smeared)) {
             mult += 3;
             push("joker", "mult", joker.instanceId, `${name}: +3 Mult`, 3);
           }
           break;
         case "gluttonous_joker":
-          if (cardMatchesSuit(card, "clubs")) {
+          if (cardMatchesSuit(card, "clubs", handOptions.smeared)) {
             mult += 3;
             push("joker", "mult", joker.instanceId, `${name}: +3 Mult`, 3);
           }
@@ -321,7 +336,7 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
           }
           break;
         case "scary_face":
-          if (isFaceCard(card)) {
+          if (isFaceCard(card, handOptions.pareidolia)) {
             chips += 30;
             push("joker", "chips", joker.instanceId, `${name}: +30 Chips`, 30);
           }
@@ -359,9 +374,33 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
           }
           break;
         case "business_card":
-          if (isFaceCard(card) && rng() < Math.min(1, probMult / 2)) {
+          if (isFaceCard(card, handOptions.pareidolia) && rng() < Math.min(1, probMult / 2)) {
             moneyEarned += 2;
             push("joker", "money", joker.instanceId, `${name}: +$2`, 2);
+          }
+          break;
+        case "bloodstone":
+          if (cardMatchesSuit(card, "hearts", handOptions.smeared) && rng() < Math.min(1, probMult / 2)) {
+            mult *= 1.5;
+            push("joker", "x_mult", joker.instanceId, `${name}: X1.5 Mult`, 1.5);
+          }
+          break;
+        case "arrowhead":
+          if (cardMatchesSuit(card, "spades", handOptions.smeared)) {
+            chips += 50;
+            push("joker", "chips", joker.instanceId, `${name}: +50 Chips`, 50);
+          }
+          break;
+        case "onyx_agate":
+          if (cardMatchesSuit(card, "clubs", handOptions.smeared)) {
+            mult += 7;
+            push("joker", "mult", joker.instanceId, `${name}: +7 Mult`, 7);
+          }
+          break;
+        case "rough_gem":
+          if (cardMatchesSuit(card, "diamonds", handOptions.smeared)) {
+            moneyEarned += 1;
+            push("joker", "money", joker.instanceId, `${name}: +$1`, 1);
           }
           break;
       }
@@ -403,14 +442,18 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
         mult *= 2;
         push("card", "x_mult", card.id, "Glass X2", 2);
       } else if (card.enhancement === "lucky") {
+        let cardLuckyHit = false;
         if (rng() < Math.min(1, probMult / 5)) {
           mult += 20;
+          cardLuckyHit = true;
           push("card", "mult", card.id, "Lucky +20 Mult", 20);
         }
         if (rng() < Math.min(1, probMult / 15)) {
           moneyEarned += 20;
+          cardLuckyHit = true;
           push("card", "money", card.id, "Lucky +$20", 20);
         }
+        if (cardLuckyHit) luckyTriggers += 1;
       }
 
       // Card edition
@@ -473,7 +516,7 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
 
   // 3. Evaluate Joker slots left-to-right (edition first, then main effect).
   const allHeldDark = heldCards.every(
-    (c) => !isStoneCard(c) && (cardMatchesSuit(c, "spades") || cardMatchesSuit(c, "clubs")),
+    (c) => !isStoneCard(c) && (cardMatchesSuit(c, "spades", handOptions.smeared) || cardMatchesSuit(c, "clubs", handOptions.smeared)),
   );
 
   const has = (target: "pair" | "two_pair" | "three_of_a_kind" | "straight" | "flush" | "four_of_a_kind") =>
@@ -484,14 +527,16 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
     if (joker.disabled) continue;
     const ownName = JOKER_DEFS[joker.id].name;
 
-    // A Joker's own edition always triggers in its own slot (even on Blueprint/Brainstorm).
-    applyEdition("joker", joker.instanceId, ownName, joker.edition);
+    // A Joker's Foil/Holo triggers before its main effect; Polychrome triggers after.
+    if (joker.edition === "foil" || joker.edition === "holographic") {
+      applyEdition("joker", joker.instanceId, ownName, joker.edition);
+    }
 
     const effId = resolvedJokerIds[i];
-    if (!effId) continue;
-    const effName = effId === joker.id ? ownName : `${ownName} (${JOKER_DEFS[effId].name})`;
+    if (effId) {
+      const effName = effId === joker.id ? ownName : `${ownName} (${JOKER_DEFS[effId].name})`;
 
-    switch (effId) {
+      switch (effId) {
       case "joker":
         mult += 4;
         push("joker", "mult", joker.instanceId, `${effName}: +4 Mult`, 4);
@@ -640,7 +685,122 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
           push("joker", "x_mult", joker.instanceId, `${effName}: X3 Mult`, 3);
         }
         break;
+      case "misprint": {
+        const bonus = Math.floor(rng() * 24);
+        if (bonus > 0) {
+          mult += bonus;
+          push("joker", "mult", joker.instanceId, `${effName}: +${bonus} Mult`, bonus);
+        }
+        break;
+      }
+      case "bull": {
+        const bonus = Math.max(0, (ctx.money ?? 0) * 2);
+        if (bonus > 0) {
+          chips += bonus;
+          push("joker", "chips", joker.instanceId, `${effName}: +${bonus} Chips`, bonus);
+        }
+        break;
+      }
+      case "bootstraps": {
+        const bonus = Math.max(0, Math.floor((ctx.money ?? 0) / 5) * 2);
+        if (bonus > 0) {
+          mult += bonus;
+          push("joker", "mult", joker.instanceId, `${effName}: +${bonus} Mult`, bonus);
+        }
+        break;
+      }
+      case "blue_joker": {
+        const bonus = Math.max(0, (ctx.drawPileCount ?? 0) * 2);
+        if (bonus > 0) {
+          chips += bonus;
+          push("joker", "chips", joker.instanceId, `${effName}: +${bonus} Chips`, bonus);
+        }
+        break;
+      }
+      case "stencil": {
+        const stencilCount = resolvedJokerIds.filter((id) => id === "stencil").length;
+        const emptySlots = Math.max(0, (ctx.maxJokers ?? 5) - ctx.jokers.length) + stencilCount;
+        if (emptySlots > 1) {
+          mult *= emptySlots;
+          push("joker", "x_mult", joker.instanceId, `${effName}: X${emptySlots} Mult`, emptySlots);
+        }
+        break;
+      }
+      case "green_joker":
+      case "ride_the_bus":
+      case "spare_trousers": {
+        const bonus = resolveJoker(ctx.jokers, i)?.counter ?? 0;
+        if (bonus > 0) {
+          mult += bonus;
+          push("joker", "mult", joker.instanceId, `${effName}: +${bonus} Mult`, bonus);
+        }
+        break;
+      }
+      case "runner":
+      case "square_joker": {
+        const bonus = resolveJoker(ctx.jokers, i)?.counter ?? 0;
+        if (bonus > 0) {
+          chips += bonus;
+          push("joker", "chips", joker.instanceId, `${effName}: +${bonus} Chips`, bonus);
+        }
+        break;
+      }
+      case "constellation":
+      case "hologram":
+      case "glass_joker":
+      case "lucky_cat": {
+        const step = effId === "constellation" ? 0.1 : effId === "glass_joker" ? 0.75 : 0.25;
+        const rawCounter = resolveJoker(ctx.jokers, i)?.counter ?? 0;
+        const totalCounter = effId === "lucky_cat" ? rawCounter + luckyTriggers : rawCounter;
+        const xMult = Math.round((1 + totalCounter * step) * 100) / 100;
+        if (xMult > 1) {
+          mult *= xMult;
+          push("joker", "x_mult", joker.instanceId, `${effName}: X${xMult} Mult`, xMult);
+        }
+        break;
+      }
+      case "steel_joker": {
+        const xMult = Math.round((1 + (ctx.steelCardCount ?? 0) * 0.2) * 100) / 100;
+        if (xMult > 1) {
+          mult *= xMult;
+          push("joker", "x_mult", joker.instanceId, `${effName}: X${xMult} Mult`, xMult);
+        }
+        break;
+      }
+      case "card_sharp":
+        if (ctx.roundHands?.includes(hand.handId)) {
+          mult *= 3;
+          push("joker", "x_mult", joker.instanceId, `${effName}: X3 Mult`, 3);
+        }
+        break;
+      case "driver_license":
+        if ((ctx.enhancedCardCount ?? 0) >= 16) {
+          mult *= 3;
+          push("joker", "x_mult", joker.instanceId, `${effName}: X3 Mult`, 3);
+        }
+        break;
+      }
     }
+
+    if (joker.edition === "polychrome") {
+      applyEdition("joker", joker.instanceId, ownName, "polychrome");
+    }
+  }
+
+  // Observatory voucher: each held Planet matching the played hand gives X1.5 Mult.
+  for (const planetHandId of ctx.observatoryHandIds ?? []) {
+    if (planetHandId === hand.handId) {
+      mult *= 1.5;
+      push("consumable", "x_mult", "observatory", "Observatory: X1.5 Mult", 1.5);
+    }
+  }
+
+  // Plasma Deck balances Chips and Mult at the final scoring step.
+  if (ctx.plasmaDeck) {
+    const balanced = Math.floor((chips + mult) / 2);
+    chips = balanced;
+    mult = balanced;
+    push("hand", "boss_mod", "plasma", `Plasma Deck: Balanced to ${balanced}`, balanced);
   }
 
   return {
@@ -653,6 +813,7 @@ export function scoreHand(ctx: ScoringContext): ScoringResult {
     total: Math.floor(chips * mult),
     moneyEarned,
     shatteredCardIds,
+    luckyTriggers,
     steps,
   };
 }

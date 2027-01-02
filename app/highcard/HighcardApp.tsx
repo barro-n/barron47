@@ -17,7 +17,9 @@ import { createSeededRng, generateRunSeed, shuffle } from "@/app/highcard/engine
 import {
   activeBoss as getActiveBoss,
   forcedCardId,
+  addCardToDeck,
   applyEndOfRoundWithJokers,
+  applyPackPlanet,
   applySpectralEffect,
   applyTarotCard,
   buyAndUseShopConsumable,
@@ -121,16 +123,37 @@ function sortCards(cards: Card[], mode: "rank" | "suit"): Card[] {
 
 function getJokerDisplayDescription(
   jokerId: JokerId,
-  jokers: RunState["jokers"],
-  handLevels: RunState["handLevels"],
+  run: RunState,
 ): string {
   const base = JOKER_DEFS[jokerId].description;
   if (jokerId === "abstract_joker") {
-    return `${base} (Currently +${jokers.length * 3} Mult)`;
+    return `${base} (Currently +${run.jokers.length * 3} Mult)`;
   }
   if (jokerId === "satellite") {
-    const leveledHands = Object.values(handLevels).filter((lv) => lv > 1).length;
+    const leveledHands = run.planetTypesUsed?.length ?? Object.values(run.handLevels).filter((lv) => lv > 1).length;
     return `${base} (Currently +$${leveledHands})`;
+  }
+  if (jokerId === "bull") {
+    return `${base} (Currently +${Math.max(0, run.money * 2)} Chips)`;
+  }
+  if (jokerId === "bootstraps") {
+    return `${base} (Currently +${Math.max(0, Math.floor(run.money / 5) * 2)} Mult)`;
+  }
+  if (jokerId === "blue_joker") {
+    return `${base} (Currently +${run.drawPile.length * 2} Chips)`;
+  }
+  if (jokerId === "stencil") {
+    const stencilCount = run.jokers.filter((j) => !j.disabled && j.id === "stencil").length;
+    const empty = Math.max(0, getMaxJokers(run) - run.jokers.length) + stencilCount;
+    return `${base} (Currently X${Math.max(1, empty)})`;
+  }
+  if (jokerId === "steel_joker") {
+    const steelCount = [...run.hand, ...run.drawPile, ...run.discardPile].filter((c) => c.enhancement === "steel").length;
+    return `${base} (Currently X${Math.round((1 + steelCount * 0.2) * 100) / 100})`;
+  }
+  if (jokerId === "driver_license") {
+    const enhancedCount = [...run.hand, ...run.drawPile, ...run.discardPile].filter((c) => c.enhancement !== "none").length;
+    return `${base} (${enhancedCount}/16)`;
   }
   return base;
 }
@@ -288,6 +311,7 @@ export default function HighcardApp() {
   const [openPack, setOpenPack] = useState<{
     offer: PackOffer;
     choices: Array<ShopOffer | Card>;
+    picksRemaining: number;
     packCards?: Card[];
     packSelectedIds?: string[];
     result?: {
@@ -1157,14 +1181,20 @@ export default function HighcardApp() {
   }, [run.phase, run.shopVoucher, run.seed, run.ante, ownedVouchers]);
 
   const launchPack = (pack: PackOffer, state: RunState) => {
+    const mostPlayedHand = getOxPenalizedHands(state.handCounts)[0] ?? "high_card";
     const choices = rollPackChoices(
       `${state.seed}-${state.ante}-${state.blind}-${pack.id}`,
       pack.kind,
       {
+        choiceCount: pack.choiceCount,
         playedHands: Object.keys(state.handCounts) as HandId[],
+        mostPlayedHand,
         ownedJokers: state.jokers.map((joker) => joker.id),
         ownedConsumables: state.consumables,
+        vouchers: state.ownedVouchers,
         grosMichelExtinct: state.grosMichelExtinct,
+        stake: state.stake,
+        showman: state.jokers.some((j) => !j.disabled && j.id === "showman"),
       },
     );
     const packRng = createSeededRng(JSON.stringify([state.seed, state.ante, state.blind, pack.id, "hand"]));
@@ -1172,7 +1202,7 @@ export default function HighcardApp() {
       pack.kind === "arcana" || pack.kind === "spectral"
         ? shuffle([...state.hand, ...state.drawPile, ...state.discardPile], packRng).slice(0, getMaxHandSize(state))
         : undefined;
-    setOpenPack({ offer: pack, choices, packCards, packSelectedIds: [] });
+    setOpenPack({ offer: pack, choices, picksRemaining: pack.pickCount ?? 1, packCards, packSelectedIds: [] });
     setPackMinimized(false);
     if (soundOn) highcardAudio.packTear();
   };
@@ -1211,10 +1241,14 @@ export default function HighcardApp() {
         ...choice,
         id: `${choice.suit}-${choice.rank}-std-${run.ante}-${totalCards + 1}`,
       };
-      const next = { ...run, drawPile: [...run.drawPile, uniqueCard] };
+      const next = addCardToDeck(run, uniqueCard);
       setRun(next);
       setStatusBanner(`Added ${formatRank(choice.rank)} of ${choice.suit} to deck!`);
-      closePackAndCheckQueue(next);
+      if ((openPack?.picksRemaining ?? 1) > 1) {
+        setOpenPack((prev) => prev ? { ...prev, picksRemaining: prev.picksRemaining - 1, choices: prev.choices.filter((c) => c !== choice) } : prev);
+      } else {
+        closePackAndCheckQueue(next);
+      }
       if (soundOn) highcardAudio.roundClear();
       return;
     }
@@ -1232,25 +1266,25 @@ export default function HighcardApp() {
             instanceId: `pk-${run.ante}-${run.blind}-${run.jokers.length}-${choice.id}`,
             id: choice.jokerId,
             edition: choice.edition,
-            sellValue: Math.max(1, Math.floor(choice.cost / 2)),
+            sellValue: choice.rental ? 1 : Math.max(1, Math.floor(choice.cost / 2)),
+            ...(choice.eternal ? { eternal: true } : {}),
+            ...(choice.perishable ? { perishable: true, perishTally: choice.perishTally ?? 5 } : {}),
+            ...(choice.rental ? { rental: true } : {}),
           },
         ],
       };
       setRun(next);
       setStatusBanner(`Added ${choice.name}!`);
-      closePackAndCheckQueue(next);
+      if ((openPack?.picksRemaining ?? 1) > 1) {
+        setOpenPack((prev) => prev ? { ...prev, picksRemaining: prev.picksRemaining - 1, choices: prev.choices.filter((c) => c !== choice) } : prev);
+      } else {
+        closePackAndCheckQueue(next);
+      }
       if (soundOn) highcardAudio.roundClear();
       return;
     }
     if (choice.kind === "planet") {
-      const next: RunState = {
-        ...run,
-        lastUsedConsumable: choice,
-        handLevels: {
-          ...run.handLevels,
-          [choice.handId]: (run.handLevels[choice.handId] ?? 1) + 1,
-        },
-      };
+      const next = applyPackPlanet(run, choice.handId, choice);
       setRun(next);
       if (!run.isSeeded) {
         setCollection((prev) => {
@@ -1260,7 +1294,11 @@ export default function HighcardApp() {
         });
       }
       setStatusBanner(`${choice.name}: ${HAND_TABLE[choice.handId].name} leveled up!`);
-      closePackAndCheckQueue(next);
+      if ((openPack?.picksRemaining ?? 1) > 1) {
+        setOpenPack((prev) => prev ? { ...prev, picksRemaining: prev.picksRemaining - 1, choices: prev.choices.filter((c) => c !== choice) } : prev);
+      } else {
+        closePackAndCheckQueue(next);
+      }
       if (soundOn) highcardAudio.roundClear();
       return;
     }
@@ -1290,6 +1328,8 @@ export default function HighcardApp() {
         prev
           ? {
               ...prev,
+              picksRemaining: Math.max(0, prev.picksRemaining - 1),
+              choices: prev.choices.filter((c) => c !== choice),
               packSelectedIds: [],
               result: {
                 title: choice.name,
@@ -1350,6 +1390,8 @@ export default function HighcardApp() {
         prev
           ? {
               ...prev,
+              picksRemaining: Math.max(0, prev.picksRemaining - 1),
+              choices: prev.choices.filter((c) => c !== choice),
               packSelectedIds: [],
               result: {
                 title: choice.name,
@@ -1380,7 +1422,7 @@ export default function HighcardApp() {
   const rerollPrice = run.shop
     ? run.freeRerolls > 0
       ? 0
-      : getRerollCost(run.shop.paidRerolls, getRerollDiscount(run))
+      : getRerollCost(run.shop.paidRerolls, getRerollDiscount(run), run.shop.d6Active ? 0 : 5)
     : 5;
 
   const updateAudio = (nextSfx: number, nextMusic: number) => {
@@ -2332,14 +2374,26 @@ export default function HighcardApp() {
                           </span>
                         )}
                         <div className="hc-joker-name">{def.name}</div>
+                        {(joker.eternal || joker.perishable || joker.rental) && (
+                          <div style={{ display: "flex", gap: "3px", flexWrap: "wrap", justifyContent: "center" }}>
+                            {joker.eternal && <span className="hc-compat-badge incompatible" style={{ fontSize: "8px" }}>Eternal</span>}
+                            {joker.perishable && <span className="hc-compat-badge incompatible" style={{ fontSize: "8px" }}>Perish {joker.perishTally ?? 0}/5</span>}
+                            {joker.rental && <span className="hc-compat-badge compatible" style={{ fontSize: "8px" }}>Rental -$3</span>}
+                          </div>
+                        )}
                         {joker.disabled && (
                           <span className="hc-joker-disabled-badge">Disabled</span>
                         )}
                         <div className="hc-joker-desc">
-                          {getJokerDisplayDescription(joker.id, run.jokers, run.handLevels)}
+                          {getJokerDisplayDescription(joker.id, run)}
                           {joker.id === "yorick" && ` X${1 + (joker.counter ?? 0)} · ${joker.discardProgress ?? 0}/23`}
                           {joker.id === "canio" && ` X${1 + (joker.counter ?? 0)}`}
                           {joker.id === "rocket" && ` (+$${1 + 2 * (joker.counter ?? 0)})`}
+                          {(joker.id === "green_joker" || joker.id === "ride_the_bus" || joker.id === "spare_trousers") && ` (+${joker.counter ?? 0} Mult)`}
+                          {(joker.id === "runner" || joker.id === "square_joker") && ` (+${joker.counter ?? 0} Chips)`}
+                          {joker.id === "constellation" && ` (X${Math.round((1 + (joker.counter ?? 0) * 0.1) * 100) / 100})`}
+                          {(joker.id === "hologram" || joker.id === "lucky_cat") && ` (X${Math.round((1 + (joker.counter ?? 0) * 0.25) * 100) / 100})`}
+                          {joker.id === "glass_joker" && ` (X${Math.round((1 + (joker.counter ?? 0) * 0.75) * 100) / 100})`}
                         </div>
                         {(joker.id === "blueprint" || joker.id === "brainstorm") && (() => {
                           const compat = getCopyCompatibility(run.jokers, idx);
@@ -2372,13 +2426,13 @@ export default function HighcardApp() {
                         type="button"
                         className="hc-joker-sell"
                         style={{ flex: 1 }}
-                        disabled={isScoring}
+                        disabled={isScoring || Boolean(joker.eternal)}
                         onClick={() => {
                           setRun((prev) => sellJoker(prev, joker.instanceId));
                           if (soundOn) highcardAudio.sell();
                         }}
                       >
-                        Sell ${joker.sellValue}
+                        {joker.eternal ? "Eternal" : `Sell $${joker.sellValue}`}
                       </button>
                       {idx < run.jokers.length - 1 && (
                         <button
@@ -2735,6 +2789,13 @@ export default function HighcardApp() {
                           size={34}
                         />
                         <div className="hc-joker-name">{offer.name}</div>
+                        {offer.kind === "joker" && (offer.eternal || offer.perishable || offer.rental) && (
+                          <div style={{ display: "flex", gap: "3px", flexWrap: "wrap", justifyContent: "center" }}>
+                            {offer.eternal && <span className="hc-compat-badge incompatible" style={{ fontSize: "8px" }}>Eternal</span>}
+                            {offer.perishable && <span className="hc-compat-badge incompatible" style={{ fontSize: "8px" }}>Perishable</span>}
+                            {offer.rental && <span className="hc-compat-badge compatible" style={{ fontSize: "8px" }}>Rental</span>}
+                          </div>
+                        )}
                         <div className="hc-joker-desc">{desc}</div>
                         <div style={{ display: "flex", gap: "4px", width: "100%", flexWrap: "wrap" }}>
                           <button
@@ -3207,7 +3268,7 @@ export default function HighcardApp() {
               <strong>
                 {openPack.result
                   ? `${openPack.result.title} · Result`
-                  : `${openPack.offer.name} · Pick 1`}
+                  : `${openPack.offer.name} · Pick ${openPack.picksRemaining}`}
               </strong>
               <div style={{ display: "flex", gap: "6px" }}>
                 {!openPack.result && (openPack.offer.kind === "buffoon" || openPack.offer.kind === "standard") && (
@@ -3224,7 +3285,15 @@ export default function HighcardApp() {
                   <button
                     type="button"
                     className="hc-btn-play sm"
-                    onClick={() => closePackAndCheckQueue(run)}
+                    onClick={() => {
+                      if (openPack.picksRemaining > 0 && openPack.choices.length > 0) {
+                        const destroyed = new Set(openPack.result?.destroyedIds ?? []);
+                        const nextCards = openPack.result?.cards.filter((c) => !destroyed.has(c.id));
+                        setOpenPack((prev) => prev ? { ...prev, result: undefined, packCards: nextCards ?? prev.packCards } : prev);
+                      } else {
+                        closePackAndCheckQueue(run);
+                      }
+                    }}
                   >
                     Continue
                   </button>

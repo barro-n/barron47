@@ -1,18 +1,22 @@
 import { createStandardDeck, JOKER_DEFS } from "./content.ts";
 import { createSeededRng, pickRandom, shuffle } from "./rng.ts";
-import { PLANET_DEFS, TAROT_DEFS, type ConsumableOffer, type ShopOffer } from "./shop.ts";
+import { EDITION_COST, PLANET_DEFS, rollEdition, rollJokerStickers, TAROT_DEFS, type ConsumableOffer, type ShopOffer } from "./shop.ts";
 import { SPECTRAL_DEFS } from "./spectral.ts";
-import type { Card, Edition, Enhancement, HandId, JokerDef, JokerId, Seal } from "./types.ts";
+import type { Card, Enhancement, HandId, JokerDef, JokerId, Seal, StakeId } from "./types.ts";
 
 export type PackKind = "arcana" | "celestial" | "buffoon" | "standard" | "spectral";
+
+export type PackVariant = "normal" | "jumbo" | "mega";
 
 export type PackOffer = {
   id: string;
   kind: PackKind;
+  variant?: PackVariant;
   name: string;
   cost: number;
   description: string;
   choiceCount: number;
+  pickCount?: number;
 };
 
 export type VoucherId =
@@ -108,31 +112,42 @@ const PACK_DEFS: Record<PackKind, Omit<PackOffer, "id">> = {
 const ENHANCEMENTS: readonly Exclude<Enhancement, "none">[] = [
   "bonus", "mult", "wild", "glass", "steel", "stone", "gold", "lucky",
 ];
-const CARD_EDITIONS: readonly Exclude<Edition, "base" | "negative">[] = ["foil", "holographic", "polychrome"];
 const SEALS: readonly Exclude<Seal, "none">[] = ["gold", "red", "blue", "purple"];
 
 function discountPrice(cost: number, discount: number): number {
   return Math.max(1, Math.floor(cost * (1 - discount)));
 }
 
-const PACK_WEIGHTS: Record<PackKind, number> = {
-  arcana: 4,
-  celestial: 4,
-  standard: 4,
-  buffoon: 3,
-  spectral: 1,
-};
+type PackTemplate = Omit<PackOffer, "id"> & { weight: number };
+
+const SHOP_PACK_VARIANTS: readonly PackTemplate[] = [
+  { kind: "arcana", variant: "normal", name: "Arcana Pack", cost: 4, description: "Choose 1 of up to 3 Tarot cards.", choiceCount: 3, pickCount: 1, weight: 4 },
+  { kind: "arcana", variant: "jumbo", name: "Jumbo Arcana Pack", cost: 6, description: "Choose 1 of up to 5 Tarot cards.", choiceCount: 5, pickCount: 1, weight: 2 },
+  { kind: "arcana", variant: "mega", name: "Mega Arcana Pack", cost: 8, description: "Choose 2 of up to 5 Tarot cards.", choiceCount: 5, pickCount: 2, weight: 0.5 },
+  { kind: "celestial", variant: "normal", name: "Celestial Pack", cost: 4, description: "Choose 1 of up to 3 Planet cards.", choiceCount: 3, pickCount: 1, weight: 4 },
+  { kind: "celestial", variant: "jumbo", name: "Jumbo Celestial Pack", cost: 6, description: "Choose 1 of up to 5 Planet cards.", choiceCount: 5, pickCount: 1, weight: 2 },
+  { kind: "celestial", variant: "mega", name: "Mega Celestial Pack", cost: 8, description: "Choose 2 of up to 5 Planet cards.", choiceCount: 5, pickCount: 2, weight: 0.5 },
+  { kind: "standard", variant: "normal", name: "Standard Pack", cost: 4, description: "Choose 1 of up to 3 Playing cards.", choiceCount: 3, pickCount: 1, weight: 4 },
+  { kind: "standard", variant: "jumbo", name: "Jumbo Standard Pack", cost: 6, description: "Choose 1 of up to 5 Playing cards.", choiceCount: 5, pickCount: 1, weight: 2 },
+  { kind: "standard", variant: "mega", name: "Mega Standard Pack", cost: 8, description: "Choose 2 of up to 5 Playing cards.", choiceCount: 5, pickCount: 2, weight: 0.5 },
+  { kind: "buffoon", variant: "normal", name: "Buffoon Pack", cost: 4, description: "Choose 1 of up to 2 Joker cards.", choiceCount: 2, pickCount: 1, weight: 1.2 },
+  { kind: "buffoon", variant: "jumbo", name: "Jumbo Buffoon Pack", cost: 6, description: "Choose 1 of up to 4 Joker cards.", choiceCount: 4, pickCount: 1, weight: 0.6 },
+  { kind: "buffoon", variant: "mega", name: "Mega Buffoon Pack", cost: 8, description: "Choose 2 of up to 4 Joker cards.", choiceCount: 4, pickCount: 2, weight: 0.15 },
+  { kind: "spectral", variant: "normal", name: "Spectral Pack", cost: 4, description: "Choose 1 of up to 2 Spectral cards.", choiceCount: 2, pickCount: 1, weight: 0.6 },
+  { kind: "spectral", variant: "jumbo", name: "Jumbo Spectral Pack", cost: 6, description: "Choose 1 of up to 4 Spectral cards.", choiceCount: 4, pickCount: 1, weight: 0.3 },
+  { kind: "spectral", variant: "mega", name: "Mega Spectral Pack", cost: 8, description: "Choose 2 of up to 4 Spectral cards.", choiceCount: 4, pickCount: 2, weight: 0.07 },
+];
 
 export function rollShopPacks(seed: string | number, options: { discount?: number } = {}): PackOffer[] {
   const rng = createSeededRng(JSON.stringify(["packs", seed]));
-  const pool = Object.values(PACK_DEFS);
-  const picked: Array<Omit<PackOffer, "id">> = [];
+  const pool = [...SHOP_PACK_VARIANTS];
+  const picked: PackTemplate[] = [];
   for (let slot = 0; slot < 2 && pool.length > 0; slot++) {
-    const totalWeight = pool.reduce((sum, pack) => sum + PACK_WEIGHTS[pack.kind], 0);
+    const totalWeight = pool.reduce((sum, pack) => sum + pack.weight, 0);
     let roll = rng() * totalWeight;
     let idx = pool.length - 1;
     for (let i = 0; i < pool.length; i++) {
-      roll -= PACK_WEIGHTS[pool[i].kind];
+      roll -= pool[i].weight;
       if (roll < 0) {
         idx = i;
         break;
@@ -141,10 +156,15 @@ export function rollShopPacks(seed: string | number, options: { discount?: numbe
     const [chosen] = pool.splice(idx, 1);
     picked.push(chosen);
   }
-  return picked.map((pack) => ({
-    ...pack,
-    id: JSON.stringify(["pack", seed, pack.kind]),
+  return picked.map((pack, slot) => ({
+    kind: pack.kind,
+    variant: pack.variant,
+    name: pack.name,
     cost: discountPrice(pack.cost, options.discount ?? 0),
+    description: pack.description,
+    choiceCount: pack.choiceCount,
+    pickCount: pack.pickCount,
+    id: JSON.stringify(["pack", seed, pack.kind, pack.variant, slot]),
   }));
 }
 
@@ -152,25 +172,47 @@ export function rollPackChoices(
   seed: string | number,
   kind: PackKind,
   options: {
+    choiceCount?: number;
     playedHands?: readonly HandId[];
+    mostPlayedHand?: HandId;
     ownedJokers?: readonly JokerId[];
     ownedConsumables?: readonly ConsumableOffer[];
+    vouchers?: readonly VoucherId[];
     grosMichelExtinct?: boolean;
+    stake?: StakeId;
+    showman?: boolean;
   } = {},
 ): Array<ShopOffer | Card> {
   const rng = createSeededRng(JSON.stringify(["pack-choices", seed, kind]));
-  const { choiceCount } = PACK_DEFS[kind];
+  const choiceCount = options.choiceCount ?? PACK_DEFS[kind].choiceCount;
+  const vouchers = options.vouchers ?? [];
+  const editionRate = vouchers.includes("glow_up") ? 4 : vouchers.includes("hone") ? 2 : 1;
   const choiceId = (slot: number) => JSON.stringify(["pack-choice", seed, kind, slot]);
 
+  const allowDupes = Boolean(options.showman);
   switch (kind) {
     case "arcana": {
-      const tarots = TAROT_DEFS.filter(
-        (tarot) => !options.ownedConsumables?.some((card) => card.kind === "tarot" && card.tarotId === tarot.tarotId),
+      const tarots = shuffle(
+        TAROT_DEFS.filter(
+          (tarot) => allowDupes || !options.ownedConsumables?.some((card) => card.kind === "tarot" && card.tarotId === tarot.tarotId),
+        ),
+        rng,
+      );
+      const regularSpectrals = shuffle(
+        SPECTRAL_DEFS.filter(
+          (s) => !s.secret && (allowDupes || !options.ownedConsumables?.some((card) => card.kind === "spectral" && card.spectralId === s.spectralId)),
+        ),
+        rng,
       );
       const soulDef = SPECTRAL_DEFS.find((s) => s.spectralId === "soul");
-      return shuffle(tarots, rng).slice(0, choiceCount).map((tarot, slot) => {
-        if (soulDef && rng() < 0.003) {
-          return {
+      const hasOmenGlobe = vouchers.includes("omen_globe");
+      let soulRolled = false;
+      const results: Array<ShopOffer | Card> = [];
+
+      for (let slot = 0; slot < choiceCount; slot++) {
+        if (!soulRolled && soulDef && rng() < 0.003) {
+          soulRolled = true;
+          results.push({
             kind: "spectral" as const,
             id: choiceId(slot),
             spectralId: soulDef.spectralId,
@@ -178,61 +220,172 @@ export function rollPackChoices(
             cost: soulDef.cost,
             description: soulDef.description,
             secret: true,
-          };
+          });
+          continue;
         }
-        return { ...tarot, effect: { ...tarot.effect }, kind: "tarot" as const, id: choiceId(slot) };
-      });
+        if (hasOmenGlobe && regularSpectrals.length > 0 && rng() < 0.2) {
+          const spec = regularSpectrals.shift()!;
+          results.push({
+            kind: "spectral" as const,
+            id: choiceId(slot),
+            spectralId: spec.spectralId,
+            name: spec.name,
+            cost: spec.cost,
+            description: spec.description,
+            secret: spec.secret,
+          });
+          continue;
+        }
+        const tarot = tarots.shift();
+        if (!tarot) break;
+        results.push({ ...tarot, effect: { ...tarot.effect }, kind: "tarot" as const, id: choiceId(slot) });
+      }
+      return results;
     }
     case "celestial": {
       const planets = PLANET_DEFS.filter(
         (planet) =>
           (!planet.secret || options.playedHands?.includes(planet.handId)) &&
-          !options.ownedConsumables?.some((card) => card.kind === "planet" && card.handId === planet.handId),
+          (allowDupes || !options.ownedConsumables?.some((card) => card.kind === "planet" && card.handId === planet.handId)),
       );
-      return shuffle(planets, rng).slice(0, choiceCount).map((planet, slot) => ({
-        ...planet, kind: "planet", id: choiceId(slot),
-      }));
+      const blackHoleDef = SPECTRAL_DEFS.find((s) => s.spectralId === "black_hole");
+      const results: ShopOffer[] = [];
+      let blackHoleRolled = false;
+
+      let telescopeUsed = false;
+      if (vouchers.includes("telescope")) {
+        const targetHand = options.mostPlayedHand ?? "high_card";
+        const idx = planets.findIndex((p) => p.handId === targetHand);
+        if (idx >= 0) {
+          const [p] = planets.splice(idx, 1);
+          results.push({ ...p, kind: "planet", id: choiceId(0) });
+          telescopeUsed = true;
+        } else {
+          const fallback = PLANET_DEFS.find((p) => p.handId === targetHand);
+          if (fallback) {
+            results.push({ ...fallback, kind: "planet", id: choiceId(0) });
+            telescopeUsed = true;
+          }
+        }
+      }
+
+      const shuffled = shuffle(planets, rng);
+      for (let slot = telescopeUsed ? 1 : 0; slot < choiceCount; slot++) {
+        if (!blackHoleRolled && blackHoleDef && rng() < 0.003) {
+          blackHoleRolled = true;
+          results.push({
+            kind: "spectral" as const,
+            id: choiceId(slot),
+            spectralId: blackHoleDef.spectralId,
+            name: blackHoleDef.name,
+            cost: blackHoleDef.cost,
+            description: blackHoleDef.description,
+            secret: true,
+          });
+          continue;
+        }
+        const planet = shuffled.shift();
+        if (!planet) break;
+        results.push({ ...planet, kind: "planet", id: choiceId(slot) });
+      }
+      return results;
     }
     case "buffoon": {
-      const jokers = Object.values(JOKER_DEFS).filter(
+      const pool = Object.values(JOKER_DEFS).filter(
         (joker): joker is JokerDef & { rarity: Exclude<JokerDef["rarity"], "legendary"> } =>
           joker.rarity !== "legendary" &&
           (joker.id !== "cavendish" || options.grosMichelExtinct === true) &&
           (joker.id !== "gros_michel" || options.grosMichelExtinct !== true) &&
-          !options.ownedJokers?.includes(joker.id),
+          (allowDupes || !options.ownedJokers?.includes(joker.id)),
       );
-      return shuffle(jokers, rng).slice(0, choiceCount).map((joker, slot) => {
-        const edRoll = rng();
-        const edition: Edition = edRoll < 0.003 ? "negative" : edRoll < 0.006 ? "polychrome" : edRoll < 0.02 ? "holographic" : edRoll < 0.04 ? "foil" : "base";
+      const results: ShopOffer[] = [];
+      for (let slot = 0; slot < choiceCount && pool.length > 0; slot++) {
+        const roll = rng();
+        const rarity = roll < 0.70 ? "common" : roll < 0.95 ? "uncommon" : "rare";
+        const matching = pool.filter((j) => j.rarity === rarity);
+        const joker = pickRandom(matching.length > 0 ? matching : pool, rng);
+        pool.splice(pool.indexOf(joker), 1);
+        const edition = rollEdition(rng, editionRate);
+        const stickers = rollJokerStickers(rng, options.stake, joker.id);
+        results.push({
+          kind: "joker",
+          id: choiceId(slot),
+          jokerId: joker.id,
+          name: joker.name,
+          rarity: joker.rarity,
+          edition,
+          cost: stickers.rental ? 1 : joker.cost + EDITION_COST[edition],
+          ...stickers,
+        });
+      }
+      return results;
+    }
+    case "standard": {
+      const deck = createStandardDeck();
+      return Array.from({ length: choiceCount }, (_, slot) => {
+        const base = pickRandom(deck, rng);
+        const rolledEdition = rollEdition(rng, editionRate, false);
         return {
-          kind: "joker", id: choiceId(slot), jokerId: joker.id,
-          name: joker.name, rarity: joker.rarity, edition, cost: joker.cost,
+          ...base,
+          id: choiceId(slot),
+          enhancement: rng() < 0.4 ? pickRandom(ENHANCEMENTS, rng) : "none",
+          edition: rolledEdition === "negative" ? "base" : rolledEdition,
+          seal: rng() < 0.2 ? pickRandom(SEALS, rng) : "none",
         };
       });
     }
-    case "standard":
-      return shuffle(createStandardDeck(), rng).slice(0, choiceCount).map((card, slot) => ({
-        ...card,
-        id: choiceId(slot),
-        enhancement: rng() < 0.4 ? pickRandom(ENHANCEMENTS, rng) : "none",
-        edition: rng() < 0.08 ? pickRandom(CARD_EDITIONS, rng) : "base",
-        seal: rng() < 0.2 ? pickRandom(SEALS, rng) : "none",
-      }));
     case "spectral": {
-      const regular = SPECTRAL_DEFS.filter((s) => !s.secret);
+      const regular = shuffle(
+        SPECTRAL_DEFS.filter(
+          (s) => !s.secret && (allowDupes || !options.ownedConsumables?.some((card) => card.kind === "spectral" && card.spectralId === s.spectralId)),
+        ),
+        rng,
+      );
       const soulDef = SPECTRAL_DEFS.find((s) => s.spectralId === "soul");
-      return shuffle(regular, rng).slice(0, choiceCount).map((spec, slot) => {
-        const chosen = soulDef && rng() < 0.003 ? soulDef : spec;
-        return {
+      const blackHoleDef = SPECTRAL_DEFS.find((s) => s.spectralId === "black_hole");
+      let soulRolled = false;
+      let blackHoleRolled = false;
+      const results: ShopOffer[] = [];
+      for (let slot = 0; slot < choiceCount; slot++) {
+        if (!soulRolled && soulDef && rng() < 0.003) {
+          soulRolled = true;
+          results.push({
+            kind: "spectral" as const,
+            id: choiceId(slot),
+            spectralId: soulDef.spectralId,
+            name: soulDef.name,
+            cost: soulDef.cost,
+            description: soulDef.description,
+            secret: soulDef.secret,
+          });
+          continue;
+        }
+        if (!blackHoleRolled && blackHoleDef && rng() < 0.003) {
+          blackHoleRolled = true;
+          results.push({
+            kind: "spectral" as const,
+            id: choiceId(slot),
+            spectralId: blackHoleDef.spectralId,
+            name: blackHoleDef.name,
+            cost: blackHoleDef.cost,
+            description: blackHoleDef.description,
+            secret: blackHoleDef.secret,
+          });
+          continue;
+        }
+        const spec = regular.shift();
+        if (!spec) break;
+        results.push({
           kind: "spectral" as const,
           id: choiceId(slot),
-          spectralId: chosen.spectralId,
-          name: chosen.name,
-          cost: chosen.cost,
-          description: chosen.description,
-          secret: chosen.secret,
-        };
-      });
+          spectralId: spec.spectralId,
+          name: spec.name,
+          cost: spec.cost,
+          description: spec.description,
+          secret: spec.secret,
+        });
+      }
+      return results;
     }
   }
 }

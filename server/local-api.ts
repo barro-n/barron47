@@ -22,12 +22,12 @@ import {
 } from "../app/dm/engine/lobby-store";
 import {
   evaluateGuess,
-  getDailyWordlePuzzle,
   isValidWordleDate,
   NORMALIZED_WORDLE_ANSWERS,
 } from "../app/lib/wordle";
+import { getServerDailyWordlePuzzle } from "../app/lib/wordle-server";
 import { validateBeeGuess } from "../app/lib/spelling-bee";
-import { getServerDailySpellingBeePuzzle } from "../app/lib/spelling-bee-server";
+import { getServerDailySpellingBeePuzzleAsync } from "../app/lib/spelling-bee-server";
 import {
   checkCrosswordCells,
   isValidCrosswordDate,
@@ -987,20 +987,23 @@ export function handleLocalContentRequest(
     return;
   }
 
-  // 5b-wordle. Daily Wordle API (deterministic UTC daily word; never leaks the answer before completion)
+  // 5b-wordle. Daily Wordle API (NYT v2 synced at midnight America/Chicago; fallback to deterministic word; never leaks answer)
   if (url.pathname === "/api/wordle/today" && req.method === "GET") {
     const requestedDate = url.searchParams.get("date");
-    const puzzle = getDailyWordlePuzzle(requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined);
-    sendJson(
-      res,
-      200,
-      {
-        date: puzzle.date,
-        puzzleNumber: puzzle.puzzleNumber,
-        wordLength: 5,
-      },
-      { "Cache-Control": "no-store" },
-    );
+    void getServerDailyWordlePuzzle(requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined)
+      .then((puzzle) => {
+        sendJson(
+          res,
+          200,
+          {
+            date: puzzle.date,
+            puzzleNumber: puzzle.puzzleNumber,
+            wordLength: 5,
+          },
+          { "Cache-Control": "no-store" },
+        );
+      })
+      .catch(() => sendJson(res, 500, { error: "Could not load daily Wordle puzzle." }));
     return;
   }
 
@@ -1011,7 +1014,7 @@ export function handleLocalContentRequest(
       return;
     }
     void readRequestBody(req, 4 * 1024)
-      .then((buf) => {
+      .then(async (buf) => {
         const body = JSON.parse(buf.toString("utf8") || "{}") as {
           guess?: unknown;
           date?: unknown;
@@ -1027,7 +1030,7 @@ export function handleLocalContentRequest(
           return;
         }
         const dateParam = typeof body.date === "string" && isValidWordleDate(body.date) ? body.date : undefined;
-        const puzzle = getDailyWordlePuzzle(dateParam);
+        const puzzle = await getServerDailyWordlePuzzle(dateParam);
         const states = evaluateGuess(guess, puzzle.word);
         const solved = guess === puzzle.word;
         const attempt = typeof body.attempt === "number" && Number.isFinite(body.attempt) ? Math.floor(body.attempt) : 1;
@@ -1056,25 +1059,28 @@ export function handleLocalContentRequest(
     return;
   }
 
-  // 5b-spelling-bee. Daily Spelling Bee API (deterministic UTC daily puzzle; never leaks word list)
+  // 5b-spelling-bee. Daily Spelling Bee API (NYT synced at midnight America/Chicago; fallback to 365-puzzle bank; never leaks word list)
   if (url.pathname === "/api/spelling-bee/today" && req.method === "GET") {
     const requestedDate = url.searchParams.get("date");
-    const puzzle = getServerDailySpellingBeePuzzle(
+    void getServerDailySpellingBeePuzzleAsync(
       requestedDate && isValidWordleDate(requestedDate) ? requestedDate : undefined,
-    );
-    sendJson(
-      res,
-      200,
-      {
-        date: puzzle.date,
-        puzzleNumber: puzzle.puzzleNumber,
-        centerLetter: puzzle.centerLetter,
-        outerLetters: puzzle.outerLetters,
-        maxScore: puzzle.maxScore,
-        wordCount: puzzle.words.length,
-      },
-      { "Cache-Control": "no-store" },
-    );
+    )
+      .then((puzzle) => {
+        sendJson(
+          res,
+          200,
+          {
+            date: puzzle.date,
+            puzzleNumber: puzzle.puzzleNumber,
+            centerLetter: puzzle.centerLetter,
+            outerLetters: puzzle.outerLetters,
+            maxScore: puzzle.maxScore,
+            wordCount: puzzle.words.length,
+          },
+          { "Cache-Control": "no-store" },
+        );
+      })
+      .catch(() => sendJson(res, 500, { error: "Could not load daily Spelling Bee puzzle." }));
     return;
   }
 
@@ -1085,7 +1091,7 @@ export function handleLocalContentRequest(
       return;
     }
     void readRequestBody(req, 4 * 1024)
-      .then((buf) => {
+      .then(async (buf) => {
         const body = JSON.parse(buf.toString("utf8") || "{}") as {
           word?: unknown;
           date?: unknown;
@@ -1096,7 +1102,7 @@ export function handleLocalContentRequest(
         const foundWords = Array.isArray(body.foundWords)
           ? body.foundWords.filter((item): item is string => typeof item === "string")
           : [];
-        const puzzle = getServerDailySpellingBeePuzzle(dateParam);
+        const puzzle = await getServerDailySpellingBeePuzzleAsync(dateParam);
         const check = validateBeeGuess(word, puzzle, foundWords, isDictionaryWord);
         if (!check.ok) {
           sendJson(res, 400, { ok: false, error: check.error });

@@ -1,4 +1,19 @@
-export type DeckId = "red" | "blue" | "yellow" | "green" | "black" | "abandoned" | "checkered";
+export type DeckId =
+  | "red"
+  | "blue"
+  | "yellow"
+  | "green"
+  | "black"
+  | "abandoned"
+  | "checkered"
+  | "magic"
+  | "nebula"
+  | "ghost"
+  | "zodiac"
+  | "painted"
+  | "anaglyph"
+  | "plasma"
+  | "erratic";
 
 export type DeckDef = {
   id: DeckId;
@@ -74,6 +89,8 @@ export type HandStats = {
 export type HandEvaluationOptions = {
   fourFingers?: boolean;
   shortcut?: boolean;
+  smeared?: boolean;
+  pareidolia?: boolean;
 };
 
 export type HandEvaluation = {
@@ -151,11 +168,46 @@ export type JokerId =
   | "splash"
   | "four_fingers"
   | "shortcut"
-  | "oops_all_6s";
+  | "oops_all_6s"
+  // Wave 2 Jokers (Phase 4)
+  | "smeared_joker"
+  | "pareidolia"
+  | "hanging_chad"
+  | "bloodstone"
+  | "arrowhead"
+  | "onyx_agate"
+  | "rough_gem"
+  | "misprint"
+  | "bull"
+  | "bootstraps"
+  | "blue_joker"
+  | "stencil"
+  // Wave 3 Scaling & Synergy Jokers (Phase 5)
+  | "green_joker"
+  | "ride_the_bus"
+  | "runner"
+  | "square_joker"
+  | "spare_trousers"
+  | "constellation"
+  | "hologram"
+  | "steel_joker"
+  | "glass_joker"
+  | "lucky_cat"
+  | "card_sharp"
+  | "driver_license"
+  // Wave 4 Utility & Clutch Jokers (Phase 6)
+  | "mr_bones"
+  | "luchador"
+  | "diet_cola"
+  | "showman";
 
 export type Joker = {
   faceDown?: boolean;
   disabled?: boolean;
+  eternal?: boolean;
+  perishable?: boolean;
+  perishTally?: number;
+  rental?: boolean;
   instanceId: string;
   id: JokerId;
   edition: Edition;
@@ -214,7 +266,7 @@ export type BossBlindDef = {
   finisher?: boolean;
 };
 
-export type ScoreStepSource = "hand" | "card" | "held" | "joker" | "boss";
+export type ScoreStepSource = "hand" | "card" | "held" | "joker" | "consumable" | "boss";
 
 export type ScoreStepKind =
   | "base"
@@ -251,6 +303,16 @@ export type ScoringContext = {
   handOptions?: HandEvaluationOptions;
   /** Override lucky/glass odds (e.g., Oops! All 6s doubles numerator to 2). */
   probabilityMultiplier?: number;
+  /** Held Planet handIds that trigger Observatory (X1.5 Mult if matching played hand). */
+  observatoryHandIds?: readonly HandId[];
+  /** Plasma Deck balances Chips and Mult before final multiplication. */
+  plasmaDeck?: boolean;
+  money?: number;
+  drawPileCount?: number;
+  maxJokers?: number;
+  steelCardCount?: number;
+  enhancedCardCount?: number;
+  roundHands?: readonly HandId[];
   rng?: () => number;
 };
 
@@ -264,6 +326,7 @@ export type ScoringResult = {
   total: number;
   moneyEarned: number;
   shatteredCardIds: string[];
+  luckyTriggers?: number;
   notAllowed?: boolean;
   steps: ScoreStep[];
 };

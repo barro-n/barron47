@@ -211,7 +211,7 @@ function AppBody({
   }
 }
 
-const CODEBASE_LOC = 93573;
+const CODEBASE_LOC = 95371;
 const HANDWRITTEN_LOC = 121;
 
 function useCountUp(target: number, duration = 2200): number {
@@ -412,10 +412,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     setFocusId((cur) => (cur === id ? null : cur));
   }, []);
 
-  const closeAllApps = useCallback(() => {
-    setWindows([]);
-    setInitialLinks({});
-    setSelections({});
+  const minimizeAllApps = useCallback(() => {
+    setWindows((prev) => prev.map((w) => (w.minimized ? w : { ...w, minimized: true })));
     setFocusId(null);
   }, []);
 
@@ -934,7 +932,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       {hydrated && snowEnabled && <ChristmasSnow mode={snowMode} />}
       <header className="portal-header">
         <div className="portal-brand-wrap">
-          <PortalBrand onClick={closeAllApps} />
+          <PortalBrand onClick={minimizeAllApps} />
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src="/gifs/terrydavis.gif"

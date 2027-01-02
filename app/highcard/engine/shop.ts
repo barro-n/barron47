@@ -1,6 +1,7 @@
 import { createStandardDeck, HAND_TABLE, JOKER_DEFS } from "./content.ts";
 import { createSeededRng, pickRandom } from "./rng.ts";
-import type { Card, Edition, Enhancement, HandId, JokerDef, JokerId, JokerRarity, Suit } from "./types.ts";
+import { SPECTRAL_DEFS } from "./spectral.ts";
+import type { Card, Edition, Enhancement, HandId, JokerDef, JokerId, JokerRarity, StakeId, Suit } from "./types.ts";
 
 const PLANET_NAMES: Record<HandId, string> = {
   high_card: "Pluto",
@@ -108,6 +109,10 @@ export type ShopOffer =
       rarity: ShopRarity;
       edition: ShopEdition;
       cost: number;
+      eternal?: boolean;
+      perishable?: boolean;
+      perishTally?: number;
+      rental?: boolean;
     };
 
 type ShopOptions = {
@@ -118,9 +123,39 @@ type ShopOptions = {
   extraSlots?: number;
   magicTrick?: boolean;
   illusion?: boolean;
+  tarotRate?: number;
+  planetRate?: number;
+  spectralRate?: number;
+  editionRate?: number;
+  stake?: StakeId;
+  showman?: boolean;
 };
 
-const EDITION_COST: Record<ShopEdition, number> = {
+export function rollJokerStickers(
+  rng: () => number,
+  stake: StakeId | undefined,
+  jokerId: JokerId,
+): { eternal?: boolean; perishable?: boolean; perishTally?: number; rental?: boolean } {
+  const canPersist = jokerId !== "gros_michel" && jokerId !== "cavendish";
+  const eternalEnabled = stake === "black" || stake === "blue" || stake === "purple" || stake === "orange" || stake === "gold";
+  const perishableEnabled = stake === "orange" || stake === "gold";
+  const rentalEnabled = stake === "gold";
+
+  const etPerPoll = rng();
+  const stickers: { eternal?: boolean; perishable?: boolean; perishTally?: number; rental?: boolean } = {};
+  if (canPersist && eternalEnabled && etPerPoll > 0.7) {
+    stickers.eternal = true;
+  } else if (canPersist && perishableEnabled && etPerPoll > 0.4 && etPerPoll <= 0.7) {
+    stickers.perishable = true;
+    stickers.perishTally = 5;
+  }
+  if (rentalEnabled && rng() > 0.7) {
+    stickers.rental = true;
+  }
+  return stickers;
+}
+
+export const EDITION_COST: Record<ShopEdition, number> = {
   base: 0,
   foil: 2,
   holographic: 3,
@@ -128,38 +163,47 @@ const EDITION_COST: Record<ShopEdition, number> = {
   negative: 5,
 };
 
-function rollEdition(rng: () => number): ShopEdition {
+export function rollEdition(rng: () => number, editionRate = 1, allowNegative = true): ShopEdition {
+  const rate = Math.max(1, editionRate);
   const roll = rng();
-  if (roll < 0.003) return "negative";
-  if (roll < 0.006) return "polychrome";
-  if (roll < 0.020) return "holographic";
-  if (roll < 0.040) return "foil";
+  if (allowNegative && roll < 0.003) return "negative";
+  if (roll < 0.003 + 0.003 * rate) return "polychrome";
+  if (roll < 0.003 + 0.017 * rate) return "holographic";
+  if (roll < 0.003 + 0.037 * rate) return "foil";
   return "base";
 }
 
 export function rollShopOffers(seed: string | number, options: ShopOptions = {}): ShopOffer[] {
   const rng = createSeededRng(seed);
+  const allowDupes = Boolean(options.showman);
   const jokers = Object.values(JOKER_DEFS)
     .filter((joker): joker is JokerDef & { rarity: ShopRarity } => joker.rarity !== "legendary")
     .filter((joker) => joker.id !== "cavendish" || options.grosMichelExtinct === true)
     .filter((joker) => joker.id !== "gros_michel" || options.grosMichelExtinct !== true)
-    .filter((joker) => !options.ownedJokers?.includes(joker.id));
+    .filter((joker) => allowDupes || !options.ownedJokers?.includes(joker.id));
   const planets = PLANET_DEFS.filter((planet) =>
     (!planet.secret || options.playedHands?.includes(planet.handId)) &&
-    !options.ownedConsumables?.some((card) => card.kind === "planet" && card.handId === planet.handId),
+    (allowDupes || !options.ownedConsumables?.some((card) => card.kind === "planet" && card.handId === planet.handId)),
   );
   const tarots = TAROT_DEFS.filter((tarot) =>
-    !options.ownedConsumables?.some((card) => card.kind === "tarot" && card.tarotId === tarot.tarotId),
+    allowDupes || !options.ownedConsumables?.some((card) => card.kind === "tarot" && card.tarotId === tarot.tarotId),
   );
+  const spectrals = (options.spectralRate ?? 0) > 0
+    ? SPECTRAL_DEFS.filter(
+        (s) => !s.secret && (allowDupes || !options.ownedConsumables?.some((card) => card.kind === "spectral" && card.spectralId === s.spectralId)),
+      )
+    : [];
 
   const slotCount = 2 + Math.max(0, options.extraSlots ?? 0);
   const offers: ShopOffer[] = [];
   for (let slot = 0; slot < slotCount; slot++) {
     const id = JSON.stringify([seed, slot]);
     const jokerWeight = jokers.length > 0 ? 5 : 0;
-    const tarotWeight = tarots.length > 0 ? 2 : 0;
-    const planetWeight = planets.length > 0 ? 2 : 0;
-    const totalWeight = jokerWeight + tarotWeight + planetWeight + (options.magicTrick ? 2 : 0);
+    const tarotWeight = tarots.length > 0 ? 2 * Math.max(1, options.tarotRate ?? 1) : 0;
+    const planetWeight = planets.length > 0 ? 2 * Math.max(1, options.planetRate ?? 1) : 0;
+    const spectralWeight = spectrals.length > 0 ? Math.max(0, options.spectralRate ?? 0) : 0;
+    const cardWeight = options.magicTrick ? 2 : 0;
+    const totalWeight = jokerWeight + tarotWeight + planetWeight + spectralWeight + cardWeight;
     if (totalWeight === 0) break;
 
     const slotRoll = rng() * totalWeight;
@@ -169,12 +213,34 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
       const matching = jokers.filter((joker) => joker.rarity === rarity);
       const joker = pickRandom(matching.length > 0 ? matching : jokers, rng);
       jokers.splice(jokers.indexOf(joker), 1);
-      const edition = rollEdition(rng);
+      const edition = rollEdition(rng, options.editionRate ?? 1);
+      const stickers = rollJokerStickers(rng, options.stake, joker.id);
       offers.push({
         kind: "joker", id, jokerId: joker.id, name: joker.name, rarity: joker.rarity,
-        edition, cost: joker.cost + EDITION_COST[edition],
+        edition, cost: stickers.rental ? 1 : joker.cost + EDITION_COST[edition],
+        ...stickers,
       });
-    } else if (slotRoll >= jokerWeight + tarotWeight + planetWeight) {
+    } else if (slotRoll < jokerWeight + tarotWeight) {
+      const index = Math.floor(rng() * tarots.length);
+      const [tarot] = tarots.splice(index, 1);
+      offers.push({ ...tarot, kind: "tarot", id });
+    } else if (slotRoll < jokerWeight + tarotWeight + planetWeight) {
+      const index = Math.floor(rng() * planets.length);
+      const [planet] = planets.splice(index, 1);
+      offers.push({ ...planet, kind: "planet", id });
+    } else if (slotRoll < jokerWeight + tarotWeight + planetWeight + spectralWeight) {
+      const index = Math.floor(rng() * spectrals.length);
+      const [spec] = spectrals.splice(index, 1);
+      offers.push({
+        kind: "spectral",
+        id,
+        spectralId: spec.spectralId,
+        name: spec.name,
+        cost: spec.cost,
+        description: spec.description,
+        secret: spec.secret,
+      });
+    } else {
       const card = { ...pickRandom(createStandardDeck(), rng), id };
       if (options.illusion) {
         if (rng() < 0.4) card.enhancement = pickRandom(["bonus", "mult", "wild", "glass", "steel", "stone", "gold", "lucky"] as const, rng);
@@ -182,21 +248,13 @@ export function rollShopOffers(seed: string | number, options: ShopOptions = {})
         if (rng() < 0.2) card.seal = pickRandom(["red", "blue", "gold", "purple"] as const, rng);
       }
       offers.push({ kind: "card", id, card, cost: 1 + Math.floor(rng() * 3) });
-    } else if (slotRoll >= jokerWeight + tarotWeight) {
-      const index = Math.floor(rng() * planets.length);
-      const [planet] = planets.splice(index, 1);
-      offers.push({ ...planet, kind: "planet", id });
-    } else {
-      const index = Math.floor(rng() * tarots.length);
-      const [tarot] = tarots.splice(index, 1);
-      offers.push({ ...tarot, kind: "tarot", id });
     }
   }
   return offers;
 }
 
-export function getRerollCost(paidRerolls: number, discount = 0): number {
-  return Math.max(0, 5 + paidRerolls - discount);
+export function getRerollCost(paidRerolls: number, discount = 0, baseCost = 5): number {
+  return Math.max(0, baseCost + paidRerolls - discount);
 }
 
 export function calculateInterest(money: number, cap = 5): number {

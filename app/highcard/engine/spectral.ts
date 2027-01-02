@@ -15,7 +15,8 @@ export type SpectralId =
   | "trance"
   | "medium"
   | "cryptid"
-  | "soul";
+  | "soul"
+  | "black_hole";
 
 export type SpectralEffect =
   | { kind: "add_enhanced_face"; count: 3 }
@@ -31,7 +32,8 @@ export type SpectralEffect =
   | { kind: "copy_joker_destroy_others" }
   | { kind: "polychrome_joker_destroy_others" }
   | { kind: "copy_card"; copies: 2; maxCards: 1 }
-  | { kind: "legendary_joker" };
+  | { kind: "legendary_joker" }
+  | { kind: "upgrade_all_hands" };
 
 export type SpectralDef = {
   spectralId: SpectralId;
@@ -144,6 +146,13 @@ const SPECTRAL_CATALOG = [
     name: "The Soul",
     description: "Creates a Legendary Joker",
     effect: { kind: "legendary_joker" },
+    secret: true,
+  },
+  {
+    spectralId: "black_hole",
+    name: "Black Hole",
+    description: "Upgrade every poker hand by 1 level",
+    effect: { kind: "upgrade_all_hands" },
     secret: true,
   },
 ] satisfies readonly Omit<SpectralDef, "cost">[];

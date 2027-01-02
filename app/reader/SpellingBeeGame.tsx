@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { getBeeRank } from "@/app/lib/spelling-bee";
-import { getTodayWordleDate } from "@/app/lib/wordle";
+import { getWordleCycleDate } from "@/app/lib/wordle";
 import "./spelling-bee.css";
 
 const BEE_STATE_KEY = "barron47-spelling-bee-state-v1";
@@ -79,7 +79,7 @@ export default function SpellingBeeGame() {
         if (!active) return;
         setMeta(data);
         setOuterOrder(data.outerLetters);
-        const saved = loadSavedBee(data.date || getTodayWordleDate());
+        const saved = loadSavedBee(data.date || getWordleCycleDate());
         if (saved) {
           setFoundWords(saved.foundWords);
           setPangramsFound(saved.pangramsFound);

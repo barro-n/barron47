@@ -35,10 +35,11 @@ test("formatScore exponentiates starting at e11", () => {
   assert.equal(formatMult(1e11), "1.00e11");
 });
 
-test("catalogs match target counts: 22 Tarots, 17 Spectrals, 24 Tags (15 Ante 1), 32 Vouchers, 28 Bosses (5 finishers)", () => {
+test("catalogs match target counts: 22 Tarots, 18 Spectrals, 24 Tags (15 Ante 1), 32 Vouchers, 28 Bosses (5 finishers)", () => {
   assert.equal(TAROT_DEFS.length, 22);
-  assert.equal(SPECTRAL_DEFS.length, 17);
+  assert.equal(SPECTRAL_DEFS.length, 18);
   assert.equal(SPECTRAL_DEFS.find((s) => s.spectralId === "soul")?.secret, true);
+  assert.equal(SPECTRAL_DEFS.find((s) => s.spectralId === "black_hole")?.secret, true);
 
   assert.equal(Object.keys(TAG_DEFS).length, 24);
   assert.equal(getEligibleTags(1).length, 15);
@@ -53,7 +54,7 @@ test("catalogs match target counts: 22 Tarots, 17 Spectrals, 24 Tags (15 Ante 1)
   const bosses = Object.values(BOSS_BLINDS);
   assert.equal(bosses.length, 28);
   assert.equal(bosses.filter((b) => b.finisher).length, 5);
-  assert.equal(Object.values(JOKER_DEFS).length, 62);
+  assert.equal(Object.values(JOKER_DEFS).length, 90);
   assert.equal(Object.values(JOKER_DEFS).filter((j) => j.rarity === "legendary").length, 5);
 });
 
