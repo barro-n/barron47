@@ -1229,7 +1229,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             key={win.id}
             aria-label={apps[win.id].name}
             data-window-app={win.id}
-            className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}`}
+            className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}${win.restoreBounds ? " snapped" : ""}`}
             style={
               win.maximized
                 ? {

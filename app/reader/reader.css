@@ -156,7 +156,7 @@
   transition: max-height 180ms ease, opacity 140ms ease, padding 180ms ease, margin-bottom 180ms ease;
 }
 
-/* Collapsed Masthead while scrolling an article */
+/* Compact masthead while scrolling any Cartesian view */
 .tci-masthead.collapsed {
   border-bottom: 1px solid var(--tci-ink);
   padding: 6px 22px 0;

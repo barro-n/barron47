@@ -1944,8 +1944,8 @@
   }
 }
 
-/* Theatre mode must never stretch the outer window independently of its video. */
-.win-app[data-window-app="raptor"]:has(.raptor-root.is-theatre) {
+/* Only freely floating theatre windows follow the video dimensions. Docked windows keep their assigned rectangle. */
+.win-app[data-window-app="raptor"]:not(.snapped, .maximized):has(.raptor-root.is-theatre) {
   height: auto !important;
   bottom: auto !important;
   right: auto !important;
@@ -1953,7 +1953,7 @@
   max-height: none;
 }
 
-.win-app[data-window-app="raptor"]:has(.raptor-root.is-theatre) .win-app-body {
+.win-app[data-window-app="raptor"]:not(.snapped, .maximized):has(.raptor-root.is-theatre) .win-app-body {
   flex: none;
   overflow: hidden;
 }

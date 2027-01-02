@@ -88,6 +88,24 @@ export function cellKey(row: number, col: number): string {
   return `${row},${col}`;
 }
 
+/** Move through the displayed clue order without switching between Across and Down. */
+export function adjacentCrosswordClue(
+  puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
+  direction: CrosswordDirection,
+  selected: { row: number; col: number },
+  backwards = false,
+): PublicCrosswordClue | null {
+  const clues = puzzle[direction];
+  if (!clues.length) return null;
+  const current = clues.findIndex((clue) =>
+    direction === "across"
+      ? selected.row === clue.row && selected.col >= clue.col && selected.col < clue.col + clue.length
+      : selected.col === clue.col && selected.row >= clue.row && selected.row < clue.row + clue.length,
+  );
+  if (current < 0) return clues[backwards ? clues.length - 1 : 0];
+  return clues[(current + (backwards ? -1 : 1) + clues.length) % clues.length];
+}
+
 export function computeCellNumbers(grid: string[]): Record<string, number> {
   const rows = grid.length;
   const cols = rows ? grid[0].length : 0;

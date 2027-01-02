@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  adjacentCrosswordClue,
   cellKey,
   type CrosswordDirection,
   type CrosswordVariant,
@@ -89,7 +90,6 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         setPuzzle(data);
         setError(null);
         setBusy(false);
-        setDirection("across");
         const saved = loadSaved(variant, data.date, data.puzzleId);
         if (saved) {
           setCells(saved.cells);
@@ -102,17 +102,11 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           setElapsedSec(0);
           setSolved(false);
         }
-        // Pick first open cell
-        for (let r = 0; r < data.rows; r++) {
-          let found = false;
-          for (let c = 0; c < data.cols; c++) {
-            if (data.layout[r][c] !== "#") {
-              setSelected({ row: r, col: c });
-              found = true;
-              break;
-            }
-          }
-          if (found) break;
+        // Start with the first clue, so both the selection and orientation agree.
+        const firstClue = data.across[0] ?? data.down[0];
+        if (firstClue) {
+          setSelected({ row: firstClue.row, col: firstClue.col });
+          setDirection(firstClue.direction);
         }
       })
       .catch((err: unknown) => {
@@ -123,6 +117,17 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       active = false;
     };
   }, [variant, reloadKey]);
+
+  // The input only exists after the puzzle has rendered. Don't take focus
+  // from another desktop window if the download completed in the background.
+  useEffect(() => {
+    if (!puzzle?.puzzleId) return;
+    const input = inputRef.current;
+    const panel = input?.closest(".win-app");
+    if (input && (!panel || panel.classList.contains("focused"))) {
+      input.focus({ preventScroll: true });
+    }
+  }, [puzzle?.puzzleId]);
 
   // Persist progress per day/variant
   useEffect(() => {
@@ -330,7 +335,13 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         e.preventDefault();
         if (direction !== "down") setDirection("down");
         else stepCell(-1, 0);
-      } else if (e.key === " " || e.key === "Tab") {
+      } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+        const clue = adjacentCrosswordClue(puzzle, direction, selected, e.shiftKey);
+        if (clue) {
+          e.preventDefault();
+          setSelected({ row: clue.row, col: clue.col });
+        }
+      } else if (e.key === " ") {
         e.preventDefault();
         setDirection((d) => (d === "across" ? "down" : "across"));
       } else if (e.key === "Backspace") {

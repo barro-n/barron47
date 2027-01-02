@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
+  adjacentCrosswordClue,
   cellKey,
   checkCrosswordCells,
   getCrosswordBanksForTest,
@@ -74,4 +75,24 @@ test("public crossword payload strips answers and checkCrosswordCells validates 
 
   const revealRes = checkCrosswordCells(sample, {}, "reveal-word", { number: 1, direction: "across" });
   assert.equal(revealRes.revealed["0,0"], sample.grid[0][0]);
+});
+
+test("Tab and Shift+Tab cycle through clues in the same orientation from any cell of a word", () => {
+  for (const variant of ["mini", "crossword"]) {
+    const puzzle = toPublicCrosswordPuzzle(variant, "2026-12-28");
+    for (const direction of ["across", "down"]) {
+      const clues = puzzle[direction];
+      for (let i = 0; i < clues.length; i++) {
+        const clue = clues[i];
+        const selected = {
+          row: clue.row + (direction === "down" ? clue.length - 1 : 0),
+          col: clue.col + (direction === "across" ? clue.length - 1 : 0),
+        };
+        assert.equal(adjacentCrosswordClue(puzzle, direction, selected), clues[(i + 1) % clues.length]);
+        assert.equal(adjacentCrosswordClue(puzzle, direction, selected, true), clues[(i + clues.length - 1) % clues.length]);
+      }
+      assert.equal(adjacentCrosswordClue(puzzle, direction, { row: -1, col: -1 }), clues[0]);
+      assert.equal(adjacentCrosswordClue(puzzle, direction, { row: -1, col: -1 }, true), clues.at(-1));
+    }
+  }
 });

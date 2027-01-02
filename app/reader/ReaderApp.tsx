@@ -149,6 +149,17 @@ export default function ReaderApp({
     [items, openArticleId],
   );
 
+  const resetScroll = useCallback(() => {
+    setScrolledDown(false);
+    scrollRef.current?.scrollTo({ top: 0 });
+    scrollRef.current?.closest(".win-app-body, .pane-body")?.scrollTo({ top: 0 });
+  }, []);
+
+  const openGame = (game: ActiveGame) => {
+    setActiveGame(game);
+    resetScroll();
+  };
+
   const openArticle = useCallback(
     (id: string | null) => {
       if (id) {
@@ -159,11 +170,9 @@ export default function ReaderApp({
         }
       }
       setOpenArticleId(id);
-      setScrolledDown(false);
-      scrollRef.current?.scrollTo({ top: 0 });
-      scrollRef.current?.closest(".pane-body")?.scrollTo({ top: 0 });
+      resetScroll();
     },
-    [items],
+    [items, resetScroll],
   );
 
   useEffect(() => {
@@ -210,7 +219,7 @@ export default function ReaderApp({
     });
   }, []);
 
-  const mastheadCollapsed = Boolean(activeItem) && scrolledDown;
+  const mastheadCollapsed = scrolledDown;
 
   const handleExportMarkdown = (item: ContentItem) => {
     if (!item.article) return;
@@ -509,7 +518,7 @@ export default function ReaderApp({
                 <button
                   type="button"
                   className="tci-back-btn"
-                  onClick={() => setActiveGame(null)}
+                  onClick={() => openGame(null)}
                 >
                   ← All Games
                 </button>
@@ -531,7 +540,7 @@ export default function ReaderApp({
                 <button
                   type="button"
                   className="tci-game-card wordle"
-                  onClick={() => setActiveGame("wordle")}
+                  onClick={() => openGame("wordle")}
                 >
                   <div className="tci-game-icon" aria-hidden="true">
                     <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
@@ -554,7 +563,7 @@ export default function ReaderApp({
                 <button
                   type="button"
                   className="tci-game-card bee"
-                  onClick={() => setActiveGame("spelling-bee")}
+                  onClick={() => openGame("spelling-bee")}
                 >
                   <div className="tci-game-icon" aria-hidden="true">
                     <svg width="72" height="72" viewBox="0 0 80 80" fill="none">
@@ -575,22 +584,22 @@ export default function ReaderApp({
                 <button
                   type="button"
                   className="tci-game-card"
-                  onClick={() => setActiveGame("crossword")}
+                  onClick={() => openGame("crossword")}
                 >
                   <div className="tci-game-icon" aria-hidden="true">
                     <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
                       <rect x="2" y="2" width="64" height="64" rx="4" fill="#ffffff" stroke="#121212" strokeWidth="2" />
                       <rect x="2" y="2" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
-                      <rect x="18" y="2" width="16" height="16" fill="#6d1a2c" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="18" y="2" width="16" height="16" fill="#9bd2f4" stroke="#121212" strokeWidth="1.5" />
                       <rect x="34" y="2" width="16" height="16" fill="#121212" />
                       <rect x="50" y="2" width="16" height="16" fill="#121212" />
                       <rect x="2" y="18" width="16" height="16" fill="#121212" />
                       <rect x="18" y="18" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
-                      <rect x="34" y="18" width="16" height="16" fill="#f3e8eb" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="34" y="18" width="16" height="16" fill="#e4f3ff" stroke="#121212" strokeWidth="1.5" />
                       <rect x="50" y="18" width="16" height="16" fill="#121212" />
                       <rect x="2" y="34" width="16" height="16" fill="#121212" />
                       <rect x="18" y="34" width="16" height="16" fill="#121212" />
-                      <rect x="34" y="34" width="16" height="16" fill="#f3e8eb" stroke="#121212" strokeWidth="1.5" />
+                      <rect x="34" y="34" width="16" height="16" fill="#e4f3ff" stroke="#121212" strokeWidth="1.5" />
                       <rect x="50" y="34" width="16" height="16" fill="#ffffff" stroke="#121212" strokeWidth="1.5" />
                       <rect x="2" y="50" width="16" height="16" fill="#121212" />
                       <rect x="18" y="50" width="16" height="16" fill="#121212" />
@@ -606,7 +615,7 @@ export default function ReaderApp({
                 <button
                   type="button"
                   className="tci-game-card"
-                  onClick={() => setActiveGame("mini")}
+                  onClick={() => openGame("mini")}
                 >
                   <div className="tci-game-icon" aria-hidden="true">
                     <svg width="68" height="68" viewBox="0 0 68 68" fill="none">
@@ -615,8 +624,8 @@ export default function ReaderApp({
                       <line x1="42.6" y1="8" x2="42.6" y2="60" stroke="#121212" strokeWidth="1.5" />
                       <line x1="8" y1="25.3" x2="60" y2="25.3" stroke="#121212" strokeWidth="1.5" />
                       <line x1="8" y1="42.6" x2="60" y2="42.6" stroke="#121212" strokeWidth="1.5" />
-                      <rect x="25.3" y="25.3" width="17.3" height="17.3" fill="#6d1a2c" />
-                      <rect x="8" y="8" width="17.3" height="17.3" fill="#f3e8eb" />
+                      <rect x="25.3" y="25.3" width="17.3" height="17.3" fill="#9bd2f4" />
+                      <rect x="8" y="8" width="17.3" height="17.3" fill="#e4f3ff" />
                     </svg>
                   </div>
                   <h3>The Mini</h3>
@@ -635,6 +644,7 @@ export default function ReaderApp({
               onClick={() => {
                 setFilter("article");
                 setQuery("");
+                resetScroll();
               }}
             >
               Return to Front Page
