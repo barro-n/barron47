@@ -14,6 +14,7 @@
     6px 6px 0 #000000,
     0 14px 32px rgba(0, 0, 0, 0.55);
   font-family: "Courier New", ui-monospace, Menlo, monospace;
+  transition: border-color 350ms ease, box-shadow 350ms ease;
 }
 
 .portal-hc-toast-bar {
@@ -27,6 +28,7 @@
   font-weight: 900;
   letter-spacing: 0.1em;
   color: #ffffff;
+  transition: border-color 350ms ease;
 }
 
 .portal-hc-toast-bar button {
@@ -60,6 +62,16 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
+}
+
+.portal-hc-toast:not(.portal-showcard-preview) .portal-hc-toast-stage,
+.portal-hc-toast:not(.portal-showcard-preview) .portal-hc-toast-bar > span {
+  animation: showcard-enter 350ms ease-out both;
+}
+
+@keyframes showcard-enter {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .portal-hc-toast-stage > img {
@@ -114,6 +126,7 @@
   font-weight: 900;
   letter-spacing: 0.04em;
   cursor: pointer;
+  transition: background-color 350ms ease, color 350ms ease;
 }
 
 .portal-hc-toast-play:hover {
@@ -172,6 +185,7 @@
   padding: 0;
   background: #3f3f46;
   cursor: pointer;
+  transition: background-color 350ms ease;
 }
 
 .portal-hc-toast-dots button.active {
@@ -206,4 +220,12 @@
 
 .portal-hc-toast * {
   box-sizing: border-box;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-hc-toast,
+  .portal-hc-toast * {
+    animation: none !important;
+    transition: none !important;
+  }
 }

@@ -9,6 +9,7 @@ import {
   saveShowcardSlides,
 } from "../app/lib/showcard-store.ts";
 import { DEFAULT_SHOWCARD_ACCENT, showcardAccentStyle } from "../app/lib/showcard-theme.ts";
+import { ids, isDevOnlyApp } from "../app/workspace/apps.ts";
 
 test("showcard store returns defaults, persists changes, sanitizes fields, and filters enabled slides", () => {
   const prevDataDir = process.env.DATA_DIR;
@@ -56,6 +57,15 @@ test("showcard store returns defaults, persists changes, sanitizes fields, and f
     assert.equal(publicSlides[0].accentColor, "#c1fa42");
     assert.equal(loadShowcardSlides()[0].accentColor, "#c1fa42");
     assert.equal(saveShowcardSlides([{ ...saved[0], accentColor: undefined }])[0].accentColor, undefined);
+
+    const appSlides = saveShowcardSlides([
+      ...ids.map(appId => ({ id: appId, appId, title: appId, enabled: true })),
+      { id: "invalid", appId: "not-a-real-app", enabled: true },
+    ]);
+    assert.deepEqual(appSlides.slice(0, ids.length).map(s => s.appId), ids);
+    assert.equal(appSlides.at(-1).appId, undefined);
+    assert.deepEqual(getPublicShowcardSlides().filter(s => s.appId).map(s => s.appId), ids.filter(id => !isDevOnlyApp(id)));
+    assert.deepEqual(getPublicShowcardSlides(true).filter(s => s.appId).map(s => s.appId), ids);
   } finally {
     rmSync(tmpDir, { recursive: true, force: true });
     if (prevDataDir === undefined) delete process.env.DATA_DIR;

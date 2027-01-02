@@ -1,6 +1,7 @@
 import path from "node:path";
 import { readJsonSafe, writeJsonAtomic } from "./json-store.ts";
 import { sanitizeShowcardAccent } from "./showcard-theme.ts";
+import { ids, isDevOnlyApp, type AppId } from "../workspace/apps.ts";
 
 export type ShowcardSlide = {
   id: string;
@@ -13,7 +14,7 @@ export type ShowcardSlide = {
   accentColor?: string;
   showBarronLogo?: boolean;
   ctaLabel?: string;
-  appId?: string;
+  appId?: AppId;
   theme?: "default" | "xmas";
 };
 
@@ -51,15 +52,7 @@ export const DEFAULT_SHOWCARD_SLIDES: ShowcardSlide[] = [
   },
 ];
 
-const VALID_APP_IDS = new Set([
-  "reader",
-  "tetris",
-  "highcard",
-  "typesite",
-  "canvas",
-  "barrongpt",
-  "iptv",
-]);
+const VALID_APP_IDS = new Set<string>(ids);
 
 function getShowcardFilePath(): string {
   const dataDir = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
@@ -107,7 +100,7 @@ export function sanitizeShowcardSlides(raw: unknown): ShowcardSlide[] {
         : {}),
       ...(obj.showBarronLogo === true ? { showBarronLogo: true } : {}),
       ...(ctaLabel ? { ctaLabel } : {}),
-      ...(VALID_APP_IDS.has(appId) ? { appId } : {}),
+      ...(VALID_APP_IDS.has(appId) ? { appId: appId as AppId } : {}),
       theme: obj.theme === "xmas" ? "xmas" : "default",
     });
   }
@@ -127,8 +120,10 @@ export function loadShowcardSlides(): ShowcardSlide[] {
   return sanitizeShowcardSlides(obj.slides);
 }
 
-export function getPublicShowcardSlides(): ShowcardSlide[] {
-  return loadShowcardSlides().filter((s) => s.enabled);
+export function getPublicShowcardSlides(devMode = false): ShowcardSlide[] {
+  return loadShowcardSlides().filter((s) =>
+    s.enabled && (!s.appId || devMode || !isDevOnlyApp(s.appId)),
+  );
 }
 
 export function saveShowcardSlides(rawSlides: unknown): ShowcardSlide[] {

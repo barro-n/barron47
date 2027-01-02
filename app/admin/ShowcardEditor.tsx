@@ -2,19 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { Showcard } from "@/app/components/Showcard";
-import { apps, type AppId } from "@/app/workspace/apps";
+import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
 import { DEFAULT_SHOWCARD_ACCENT, showcardAccentStyle } from "@/app/lib/showcard-theme";
 
-const APP_OPTIONS = [
-  "highcard",
-  "barrongpt",
-  "canvas",
-  "reader",
-  "tetris",
-  "typesite",
-  "iptv",
-] satisfies AppId[];
+const APP_OPTIONS = [...ids].sort((a, b) => apps[a].name.localeCompare(apps[b].name));
 
 export function ShowcardEditor() {
   const [slides, setSlides] = useState<ShowcardSlide[]>([]);
@@ -213,13 +205,13 @@ export function ShowcardEditor() {
               Open App
               <select
                 value={slide.appId ?? ""}
-                onChange={(e) => updateSlide(idx, { appId: e.target.value || undefined })}
+                onChange={(e) => updateSlide(idx, { appId: (e.target.value || undefined) as AppId | undefined })}
                 style={{ padding: "5px 7px", border: "1px solid #d4d4d8", background: "#ffffff" }}
               >
                 <option value="">(none)</option>
                 {APP_OPTIONS.map((opt) => (
                   <option key={opt} value={opt}>
-                    {apps[opt].name}
+                    {apps[opt].name}{isDevOnlyApp(opt) ? " (Dev only)" : ""}
                   </option>
                 ))}
               </select>

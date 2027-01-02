@@ -15,12 +15,12 @@ export function Showcard({ slide, onOpenApp, children }: ShowcardProps) {
     <>
       {slide.badge && (
         <div className="portal-hc-toast-bar">
-          <span>{slide.badge}</span>
+          <span key={slide.id}>{slide.badge}</span>
         </div>
       )}
 
       <div className="portal-hc-toast-body">
-        <div className="portal-hc-toast-stage">
+        <div className="portal-hc-toast-stage" key={slide.id}>
           {slide.theme === "xmas" ? (
             <>
               <div className="portal-hc-toast-xmas-icon" aria-hidden="true">❄ ★ ❄</div>
@@ -56,7 +56,7 @@ export function Showcard({ slide, onOpenApp, children }: ShowcardProps) {
                   type="button"
                   className="portal-hc-toast-play"
                   disabled={!onOpenApp}
-                  onClick={() => slide.appId && onOpenApp?.(slide.appId as AppId)}
+                  onClick={() => slide.appId && onOpenApp?.(slide.appId)}
                 >
                   {slide.ctaLabel}
                 </button>

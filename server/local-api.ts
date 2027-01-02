@@ -1155,7 +1155,9 @@ export function handleLocalContentRequest(
 
   // 5b-showcard. Public & Admin Showcard widget configuration
   if (url.pathname === "/api/showcard" && req.method === "GET") {
-    sendJson(res, 200, { slides: getPublicShowcardSlides() }, { "Cache-Control": "no-store" });
+    const devCookie = /(?:^|;\s*)barron47_dev_mode=1(?:;|$)/.test(reqHeaders.cookie || "");
+    const devMode = devCookie && authorizeAdminRole(reqHeaders).ok;
+    sendJson(res, 200, { slides: getPublicShowcardSlides(devMode) }, { "Cache-Control": "no-store" });
     return;
   }
 

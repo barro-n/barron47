@@ -29,7 +29,7 @@ const APP_ICON_META: Record<
   { logo?: string; icon: Parameters<typeof Icon>[0]["name"]; bg: string; accent: string; shortLabel?: string }
 > = {
   reader: {
-    logo: "/cartesian-intercept-logo.png",
+    logo: "/cartesian-intercept-tci.svg",
     icon: "reader",
     bg: "#ffffff",
     accent: "#18181b",
@@ -626,7 +626,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
   // Load enabled Showcard slides configured in /admin
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || !sessionChecked) return;
     const controller = new AbortController();
     fetch("/api/showcard", { cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
@@ -636,7 +636,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [hydrated]);
+  }, [hydrated, sessionChecked, devMode]);
 
   // Auto-advance Showcard slideshow every 5.5s when not hovered
   useEffect(() => {
