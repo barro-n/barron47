@@ -165,11 +165,13 @@ function AppLoading({ name }: { name: string }) {
 function AppBody({
   id,
   visible,
+  devMode,
   initialLink,
   onRoute,
 }: {
   id: AppId;
   visible: boolean;
+  devMode: boolean;
   initialLink?: DeepLinkState & { key: number };
   onRoute: (state: DeepLinkState) => void;
 }) {
@@ -198,7 +200,7 @@ function AppBody({
     case "vig":
       return <VigApp />;
     case "raptor":
-      return <RaptorApp />;
+      return <RaptorApp devMode={devMode} />;
     case "shop":
       return <ShopApp />;
   }
@@ -1303,6 +1305,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
                 <AppBody
                   id={win.id}
                   visible={!win.minimized}
+                  devMode={devMode}
                   initialLink={initialLinks[win.id]}
                   onRoute={handleRoute}
                 />

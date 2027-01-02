@@ -2086,7 +2086,7 @@ export function handleLocalContentRequest(
     const slug = decodeURIComponent(url.pathname.slice("/api/admin/docs/".length));
     const result = deleteDoc(slug);
     if (!result.ok) {
-      sendJson(res, 404, { error: "Document not found." });
+      sendJson(res, result.status, { error: result.error });
       return;
     }
     sendJson(res, 200, { ok: true, deleted: slug, docs: result.docs });

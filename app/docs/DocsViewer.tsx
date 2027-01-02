@@ -4,6 +4,7 @@
 
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { DocRecord } from "@/app/lib/docs-store";
+import { formatDocumentUpdatedAt } from "./doc-date";
 import "./docs.css";
 
 function slugifyHeading(text: string): string {
@@ -16,7 +17,7 @@ function slugifyHeading(text: string): string {
 
 function renderInline(text: string): ReactNode[] {
   const parts: ReactNode[] = [];
-  const pattern = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+  const pattern = /(\*\*[^*]+\*\*|`[^`]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
   let key = 0;
@@ -30,6 +31,9 @@ function renderInline(text: string): ReactNode[] {
       parts.push(<strong key={key++}>{token.slice(2, -2)}</strong>);
     } else if (token.startsWith("`") && token.endsWith("`")) {
       parts.push(<code key={key++}>{token.slice(1, -1)}</code>);
+    } else {
+      const link = /^\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)$/.exec(token);
+      if (link) parts.push(<a key={key++} href={link[2]}>{link[1]}</a>);
     }
     lastIndex = pattern.lastIndex;
   }
@@ -118,7 +122,7 @@ function parseMarkdown(body: string): { blocks: ParsedBlock[]; toc: Array<{ id: 
 }
 
 export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
-  const [doc, setDoc] = useState<DocRecord | null>(null);
+  const [doc, setDoc] = useState<DocRecord | null>(initialDoc);
 
   useEffect(() => {
     let active = true;
@@ -140,9 +144,7 @@ export function DocsViewer({ initialDoc }: { initialDoc: DocRecord }) {
   const { blocks, toc } = useMemo(() => (doc ? parseMarkdown(doc.body) : { blocks: [], toc: [] }), [doc]);
   const updatedLabel = useMemo(() => {
     if (!doc) return "";
-    const d = new Date(doc.updatedAt);
-    if (Number.isNaN(d.getTime())) return "Updated recently";
-    return `Updated ${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`;
+    return formatDocumentUpdatedAt(doc.updatedAt);
   }, [doc]);
 
   return (

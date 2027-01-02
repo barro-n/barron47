@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { MULTIVISION_GUARD_GUIDE } from "../docs/multivision-guard/guide.ts";
 
 export type DocRecord = {
   slug: string;
@@ -92,23 +93,30 @@ export function getDocsFilePath(): string {
   return path.join(dataDir, "docs.json");
 }
 
+// Bundled documents are editable defaults. Persisted admin edits always win.
+export function withDefaultDocs(storedDocs: DocRecord[]): DocRecord[] {
+  const docs = new Map<string, DocRecord>([[DEFAULT_PRIVACY_DOC.slug, DEFAULT_PRIVACY_DOC]]);
+  for (const doc of storedDocs) docs.set(doc.slug, doc);
+  if (!docs.has(MULTIVISION_GUARD_GUIDE.slug)) {
+    docs.set(MULTIVISION_GUARD_GUIDE.slug, MULTIVISION_GUARD_GUIDE);
+  }
+  return [...docs.values()];
+}
+
 export function loadDocs(): DocRecord[] {
   try {
     const raw = readFileSync(getDocsFilePath(), "utf8");
     const parsed = JSON.parse(raw);
-    if (Array.isArray(parsed) && parsed.length > 0) {
-      return parsed as DocRecord[];
-    }
+    if (Array.isArray(parsed)) return withDefaultDocs(parsed as DocRecord[]);
   } catch {
-    // Fall back to default seeded doc
+    // Seed bundled docs on fresh installations without modifying runtime data.
   }
-  return [DEFAULT_PRIVACY_DOC];
+  return withDefaultDocs([]);
 }
 
 export function getDocBySlug(slug: string): DocRecord | null {
   const clean = slug.trim().toLowerCase();
-  const docs = loadDocs();
-  return docs.find((d) => d.slug === clean) ?? (clean === "privacy" ? DEFAULT_PRIVACY_DOC : null);
+  return loadDocs().find((d) => d.slug === clean) ?? null;
 }
 
 export function saveDoc(input: {
@@ -158,12 +166,15 @@ export function saveDoc(input: {
   return { ok: true, doc, docs };
 }
 
-export function deleteDoc(slug: string): { ok: boolean; docs: DocRecord[] } {
+export function deleteDoc(slug: string): { ok: true; docs: DocRecord[] } | { ok: false; status: number; error: string; docs: DocRecord[] } {
   const clean = slug.trim().toLowerCase();
   const docs = loadDocs();
+  if (clean === MULTIVISION_GUARD_GUIDE.slug || clean === DEFAULT_PRIVACY_DOC.slug) {
+    return { ok: false, status: 409, error: "Required documents can be edited but not deleted.", docs };
+  }
   const filtered = docs.filter((d) => d.slug !== clean);
   if (filtered.length === docs.length) {
-    return { ok: false, docs };
+    return { ok: false, status: 404, error: "Document not found.", docs };
   }
   const filePath = getDocsFilePath();
   mkdirSync(path.dirname(filePath), { recursive: true });

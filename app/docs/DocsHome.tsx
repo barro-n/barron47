@@ -26,6 +26,8 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
     };
   }, [initialDocs]);
 
+  const publishedDocs = docs ?? initialDocs;
+
   return (
     <div className="docsite-shell">
       <header className="docsite-header">
@@ -52,7 +54,7 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
         <div className="docsite-article">
           <div className="docsite-eyebrow">
             <span className="docsite-pill">Documentation</span>
-            <span className="docsite-meta">{docs ? `${docs.length} published` : "Loading…"}</span>
+            <span className="docsite-meta">{publishedDocs.length} published</span>
           </div>
 
           <img
@@ -70,8 +72,9 @@ export function DocsHome({ initialDocs }: { initialDocs: DocRecord[] }) {
             <strong>barron47.com</strong> is built and run.
           </p>
 
+          <h2 className="docsite-index-heading">All documents</h2>
           <div className="docsite-grid">
-            {(docs ?? []).map((doc) => (
+            {publishedDocs.map((doc) => (
               <a key={doc.slug} href={`/docs/${doc.slug}`} className="docsite-card">
                 <strong>{doc.title}</strong>
                 <span>{doc.subtitle}</span>

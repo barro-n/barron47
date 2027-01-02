@@ -1,63 +1,22 @@
 "use client";
 
 import Link from "next/link";
+import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { useCallback, useEffect, useMemo, useState, type DragEvent } from "react";
 import { moveMatch, orderMatches, parseMatchOrder } from "./match-order";
 import { getExternalAutoplayEmbedUrl } from "./embed-url";
+import { MultivisionNotice, NOTICE_STORAGE_KEY } from "./MultivisionNotice";
 import "./raptor.css";
 
 const MATCH_ORDER_KEY = "barron47:raptor-match-order";
 
-const SPLASH_MIN_MS = 3000;
-const SPLASH_FADE_MS = 650;
-
-const SPARKLES = [
-  { top: "18%", left: "14%", size: 9, delay: "0.2s", duration: "2.9s" },
-  { top: "24%", left: "82%", size: 11, delay: "0.7s", duration: "3.1s" },
-  { top: "36%", left: "26%", size: 7, delay: "1.1s", duration: "2.6s" },
-  { top: "64%", left: "18%", size: 10, delay: "0.4s", duration: "3.3s" },
-  { top: "70%", left: "78%", size: 12, delay: "0.9s", duration: "2.7s" },
-  { top: "58%", left: "62%", size: 8, delay: "1.4s", duration: "3.0s" },
-  { top: "78%", left: "42%", size: 9, delay: "0.1s", duration: "2.8s" },
-  { top: "30%", left: "68%", size: 7, delay: "1.6s", duration: "3.2s" },
-];
+const SPLASH_MIN_MS = 500;
+const SPLASH_FADE_MS = 150;
 
 function MultivisionSplash({ fading }: { fading: boolean }) {
   return (
-    <div className={`multivision-splash${fading ? " is-fading" : ""}`} role="status" aria-label="Loading Multivision" aria-hidden={fading}>
-      <div className="multivision-splash-bg" />
-      <div className="multivision-splash-aurora" />
-      <div className="multivision-splash-vignette" />
-      <div className="multivision-splash-sparkles">
-        {SPARKLES.map((s, idx) => (
-          <span
-            key={idx}
-            className="multivision-sparkle"
-            style={{
-              top: s.top,
-              left: s.left,
-              width: `${s.size}px`,
-              height: `${s.size}px`,
-              animationDelay: s.delay,
-              animationDuration: s.duration,
-            }}
-          />
-        ))}
-      </div>
-      <div className="multivision-splash-logo-wrap">
-        <div className="multivision-splash-logo-glow">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img
-            src="/multivision/logo.svg"
-            alt="Multivision"
-            className="multivision-splash-logo"
-          />
-          <div className="multivision-splash-sheen" />
-        </div>
-      </div>
-      <div className="multivision-splash-bar">
-        <div className="multivision-splash-bar-fill" />
-      </div>
+    <div className={`multivision-splash${fading ? " is-fading" : ""}`} aria-hidden={fading}>
+      <AppLoadingBar name="Multivision" logoSrc="/multivision/logo.svg" />
     </div>
   );
 }
@@ -108,7 +67,7 @@ function formatSourceLabel(src: MatchSource, index: number): string {
   return `Alt ${index}`;
 }
 
-export default function RaptorApp() {
+export default function RaptorApp({ devMode = false }: { devMode?: boolean }) {
   const [tab, setTab] = useState<"live" | "upcoming" | "all">("live");
   const [category, setCategory] = useState("All");
   const [search, setSearch] = useState("");
@@ -119,6 +78,7 @@ export default function RaptorApp() {
   const [minSplashDone, setMinSplashDone] = useState(false);
   const [splashMounted, setSplashMounted] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [noticeStatus, setNoticeStatus] = useState<"checking" | "required" | "complete">("checking");
   const [error, setError] = useState<string | null>(null);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [sourceIdx, setSourceIdx] = useState(0);
@@ -270,6 +230,26 @@ export default function RaptorApp() {
   const splashFading = minSplashDone && !loading && signedIn !== null;
 
   useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        setNoticeStatus(window.localStorage.getItem(NOTICE_STORAGE_KEY) === "seen" ? "complete" : "required");
+      } catch {
+        setNoticeStatus("required");
+      }
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, []);
+
+  const completeNotice = useCallback(() => {
+    try {
+      window.localStorage.setItem(NOTICE_STORAGE_KEY, "seen");
+    } catch {
+      // The notice will be shown again on the next open if storage is unavailable.
+    }
+    setNoticeStatus("complete");
+  }, []);
+
+  useEffect(() => {
     const timer = window.setTimeout(() => setMinSplashDone(true), SPLASH_MIN_MS);
     return () => window.clearTimeout(timer);
   }, []);
@@ -280,10 +260,18 @@ export default function RaptorApp() {
     return () => window.clearTimeout(timer);
   }, [splashFading]);
 
-  if (loading || signedIn === null) {
+  if (loading || signedIn === null || noticeStatus === "checking" || splashMounted) {
     return (
       <div className="raptor-root">
-        <MultivisionSplash fading={false} />
+        <MultivisionSplash fading={splashFading} />
+      </div>
+    );
+  }
+
+  if (noticeStatus === "required") {
+    return (
+      <div className="raptor-root">
+        <MultivisionNotice onComplete={completeNotice} />
       </div>
     );
   }
@@ -291,7 +279,6 @@ export default function RaptorApp() {
   if (!signedIn) {
     return (
       <div className="raptor-root">
-        {splashMounted && <MultivisionSplash fading={splashFading} />}
         <header className="raptor-header">
           <div className="raptor-header-left">
             <div className="raptor-brand">
@@ -323,7 +310,6 @@ export default function RaptorApp() {
         if (event.key === "Escape" && !document.fullscreenElement) setTheatre(false);
       }}
     >
-      {splashMounted && <MultivisionSplash fading={splashFading} />}
       <header className="raptor-header">
         <div className="raptor-header-left">
           <div className="raptor-brand">
@@ -365,14 +351,21 @@ export default function RaptorApp() {
           </nav>
         </div>
 
-        <button
-          type="button"
-          className="raptor-btn"
-          disabled={refreshing}
-          onClick={() => void loadMatches(true)}
-        >
-          {refreshing ? "Refreshing…" : "Refresh"}
-        </button>
+        <div className="raptor-header-actions">
+          {devMode && (
+            <button type="button" className="raptor-btn" onClick={() => setNoticeStatus("required")}>
+              Replay notice
+            </button>
+          )}
+          <button
+            type="button"
+            className="raptor-btn"
+            disabled={refreshing}
+            onClick={() => void loadMatches(true)}
+          >
+            {refreshing ? "Refreshing…" : "Refresh"}
+          </button>
+        </div>
       </header>
 
       <div className="raptor-cats" role="tablist" aria-label="Sports categories">

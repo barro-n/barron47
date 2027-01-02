@@ -419,3 +419,20 @@
     padding: 0;
   }
 }
+
+.docsite-article p a,
+.docsite-article li a {
+  color: #ffffff;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.docsite-article .docsite-index-heading {
+  margin-top: 28px;
+  margin-bottom: 0;
+}
+
+.docsite-index-heading + .docsite-grid {
+  margin-top: 14px;
+}

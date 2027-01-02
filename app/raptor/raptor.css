@@ -580,7 +580,7 @@
   height: 100%;
 }
 
-/* Cinematic Multivision splash screen */
+/* Match the portal's simple Multivision loading screen. */
 .raptor-root {
   position: relative;
 }
@@ -588,262 +588,145 @@
 .multivision-splash {
   position: absolute;
   inset: 0;
-  z-index: 50;
   overflow: hidden;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  background: #16171a;
   opacity: 1;
-  transition: opacity 0.65s cubic-bezier(0.22, 1, 0.36, 1), visibility 0.65s ease;
+  transition: opacity 0.15s ease;
 }
 
 .multivision-splash.is-fading {
   opacity: 0;
   pointer-events: none;
-  visibility: hidden;
-}
-
-.multivision-splash-bg {
-  position: absolute;
-  inset: -4%;
-  background-image: url("/univision/univisionbg.png");
-  background-size: cover;
-  background-position: center;
-  filter: grayscale(1) brightness(0.63);
-  animation: multivision-bg-drift 9s ease-in-out infinite alternate;
-  will-change: transform;
-}
-
-.multivision-splash-aurora {
-  position: absolute;
-  inset: 0;
-  background:
-    radial-gradient(ellipse 70% 45% at 35% 18%, rgba(208, 0, 0, 0.48), transparent 65%),
-    radial-gradient(ellipse 65% 42% at 62% 85%, rgba(229, 25, 35, 0.5), transparent 65%),
-    linear-gradient(180deg, rgba(22, 23, 26, 0.12) 0%, rgba(22, 23, 26, 0.26) 50%, rgba(22, 23, 26, 0.38) 100%);
-  mix-blend-mode: screen;
-  animation: multivision-aurora-pulse 5.5s ease-in-out infinite alternate;
-  pointer-events: none;
-}
-
-.multivision-splash-vignette {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle at center, transparent 42%, rgba(10, 10, 12, 0.65) 100%);
-  pointer-events: none;
-}
-
-.multivision-splash-sparkles {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.multivision-sparkle {
-  position: absolute;
-  width: 10px;
-  height: 10px;
-  background: #ffffff;
-  clip-path: polygon(
-    50% 0%,
-    60% 40%,
-    100% 50%,
-    60% 60%,
-    50% 100%,
-    40% 60%,
-    0% 50%,
-    40% 40%
-  );
-  opacity: 0;
-  filter: drop-shadow(0 0 6px rgba(255, 68, 78, 0.95));
-  animation: multivision-sparkle-twinkle 2.8s ease-in-out infinite;
-}
-
-.multivision-splash-logo-wrap {
-  position: relative;
-  z-index: 2;
-  width: min(80%, 620px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  animation:
-    multivision-logo-enter 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards,
-    multivision-logo-float 3.6s ease-in-out 1.2s infinite;
-  will-change: transform, opacity, filter;
-}
-
-.multivision-splash-logo-glow {
-  position: relative;
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  filter:
-    drop-shadow(0 0 18px rgba(229, 25, 35, 0.72))
-    drop-shadow(0 0 42px rgba(208, 0, 0, 0.45))
-    drop-shadow(0 12px 28px rgba(0, 0, 0, 0.65));
-  animation: multivision-glow-breathe 2.6s ease-in-out infinite alternate;
-}
-
-.multivision-splash-logo {
-  display: block;
-  width: 100%;
-  height: auto;
-  user-select: none;
-  pointer-events: none;
-}
-
-.multivision-splash-sheen {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  -webkit-mask-image: url("/multivision/logo.svg");
-  mask-image: url("/multivision/logo.svg");
-  -webkit-mask-size: contain;
-  mask-size: contain;
-  -webkit-mask-repeat: no-repeat;
-  mask-repeat: no-repeat;
-  -webkit-mask-position: center;
-  mask-position: center;
-  background: linear-gradient(
-    115deg,
-    transparent 32%,
-    rgba(255, 255, 255, 0.78) 48%,
-    rgba(255, 220, 220, 0.55) 54%,
-    transparent 68%
-  );
-  background-size: 260% 100%;
-  background-position: 140% 0;
-  animation: multivision-logo-sheen 2.8s ease-in-out 0.35s infinite;
-}
-
-.multivision-splash-bar {
-  position: absolute;
-  left: 50%;
-  bottom: 34px;
-  transform: translateX(-50%);
-  width: min(56%, 280px);
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.16);
-  overflow: hidden;
-  z-index: 2;
-}
-
-.multivision-splash-bar-fill {
-  height: 100%;
-  width: 100%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, #d00000, #f5f1e7, #e51923);
-  transform-origin: left center;
-  animation: multivision-bar-progress 3s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-}
-
-@keyframes multivision-bg-drift {
-  0% {
-    transform: scale(1.02) translate3d(-1%, -0.8%, 0);
-  }
-  100% {
-    transform: scale(1.1) translate3d(1%, 0.8%, 0);
-  }
-}
-
-@keyframes multivision-aurora-pulse {
-  0% {
-    opacity: 0.6;
-    transform: translateY(-2%);
-  }
-  100% {
-    opacity: 1;
-    transform: translateY(2%);
-  }
-}
-
-@keyframes multivision-logo-enter {
-  0% {
-    opacity: 0;
-    transform: scale(0.84) translateY(20px);
-    filter: blur(8px);
-  }
-  65% {
-    opacity: 1;
-    filter: blur(0);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-    filter: blur(0);
-  }
-}
-
-@keyframes multivision-logo-float {
-  0%,
-  100% {
-    transform: scale(1) translateY(0);
-  }
-  50% {
-    transform: scale(1.022) translateY(-6px);
-  }
-}
-
-@keyframes multivision-glow-breathe {
-  0% {
-    filter:
-      drop-shadow(0 0 14px rgba(229, 25, 35, 0.62))
-      drop-shadow(0 0 32px rgba(208, 0, 0, 0.34))
-      drop-shadow(0 12px 28px rgba(0, 0, 0, 0.65));
-  }
-  100% {
-    filter:
-      drop-shadow(0 0 26px rgba(229, 25, 35, 0.92))
-      drop-shadow(0 0 56px rgba(208, 0, 0, 0.58))
-      drop-shadow(0 14px 32px rgba(0, 0, 0, 0.72));
-  }
-}
-
-@keyframes multivision-logo-sheen {
-  0% {
-    background-position: 140% 0;
-  }
-  60%,
-  100% {
-    background-position: -120% 0;
-  }
-}
-
-@keyframes multivision-sparkle-twinkle {
-  0%,
-  100% {
-    opacity: 0;
-    transform: scale(0.4) rotate(0deg);
-  }
-  50% {
-    opacity: 0.95;
-    transform: scale(1.15) rotate(45deg);
-  }
-}
-
-@keyframes multivision-bar-progress {
-  0% {
-    transform: scaleX(0);
-  }
-  100% {
-    transform: scaleX(1);
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .multivision-splash-bg,
-  .multivision-splash-aurora,
-  .multivision-splash-logo-wrap,
-  .multivision-splash-logo-glow,
-  .multivision-splash-sheen,
-  .multivision-sparkle,
-  .multivision-splash-bar-fill {
-    animation: none !important;
+  .multivision-splash {
+    transition: none;
   }
 }
 
+.raptor-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.multivision-notice {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  padding: 24px;
+  background: var(--r-bg);
+}
+
+.multivision-notice-content {
+  width: min(100%, 720px);
+  margin: auto;
+  padding: clamp(16px, 4vw, 36px);
+  border: 1px solid var(--r-border-strong);
+  border-top: 4px solid var(--r-scarlet);
+  border-radius: 8px;
+  background: var(--r-surface);
+  text-align: center;
+  box-shadow: 0 16px 48px #0006;
+}
+
+.multivision-notice-logo {
+  display: block;
+  width: min(180px, 100%);
+  height: auto;
+  margin: 0 auto 24px;
+}
+
+.multivision-notice h1 {
+  margin: 0 0 12px;
+  font-size: clamp(38px, 6vw, 58px);
+  font-weight: 900;
+  line-height: 1.05;
+  letter-spacing: 0.12em;
+  color: var(--r-accent);
+}
+
+.multivision-notice p {
+  margin: 0 0 16px;
+  font-size: clamp(15px, 2vw, 19px);
+  line-height: 1.55;
+}
+
+.multivision-notice strong {
+  color: #ff5159;
+  font-weight: 800;
+}
+
+.portal-root .win-app-body .multivision-notice a,
+.multivision-notice a {
+  color: #ff5159;
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-thickness: 2px;
+}
+
+.portal-root .win-app-body .multivision-notice a:hover,
+.multivision-notice a:hover {
+  color: #ffb9bd;
+}
+
+.multivision-notice a::after {
+  content: " ↗";
+  font-size: 0.8em;
+  display: inline-block;
+  text-decoration: none;
+}
+
+.multivision-notice-timer {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  font-size: 12px;
+  color: var(--r-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.multivision-notice-timer progress {
+  appearance: none;
+  width: 100%;
+  height: 4px;
+  border: 0;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--r-border);
+  accent-color: var(--r-accent);
+}
+
+.multivision-notice-timer progress::-webkit-progress-bar {
+  background: var(--r-border);
+}
+
+.multivision-notice-timer progress::-webkit-progress-value {
+  background: var(--r-accent);
+}
+
+.multivision-notice-continue {
+  appearance: none;
+  border: 1px solid #ff5e65;
+  border-radius: 5px;
+  padding: 12px 20px;
+  background: #d00000;
+  color: #fff;
+  font-size: 15px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.multivision-notice-continue:disabled {
+  background: var(--r-surface-alt);
+  border-color: var(--r-border-strong);
+  color: var(--r-muted);
+  cursor: not-allowed;
+}
+
+.multivision-notice-continue:hover:not(:disabled) {
+  background: #e51923;
+}

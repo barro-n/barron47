@@ -218,6 +218,14 @@
   padding: 20px 22px 28px;
 }
 
+.vig-development-notice {
+  max-width: 540px;
+  margin: 0;
+  color: var(--vig-mist);
+  font-size: 15px;
+  line-height: 1.65;
+}
+
 .vig-container {
   max-width: 960px;
   margin: 0 auto;

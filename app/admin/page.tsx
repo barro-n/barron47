@@ -3412,7 +3412,7 @@ export default function AdminPage() {
                   </div>
 
                   <div className="admin-form-actions">
-                    {!docCreating && activeDocSlug !== "privacy" && !docLinks.length && storageMode === "disk" && (
+                    {!docCreating && activeDocSlug !== "privacy" && activeDocSlug !== "multivision-guard" && !docLinks.length && storageMode === "disk" && (
                       docConfirmDelete ? (
                         <>
                           <button
