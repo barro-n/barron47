@@ -1,4 +1,4 @@
-import type { SnowMode } from "./snow-drift";
+export type SnowMode = "gentle" | "blizzard" | "off";
 
 export type DeepLinkAppId =
   | "reader"

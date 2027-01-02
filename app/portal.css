@@ -1,7 +1,7 @@
 .portal-root {
   margin: 0;
   padding: 0;
-  background: #ffffff;
+  background: #000000;
   color: #000000;
   font-family: Arial, Helvetica, sans-serif;
   font-size: 11px;
@@ -10,10 +10,6 @@
   display: flex;
   flex-direction: column;
   position: relative;
-}
-
-.portal-root.minimal-desktop {
-  background: #000000;
 }
 
 .portal-root * {
@@ -96,7 +92,7 @@
   display: block;
   border: 0;
   margin: -6px 0 -26px;
-  clip-path: inset(0 0 19px 0);
+  clip-path: none;
   position: relative;
   z-index: 1;
   pointer-events: none;
@@ -116,65 +112,13 @@
   color: #ffffff;
 }
 
-.portal-header[data-season="christmas"] {
-  background-image: linear-gradient(
-    90deg,
-    #000000 0%,
-    #12080a 35%,
-    #1c0910 50%,
-    #12080a 65%,
-    #000000 100%
-  );
-  border-bottom: 3px solid #6d1a2c;
-}
-
-.portal-header[data-season="christmas"]::after {
-  content: "";
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -1px;
-  height: 2px;
-  pointer-events: none;
-  background: repeating-linear-gradient(
-    90deg,
-    #c41e3a 0px,
-    #c41e3a 4px,
-    transparent 4px,
-    transparent 20px,
-    #2f7d4d 20px,
-    #2f7d4d 24px,
-    transparent 24px,
-    transparent 40px,
-    #e5c158 40px,
-    #e5c158 44px,
-    transparent 44px,
-    transparent 60px
-  );
-  opacity: 0.9;
-}
-
-.portal-snow-ground-canvas {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  pointer-events: none;
-  z-index: 50;
-}
-
 .portal-snow-canvas {
   position: fixed;
   inset: 0;
   width: 100vw;
   height: 100vh;
   pointer-events: none;
-  z-index: 95;
-}
-
-.portal-root:has(.canvas-app) .portal-snow-canvas,
-.portal-root:has(.canvas-app) .portal-snow-ground-canvas {
-  display: none !important;
+  z-index: 1;
 }
 
 .portal-dev-switcher {
@@ -346,7 +290,7 @@
 .portal-page {
   flex: 1;
   width: 100%;
-  padding: 12px 12px 16px;
+  padding: 12px 40px 16px;
   display: grid;
   grid-template-columns: 170px minmax(0, 1fr);
   gap: 10px;
@@ -815,7 +759,7 @@
 
 .portal-footer {
   position: relative;
-  z-index: auto;
+  z-index: 2;
   width: 100%;
   margin-top: 0;
   padding: 10px 16px;
@@ -1179,15 +1123,6 @@
   gap: 10px;
 }
 
-.earth-globe-controls {
-  display: none !important;
-}
-
-.portal-resource-toggle {
-  position: relative;
-  z-index: 52;
-}
-
 /* NYC Subway / MTA-style header codebase tickers */
 .portal-loc-group {
   display: inline-flex;
@@ -1354,12 +1289,6 @@
   .portal-loc-group.is-mobile-open .portal-loc-ticker-sm {
     display: none;
   }
-}
-
-/* Keep desktop controls above falling flakes while full-screen apps retain the foreground. */
-.portal-root:has(.portal-snow-canvas):not(:has(.win-app)) :is(.portal-footer-actions, .portal-footer-end) {
-  position: relative;
-  z-index: 96;
 }
 
 .portal-footer-credit {
@@ -1628,10 +1557,8 @@
     overflow: visible !important;
   }
 
-  .earth-globe-controls,
   .portal-dev-switcher,
   .portal-dev-toggle,
-  .portal-snow-ground-canvas,
   .portal-hc-toast {
     display: none !important;
   }
@@ -1884,11 +1811,9 @@
     overflow-y: auto;
   }
 
-  .earth-globe-controls,
   .portal-hc-toast,
   .portal-dev-switcher,
-  .portal-dev-toggle,
-  .portal-snow-ground-canvas {
+  .portal-dev-toggle {
     display: none !important;
   }
 

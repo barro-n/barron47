@@ -99,8 +99,7 @@ barron47/
 │   │   ├── PortalBrand.tsx         # Top-left white wordmark logo
 │   │   ├── PortalIntro.tsx         # Full-screen intro animation (1.5s once per session; replayable)
 │   │   ├── AppLoadingBar.tsx       # Clean B-mark + sweeping maroon progress bar (no extra status text)
-│   │   ├── EarthGlobe.tsx          # Background MapLibre GL 3D globe (Lincoln, NE + live news cards & SVG leader lines)
-│   │   ├── ChristmasSnow.tsx       # Snowfall canvas + accumulating snow drift & pixel-art snowman
+│   │   ├── ChristmasSnow.tsx       # Lightweight falling snow behind the desktop windows
 │   │   ├── Showcard.tsx            # Admin-configurable promotional slideshow toast card
 │   │   ├── RoleBadge.tsx           # Custom colored user role badge renderer
 │   │   └── SiteChat.tsx            # "barron47 chat" window (public Chat tab + private Messages/DM tab + unread badge)
@@ -134,6 +133,8 @@ barron47/
 │   │   ├── wordle.ts               # Daily Wordle puzzle logic
 │   │   ├── spelling-bee.ts         # Spelling Bee rules (+ spelling-bee-server.ts & data bank)
 │   │   ├── crossword.ts            # Daily Crossword puzzle logic
+│   │   ├── crossword-server.ts     # Authorized daily USA TODAY download, cache and fallback
+│   │   ├── crossword-puz.ts        # Server-only Across Lite parser
 │   │   ├── word-dictionary.ts      # Server-side English word list validator
 │   │   └── url-safety.ts           # URL validation for extracted articles & external links
 │   ├── barrongpt/                  # barronGPT app (ChatGPT-styled dark UI, MarkdownMessage.tsx with code + KaTeX, T1-locked)
@@ -221,23 +222,16 @@ When a visitor opens the homepage for the first time in a browser tab:
 | **Left Sidebar Rail** | Lists two sections: **`* Applications *`** (`Home` + every launcher app, showing a colored status dot when an app window is open or dimmed when minimized, and a `DEV` tag for dev-only apps visible only to admins in Development Mode) and **`* System *`** (`Account`, `Admin Panel` for admins, or `Sign In` / `Create Account`, plus external link to **Docs** at `docs.barron47.com`). |
 | **Desktop Canvas & Featured Icons** | Behind open windows sit large clickable **featured desktop icon tiles** (configured in Admin → Desktop Icons). By default: **HIGHCARD**, **Constant Strike 2**, and **Univision**, each with its own branded logo, background color, border, and action button (`Play Now`, `Watch Live`). |
 | **Showcard Toast** | An admin-configured promotional card positioned on the desktop that auto-advances every `5.5s` (pauses on hover) with previous/next arrows, dot indicators, optional logo/badge, and a CTA button that opens a portal app directly. |
-| **Bottom Footer Bar** | **Left:** `barron47.com`, **Feature Request**, and **Bug Report** buttons (open compact modal forms for signed-in users). **Right:** **Minimize resources** / **Restore desktop** toggle (hides globe, snow, GIF, intro, and showcards for low-end devices; saved in `localStorage`) and **`made by barron`** link pointing to `/u/barron`. |
+| **Bottom Footer Bar** | **Left:** `barron47.com`, **Feature Request**, and **Bug Report** buttons (open compact modal forms for signed-in users). **Right:** **`made by barron`** link pointing to `/u/barron`. |
 | **Local Dev Bar** | Visible only in local dev / authorized view-as mode (`Alt+D` to hide/show). A draggable floating strip to quickly switch between `Guest`, `T1`, `T2`, and `Admin`, plus replay the intro animation. |
 
-### Background 3D Earth Globe
+### Unified Desktop & Snowfall
 
-Whenever the full desktop is active (not in `Minimize resources` mode), the background canvas renders an **interactive 3D Earth globe** (`MapLibre GL`) centered on **Lincoln, Nebraska**:
-- Visitors can drag to rotate and zoom around the planet.
-- The globe pulls live **Lincoln local news** (`/api/lincoln-news`) and **global news stories** (`/api/globe-news`) pinned to geographic coordinates.
-- As the globe turns, **SVG leader lines** connect visible points on the Earth's surface to floating news story cards on the screen.
-- Cards fade smoothly as points rotate past the horizon, avoid colliding with the header, left rail, chat window, showcard, and footer, and show up to **3 cards on desktop** (**1 on mobile**). Clicking or pinning a point holds that story card open briefly (`9s`).
+All visitors use the same jet-black desktop. The only persistent decorative animations are the Terry Davis GIF and falling snow; the globe, starfield, seasonal header lights, snow accumulation, and snowmen have been removed. There is no resource-mode toggle.
 
-### Seasonal Snowfall & Pixel Snowman
-
-When `SNOW: ON` (default when desktop effects are enabled, or controlled via `?snow=gentle|blizzard|off`):
-- Animated snowflakes drift across the desktop and accumulate at the bottom into a **4px block snow drift** alongside a **pixel-art snowman**.
-- Admins with Development Mode enabled can preview the maximum snow accumulation state.
-- Users can toggle it off anytime from the top header bar.
+- Falling snow renders in one canvas behind application windows, without accumulating at the bottom.
+- Snow defaults to on; visitors can switch it off in the header or choose `?snow=gentle|blizzard|off` when opening the site.
+- Snowfall respects reduced-motion preferences and pauses while the tab is hidden.
 
 ### Public Chat & Private Direct Messages (`barron47 chat`)
 
@@ -420,7 +414,7 @@ Live state is outside the checkout. Locally `data/chat.json`, `data/content-inde
 | `/api/shelf/media/:filename` | GET, HEAD | Public | Production main host redirects to DNS-only media. Single byte ranges supported. |
 | `/api/highcard/leaderboard`, `/api/highcard/progress` | `GET`, `POST` | Public GET / T1+ POST | HIGHCARD Top 100 runs and per-user synced progress. |
 | `/api/admin/highcard-leaderboard` | `GET`, `DELETE` | Admin | Manage/delete/clear HIGHCARD leaderboard entries. |
-| `/api/crossword/today`, `/api/crossword/check` | `GET`, `POST` | Public | Daily Crossword puzzle and cell check. |
+| `/api/crossword/today`, `/api/crossword/check` | `GET`, `POST` | Public | Daily Crossword puzzle and cell check; supports an optional authorized USA TODAY daily import. |
 | `/api/wordle/today`, `/api/wordle/guess` | `GET`, `POST` | Public | Daily Wordle puzzle and guess evaluation. |
 | `/api/spelling-bee/today`, `/api/spelling-bee/guess` | `GET`, `POST` | Public | Daily Spelling Bee puzzle and dictionary-backed word validation. |
 | `/api/showcard`, `/api/admin/showcard` | `GET`, `PUT` | Public GET / Admin write | Desktop Showcard slideshow slides. |
@@ -429,7 +423,7 @@ Live state is outside the checkout. Locally `data/chat.json`, `data/content-inde
 | `/api/admin/canvas-backups` | `GET`, `POST` | Admin | Manage Canvas backup snapshots. |
 | `/api/admin/health` | `GET` | Admin | Server health metrics, disk usage, Ollama status, recent 5xx log. |
 | `/api/dev/view-as` | `POST` | Local dev only | Switch local dev preview role (`guest` / `t1` / `t2` / `admin`). |
-| `/api/lincoln-news`, `/api/globe-news` | `GET` | Public | Live local and global news feeds for the background 3D Earth Globe. |
+| `/api/lincoln-news`, `/api/globe-news` | `GET` | Public | Legacy public local and global news feeds; no longer consumed by the desktop. |
 | `/api/dm/lobby/*` | `GET`, `POST` | Public / Lobby | Constant Strike 2 multiplayer lobby `status`, `join`, `sync`, `event`, `leave`. |
 | `/api/iptv/*`, `/api/admin/iptv/*` | `GET`, `POST`, `DELETE` | Account/TV / Admin | Univision/IPTV catalog, state, quick picks, tuning, opaque HLS proxy (`hub/manifest.m3u8`, `hub/seg`), and admin EPG/config. |
 

@@ -30,12 +30,12 @@ import { validateBeeGuess } from "../app/lib/spelling-bee";
 import { getServerDailySpellingBeePuzzle } from "../app/lib/spelling-bee-server";
 import {
   checkCrosswordCells,
-  getDailyCrosswordPuzzle,
   isValidCrosswordDate,
   toPublicCrosswordPuzzle,
   type CrosswordDirection,
   type CrosswordVariant,
 } from "../app/lib/crossword";
+import { getServerDailyCrosswordPuzzle } from "../app/lib/crossword-server";
 import { isDictionaryWord } from "../app/lib/word-dictionary";
 import fs from "node:fs";
 import os from "node:os";
@@ -905,9 +905,11 @@ export function handleLocalContentRequest(
     const requestedDate = url.searchParams.get("date");
     const safeDate =
       requestedDate && isValidCrosswordDate(requestedDate) ? requestedDate : undefined;
-    sendJson(res, 200, toPublicCrosswordPuzzle(variant, safeDate), {
-      "Cache-Control": "no-store",
-    });
+    void getServerDailyCrosswordPuzzle(variant, safeDate)
+      .then((selected) => sendJson(res, 200, toPublicCrosswordPuzzle(variant, safeDate, selected), {
+        "Cache-Control": "no-store",
+      }))
+      .catch(() => sendJson(res, 503, { error: "Crossword temporarily unavailable." }));
     return;
   }
 
@@ -918,10 +920,11 @@ export function handleLocalContentRequest(
       return;
     }
     void readRequestBody(req, 32 * 1024)
-      .then((buf) => {
+      .then(async (buf) => {
         const body = JSON.parse(buf.toString("utf8") || "{}") as {
           variant?: unknown;
           date?: unknown;
+          puzzleId?: unknown;
           mode?: unknown;
           cells?: unknown;
           clueNumber?: unknown;
@@ -953,7 +956,11 @@ export function handleLocalContentRequest(
           body.direction === "down" ? "down" : "across";
         const clueNumber =
           typeof body.clueNumber === "number" ? Math.floor(body.clueNumber) : undefined;
-        const { puzzle } = getDailyCrosswordPuzzle(variant, safeDate);
+        const { puzzle } = await getServerDailyCrosswordPuzzle(variant, safeDate);
+        if (typeof body.puzzleId === "string" && body.puzzleId !== puzzle.id) {
+          sendJson(res, 409, { error: "The puzzle has changed. Reload the crossword." });
+          return;
+        }
         const result = checkCrosswordCells(
           puzzle,
           userCells,

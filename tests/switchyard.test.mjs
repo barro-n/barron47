@@ -4,8 +4,19 @@ import { PerspectiveCamera, Raycaster, Vector3 } from "three";
 import { getGroundHeightAt, resolveHorizontalCollision } from "../app/cs2/engine/collision.ts";
 import { WeaponViewModelSystem } from "../app/cs2/engine/viewmodels.ts";
 import {
-  RELAYS, RELAY_DURATION, SWITCHYARD, YARD_SPAWNS, createRelayNavigation, isOnRelay,
+  RELAYS, RELAY_DURATION, SWITCHYARD, YARD_SPAWNS, containerRoofTrimCenterY, createRelayNavigation, isOnRelay,
 } from "../app/dm/engine/switchyard.ts";
+
+test("container roof trim is recessed below the roof to avoid z-fighting", () => {
+  const containers = SWITCHYARD.blocks.filter(({ surface, aabb }) =>
+    surface === "teal" || surface === "rust" || (surface === "steel" && aabb.maxY - aabb.minY >= 2));
+  for (const { id, aabb, surface } of containers) {
+    const thickness = surface === "steel" ? 0.14 : 0.15;
+    const top = containerRoofTrimCenterY(aabb.maxY, thickness) + thickness / 2;
+    assert.ok(aabb.maxY - top >= 0.02, id + " roof trim is too close to the roof");
+    assert.ok(top - thickness > aabb.minY, id + " roof trim is outside the block height");
+  }
+});
 
 test("bots can reach each rotating relay from every spawn and previous relay", () => {
   const navigate = createRelayNavigation();

@@ -4,6 +4,7 @@ import vinext from "vinext";
 import { defineConfig, type Plugin } from "vite";
 import { sites } from "./build/sites-vite-plugin";
 import { handleLocalContentRequest } from "./server/local-api";
+import { startCrosswordRefresh } from "./app/lib/crossword-server";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
   "00000000-0000-4000-8000-000000000000";
@@ -28,9 +29,13 @@ function localContentServer(): Plugin {
     name: "barron47-local-content-server",
     configureServer(server) {
       server.middlewares.use(handleLocalContentRequest);
+      const stop = startCrosswordRefresh();
+      server.httpServer?.once("close", stop);
     },
     configurePreviewServer(server) {
       server.middlewares.use(handleLocalContentRequest);
+      const stop = startCrosswordRefresh();
+      server.httpServer?.once("close", stop);
     },
   };
 }

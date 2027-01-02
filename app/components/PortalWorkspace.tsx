@@ -20,7 +20,6 @@ import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persisten
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from "@/app/raptor/player-size";
 
-const RESOURCE_MODE_KEY = "barron47:minimize-resources";
 // Switch between "rail-logos" (logo menu), "icon-grid" (desktop tiles), or "rail-text" (classic text menu).
 const APP_LAUNCHER_MODE: "rail-logos" | "icon-grid" | "rail-text" = "rail-logos";
 
@@ -53,7 +52,12 @@ const APP_ICON_META: Record<
     bg: "#141416",
     accent: "#e51923",
   },
-  canvas: { icon: "canvas", bg: "#0f2233", accent: "#38bdf8" },
+  canvas: {
+    logo: "/canvas/canvas-logo.svg",
+    icon: "canvas",
+    bg: "#202428",
+    accent: "#00bfae",
+  },
   barrongpt: {
     logo: "/barrongpt/barronGPT-Mark-white.svg",
     icon: "notes",
@@ -91,7 +95,6 @@ const APP_ICON_META: Record<
     accent: "#ffffff",
   },
 };
-const EarthGlobe = lazy(() => import("@/app/components/EarthGlobe"));
 const ReaderApp = lazy(() => import("@/app/reader/ReaderApp"));
 const TetrisApp = lazy(() => import("@/app/tetris/TetrisApp"));
 const HighcardApp = lazy(() => import("@/app/highcard/HighcardApp"));
@@ -290,8 +293,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [initialLinks, setInitialLinks] = useState<Partial<Record<AppId, DeepLinkState & { key: number }>>>({});
   const [selections, setSelections] = useState<Partial<Record<AppId, DeepLinkState>>>({});
   const [hydrated, setHydrated] = useState(false);
-  const [minimizeResources, setMinimizeResources] = useState(true);
-  const desktopEffects = hydrated && !minimizeResources;
   const [sessionChecked, setSessionChecked] = useState(false);
   const [devMode, setDevMode] = useState(false);
   const [devViewAsAllowed, setDevViewAsAllowed] = useState(false);
@@ -314,6 +315,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   const [promoSlide, setPromoSlide] = useState(0);
   const [promoPaused, setPromoPaused] = useState(false);
   const [snowEnabled, setSnowEnabled] = useState(true);
+  const [snowMode, setSnowMode] = useState<"gentle" | "blizzard">("gentle");
   const [showcardSlides, setShowcardSlides] = useState<ShowcardSlide[]>([]);
   const [profilePopup, setProfilePopup] = useState<string | null>(null);
   const [profileWinPos, setProfileWinPos] = useState<{ x: number; y: number; min: boolean }>({
@@ -616,7 +618,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
   // Load enabled Showcard slides configured in /admin
   useEffect(() => {
-    if (!desktopEffects) return;
+    if (!hydrated) return;
     const controller = new AbortController();
     fetch("/api/showcard", { cache: "no-store", signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
@@ -626,17 +628,17 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       })
       .catch(() => {});
     return () => controller.abort();
-  }, [desktopEffects]);
+  }, [hydrated]);
 
   // Auto-advance Showcard slideshow every 5.5s when not hovered
   useEffect(() => {
-    if (!desktopEffects || promoPaused || showcardSlides.length <= 1) return;
+    if (!hydrated || promoPaused || showcardSlides.length <= 1) return;
     const id = window.setInterval(
       () => setPromoSlide((s) => (s + 1) % showcardSlides.length),
       5500,
     );
     return () => window.clearInterval(id);
-  }, [desktopEffects, promoPaused, showcardSlides.length]);
+  }, [hydrated, promoPaused, showcardSlides.length]);
 
   // Read incoming deep link query params (or initialApp route) on mount
   useEffect(() => {
@@ -668,8 +670,8 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
         setWindows(restored);
         setFocusId(restored.filter((win) => !win.minimized).at(-1)?.id ?? null);
       }
-      try { setMinimizeResources(window.localStorage.getItem(RESOURCE_MODE_KEY) !== "0"); }
-      catch { /* Default to minimal desktop if storage is unavailable. */ }
+      if (parsed.snow === "off") setSnowEnabled(false);
+      else if (parsed.snow === "gentle" || parsed.snow === "blizzard") setSnowMode(parsed.snow);
       setHydrated(true);
     });
     return () => cancelAnimationFrame(frame);
@@ -908,28 +910,25 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
   }
 
   return (
-    <div className={`portal-root${minimizeResources ? " minimal-desktop" : ""}`}>
-      {desktopEffects && <PortalIntro ready={assetsReady} />}
-      {desktopEffects && snowEnabled && <ChristmasSnow previewMaxSnow={devMode} />}
-      <header className="portal-header" data-season={desktopEffects ? "christmas" : undefined}>
+    <div className="portal-root">
+      {hydrated && <PortalIntro ready={assetsReady} />}
+      {hydrated && snowEnabled && <ChristmasSnow mode={snowMode} />}
+      <header className="portal-header">
         <div className="portal-brand-wrap">
           <PortalBrand onClick={closeAllApps} />
-          {desktopEffects && (
-            /* eslint-disable-next-line @next/next/no-img-element */
-            <img
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
             src="/gifs/terrydavis.gif"
             alt="Terry Davis"
             className="portal-brand-gif"
-            />
-          )}
+          />
           <CodebaseLocTicker />
         </div>
         <div className="portal-header-links">
           <button
             type="button"
-            hidden={!desktopEffects}
             onClick={() => setSnowEnabled((prev) => !prev)}
-            aria-pressed={!snowEnabled}
+            aria-pressed={snowEnabled}
             title={snowEnabled ? "Hide snow" : "Show snow"}
             style={
               !snowEnabled
@@ -1219,7 +1218,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             </ul>
           </aside>
         )}
-        {desktopEffects && <Suspense fallback={null}><EarthGlobe /></Suspense>}
       </div>
 
       {/* Floating Window Manager */}
@@ -1339,7 +1337,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
 
       <SiteChat />
 
-      {desktopEffects && showcardSlides.length > 0 && (() => {
+      {showcardSlides.length > 0 && (() => {
         const activeIdx = promoSlide % showcardSlides.length;
         const slide = showcardSlides[activeIdx];
         return (
@@ -1413,20 +1411,6 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           </button>
         </div>
         <div className="portal-footer-end">
-          <button
-            type="button"
-            className="portal-footer-btn portal-resource-toggle"
-            aria-pressed={minimizeResources}
-            onClick={() => {
-              const next = !minimizeResources;
-              setMinimizeResources(next);
-              setPromoPaused(false);
-              try { window.localStorage.setItem(RESOURCE_MODE_KEY, next ? "1" : "0"); }
-              catch { /* The toggle still works for this session. */ }
-            }}
-          >
-            {minimizeResources ? "Restore desktop" : "Minimize resources"}
-          </button>
           <div className="portal-footer-credit">
             made by{" "}
             <Link href="/u/barron" style={{ textDecoration: "underline", fontWeight: "bold" }}>

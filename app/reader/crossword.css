@@ -299,3 +299,18 @@
     max-height: 220px;
   }
 }
+
+.cw-board-wrap {
+  min-width: 0;
+  overflow-x: auto;
+  align-items: safe center;
+}
+
+.cw-cell.is-circled::before {
+  content: "";
+  position: absolute;
+  inset: 2px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  pointer-events: none;
+}

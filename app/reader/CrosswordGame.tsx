@@ -11,6 +11,7 @@ import {
 import "./crossword.css";
 
 type SavedCrosswordState = {
+  puzzleId?: string;
   date: string;
   cells: Record<string, string>;
   checks: Record<string, "correct" | "wrong" | "empty">;
@@ -36,14 +37,17 @@ function formatCountdown(ms: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-function loadSaved(variant: CrosswordVariant, date: string): SavedCrosswordState | null {
+function loadSaved(variant: CrosswordVariant, date: string, puzzleId: string): SavedCrosswordState | null {
   try {
     const raw = window.localStorage.getItem(storageKey(variant));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<SavedCrosswordState>;
     if (parsed.date !== date || !parsed.cells || typeof parsed.cells !== "object") return null;
+    // Earlier saves are safe only for the original built-in puzzle.
+    if (parsed.puzzleId !== puzzleId && (parsed.puzzleId || puzzleId.startsWith("usa-"))) return null;
     return {
       date,
+      puzzleId,
       cells: parsed.cells as Record<string, string>,
       checks: (parsed.checks && typeof parsed.checks === "object"
         ? parsed.checks
@@ -69,6 +73,8 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const activePuzzleRef = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -79,8 +85,12 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       })
       .then((data) => {
         if (!active) return;
+        activePuzzleRef.current = data.date + ":" + data.puzzleId;
         setPuzzle(data);
-        const saved = loadSaved(variant, data.date);
+        setError(null);
+        setBusy(false);
+        setDirection("across");
+        const saved = loadSaved(variant, data.date, data.puzzleId);
         if (saved) {
           setCells(saved.cells);
           setChecks(saved.checks);
@@ -112,7 +122,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     return () => {
       active = false;
     };
-  }, [variant]);
+  }, [variant, reloadKey]);
 
   // Persist progress per day/variant
   useEffect(() => {
@@ -120,6 +130,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     try {
       const payload: SavedCrosswordState = {
         date: puzzle.date,
+        puzzleId: puzzle.puzzleId,
         cells,
         checks,
         elapsedSec,
@@ -144,8 +155,16 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   useEffect(() => {
     if (!puzzle?.nextRefreshAt) return;
     const targetMs = new Date(puzzle.nextRefreshAt).getTime();
+    let refreshed = false;
     const tick = () => {
-      setCountdown(formatCountdown(targetMs - Date.now()));
+      const remaining = targetMs - Date.now();
+      setCountdown(formatCountdown(remaining));
+      if (remaining <= 0 && !refreshed) {
+        refreshed = true;
+        activePuzzleRef.current = null;
+        setPuzzle(null);
+        setReloadKey((value) => value + 1);
+      }
     };
     const init = window.setTimeout(tick, 0);
     const t = window.setInterval(tick, 1000);
@@ -207,6 +226,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       overrideCells?: Record<string, string>,
     ) => {
       if (!puzzle) return;
+      const currentKey = puzzle.date + ":" + puzzle.puzzleId;
       setBusy(true);
       try {
         const res = await fetch("/api/crossword/check", {
@@ -216,18 +236,27 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           body: JSON.stringify({
             variant,
             date: puzzle.date,
+            puzzleId: puzzle.puzzleId,
             mode,
             cells: overrideCells ?? cells,
             clueNumber: activeClue?.number,
             direction: activeClue?.direction ?? direction,
           }),
         });
+        if (activePuzzleRef.current !== currentKey) return;
+        if (res.status === 409) {
+          activePuzzleRef.current = null;
+          setPuzzle(null);
+          setReloadKey((value) => value + 1);
+          return;
+        }
         if (!res.ok) return;
         const data = (await res.json()) as {
           solved?: boolean;
           checked?: Record<string, "correct" | "wrong" | "empty">;
           revealed?: Record<string, string>;
         };
+        if (activePuzzleRef.current !== currentKey) return;
         if (data.revealed && Object.keys(data.revealed).length > 0) {
           setCells((prev) => ({ ...prev, ...data.revealed }));
         }
@@ -238,7 +267,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           setSolved(true);
         }
       } finally {
-        setBusy(false);
+        if (activePuzzleRef.current === currentKey) setBusy(false);
       }
     },
     [puzzle, variant, cells, activeClue, direction],
@@ -374,7 +403,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     );
   }
 
-  const cellSize = variant === "mini" ? 56 : 40;
+  const cellSize = variant === "mini" ? 56 : Math.min(40, Math.floor(450 / puzzle.cols));
 
   return (
     <div className="cw-root">
@@ -383,6 +412,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           <h2>{variant === "mini" ? "The Mini" : "Cartesian Crossword"}</h2>
           <div className="cw-meta">
             #{puzzle.puzzleNumber} · {puzzle.title} · {puzzle.date}
+            {puzzle.source && <><br />{puzzle.source}{puzzle.author ? ` · ${puzzle.author}` : ""}{puzzle.copyright ? ` · ${puzzle.copyright}` : ""}</>}
           </div>
         </div>
         <div className="cw-status-group">
@@ -494,6 +524,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                   "cw-cell",
                   isInWord ? "is-in-word" : "",
                   isActive ? "is-active" : "",
+                  puzzle.circles?.includes(k) ? "is-circled" : "",
                   status === "correct" ? "is-correct" : "",
                   status === "wrong" ? "is-wrong" : "",
                 ]

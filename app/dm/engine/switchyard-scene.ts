@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { disposeModel } from "./scene-resources";
-import { RELAYS, RELAY_RADIUS, SWITCHYARD, type YardSurface } from "./switchyard";
+import { RELAYS, RELAY_RADIUS, SWITCHYARD, containerRoofTrimCenterY, type YardSurface } from "./switchyard";
 
 // Grounded industrial shipyard / switchyard palette:
 // weathered concrete, cool slate blue, dusty ochre-rust, olive-sage exterior stacks,
@@ -427,7 +427,7 @@ export function buildSwitchyardScene(scene: THREE.Scene, anisotropy: number) {
         }
       }
       trimList.push({ x, y: a.minY + 0.1, z, sx: w + 0.16, sy: 0.15, sz: d + 0.14 });
-      trimList.push({ x, y: a.maxY - 0.08, z, sx: w + 0.16, sy: 0.15, sz: d + 0.14 });
+      trimList.push({ x, y: containerRoofTrimCenterY(a.maxY, 0.15), z, sx: w + 0.16, sy: 0.15, sz: d + 0.14 });
 
       // Crisp pale stencil stripe & container roof detail (HVAC / vent hatch)
       laneList.push({ x, y: a.minY + h * 0.62, z, sx: w + 0.03, sy: 0.12, sz: d + 0.03 });
@@ -441,7 +441,7 @@ export function buildSwitchyardScene(scene: THREE.Scene, anisotropy: number) {
       concreteList.push({ x, y: a.maxY + 0.04, z, sx: w + 0.08, sy: 0.09, sz: d + 0.08 });
       trimList.push({ x, y: a.minY + 0.08, z, sx: w + 0.06, sy: 0.16, sz: d + 0.06 });
     } else if (surface === "steel" && h >= 2.0) {
-      trimList.push({ x, y: a.maxY - 0.07, z, sx: w + 0.1, sy: 0.14, sz: d + 0.1 });
+      trimList.push({ x, y: containerRoofTrimCenterY(a.maxY, 0.14), z, sx: w + 0.1, sy: 0.14, sz: d + 0.1 });
       hazardList.push({ x, y: a.minY + h * 0.52, z, sx: w + 0.04, sy: 0.12, sz: d + 0.04 });
       pipeList.push({ x, y: a.maxY + 0.12, z, sx: 0.75, sy: 0.24, sz: 0.75 });
     }

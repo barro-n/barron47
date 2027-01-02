@@ -21,6 +21,11 @@ export function isOnRelay(pos: Vec3, relay: Vec3): boolean {
 export type YardSurface = "asphalt" | "concrete" | "teal" | "rust" | "steel" | "grating";
 type YardBlock = MapBlock & { surface: YardSurface };
 
+// Keep the decorative rim below the playable roof plane to avoid z-fighting.
+export function containerRoofTrimCenterY(roofY: number, thickness: number): number {
+  return roofY - thickness / 2 - 0.03;
+}
+
 const blocks: YardBlock[] = [];
 function block(
   id: string,

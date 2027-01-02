@@ -7,7 +7,7 @@ Self-hosted multi-app web server built on React 19, TypeScript, Vite 8, and `vin
 - **Frontend:** React 19, TypeScript 5.9, CSS (no component library)
 - **Bundler / Router:** Vite 8, `vinext` (`@cloudflare/vite-plugin` target config in `vite.config.ts`)
 - **Runtime API:** `server/local-api.ts` (mounted by `vite.config.ts` in dev and preview/start)
-- **3D / Maps / Media:** `three`, `maplibre-gl`, `hls.js`
+- **3D / Media:** `three`, `hls.js`
 - **Persistence:** JSON files on disk via `app/lib/json-store.ts` (atomic writes)
 - **Tests:** Node built-in test runner (`node --experimental-strip-types --test`)
 
@@ -51,6 +51,8 @@ WRANGLER_LOG_PATH=.wrangler/types.log npx wrangler types worker-configuration.d.
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `DATA_DIR` | `./data` | Directory for JSON stores (users, chat, content index, leaderboards, IPTV config, feature requests/bug reports) |
+| `CROSSWORD_USA_TODAY_ENABLED` | `0` | Enable the authorized USA TODAY daily crossword import on the server |
+| `CROSSWORD_XWORD_DL` | `xword-dl` | Path to the installed xword-dl executable |
 | `MEDIA_DIR` | `./media` | Video files served by Shelf |
 | `UPLOADS_DIR` | `./uploads` | Chunked upload staging directory |
 | `SESSION_SECRET` | — | HMAC signing secret (16+ chars) for user/admin sessions |
@@ -65,7 +67,7 @@ Runtime files under `data/` and `media/` are excluded from version control and s
 
 | Route | Directory | Notes |
 | --- | --- | --- |
-| `/` | `app/page.tsx`, `app/components/PortalWorkspace.tsx` | Main windowing shell, 3D MapLibre globe background (`EarthGlobe.tsx`), live world news overlay (`/api/globe-news`) |
+| `/` | `app/page.tsx`, `app/components/PortalWorkspace.tsx` | Main windowing shell with a unified black desktop and optional falling snow |
 | `/intercept` | `app/reader/` | Articles/PDFs, Wordle, Spelling Bee, daily Crossword & Mini |
 | `/shelf` | `app/shelf/` | Video library, chunked uploads, subtitle import (SRT/ASS/SSA/VTT), custom player |
 | `/iptv` | `app/iptv/` | Univision single-channel HLS relay (verified Tier 2 / admin gated) |
@@ -89,7 +91,7 @@ Selected endpoint groups:
 
 - **Auth & users:** `/api/auth/{session,login,logout,register,profile,upgrade,verify-email}`, `/api/users/*`, `/api/admin/users/*`
 - **Content & media:** `/api/admin/index`, `/api/shelf/*`, `/api/admin/showcards`
-- **Globe news:** `GET /api/globe-news` (BBC World + NPR World RSS, 15 min cache, country coordinate matching)
+- **Legacy news feed (not used by the desktop):** `GET /api/globe-news` (BBC World + NPR World RSS, 15 min cache, country coordinate matching)
 - **Daily games:** `/api/wordle/{today,guess}`, `/api/spelling-bee/{today,guess}`, `/api/crossword/{today,check}` (rolls daily at 12:00 PM CST / 18:00 UTC)
 - **Constant Strike 2 lobby:** `GET /api/dm/lobby/status`, `POST /api/dm/lobby/{join,sync,event,leave}` (single in-memory Deathmatch room, max 12 players, 8s idle prune, no WebSockets required)
 - **Univision HLS relay:** `/api/admin/iptv`, `/api/admin/iptv/{catalog,channel,epg}`, `/api/iptv/{state,tune,leave,quick-picks,switch,hub/manifest.m3u8,hub/seg}`
@@ -110,3 +112,14 @@ Selected endpoint groups:
 - `typesite/` is a nested git working tree; keep edits out of it unless working directly in that repository.
 - `worker/index.ts` is referenced by `@cloudflare/vite-plugin` in `vite.config.ts`.
 - Read `ARCHITECTURE.md` before changing server topology, storage paths, or reverse-proxy behavior.
+
+## Daily USA TODAY crossword (authorized syndication)
+
+The Cartesian Crossword supports the daily USA TODAY puzzle when the operator has permission to republish it. Install the MIT-licensed [xword-dl](https://github.com/thisisparker/xword-dl) on the production host (for example, `uv tool install xword-dl`), then configure the barron47 service environment:
+
+```ini
+CROSSWORD_USA_TODAY_ENABLED=1
+CROSSWORD_XWORD_DL=/absolute/path/to/xword-dl
+```
+
+Use the actual executable path accessible to the service user (for example, the output of `command -v xword-dl`). Restart the service to activate the importer; no external downloads happen unless enabled. At startup and at the existing 18:00 UTC reset, the running server downloads the dated `.puz` once, validates it, and persists the selected puzzle under `${DATA_DIR}/crossword-usa/`. Requests also recover a reset missed during downtime. A failed import pins the original crossword for that calendar cycle to avoid switching puzzles during play. The Mini uses its existing bank, and imported solutions are never included in the public puzzle payload. Scrambled files and rebus puzzles are not supported; they trigger the fallback. The live publisher endpoint has not been exercised by the automated tests.

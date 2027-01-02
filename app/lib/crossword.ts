@@ -22,9 +22,18 @@ export type CrosswordPuzzle = {
   grid: string[]; // '#' = black square, 'A'-'Z' = answer letter
   across: CrosswordClue[];
   down: CrosswordClue[];
+  source?: string;
+  author?: string;
+  copyright?: string;
+  circles?: string[];
 };
 
 export type PublicCrosswordPuzzle = {
+  puzzleId: string;
+  source?: string;
+  author?: string;
+  copyright?: string;
+  circles?: string[];
   variant: CrosswordVariant;
   date: string;
   puzzleNumber: number;
@@ -70,7 +79,9 @@ export function getNextCrosswordRefresh(now: Date = new Date()): Date {
 }
 
 export function isValidCrosswordDate(raw: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(raw);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(raw)) return false;
+  const date = new Date(raw + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === raw;
 }
 
 export function cellKey(row: number, col: number): string {
@@ -349,11 +360,9 @@ export function getDailyCrosswordPuzzle(
 export function toPublicCrosswordPuzzle(
   variant: CrosswordVariant,
   requestedDate?: string,
+  selected = getDailyCrosswordPuzzle(variant, requestedDate),
 ): PublicCrosswordPuzzle {
-  const { puzzle, date, puzzleNumber, nextRefreshAt } = getDailyCrosswordPuzzle(
-    variant,
-    requestedDate,
-  );
+  const { puzzle, date, puzzleNumber, nextRefreshAt } = selected;
   const layout = puzzle.grid.map((row) =>
     row
       .split("")
@@ -362,6 +371,11 @@ export function toPublicCrosswordPuzzle(
   );
   const cellNumbers = computeCellNumbers(puzzle.grid);
   return {
+    puzzleId: puzzle.id,
+    source: puzzle.source,
+    author: puzzle.author,
+    copyright: puzzle.copyright,
+    circles: puzzle.circles,
     variant,
     date,
     puzzleNumber,

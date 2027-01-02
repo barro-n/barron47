@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 326 92" role="img" aria-label="Canvas">
+  <title>Canvas</title>
+  <g>
+    <path fill="#fff" fill-rule="evenodd" d="M54 3C76-2 92 7 97 23c6 17-2 34-17 43-7 4-12 5-16 14-4 8-14 10-26 9C13 88 1 74 2 55 3 35 25 10 54 3ZM60 61c-4-3-11 1-14 5-4 5-4 10 0 12 4 3 10 0 14-4 4-5 5-10 0-13Z"/>
+    <ellipse cx="30" cy="30" rx="14" ry="11" transform="rotate(-39 30 30)" fill="#ff5157"/>
+    <ellipse cx="58" cy="16" rx="12" ry="11" transform="rotate(-24 58 16)" fill="#ffbd22"/>
+    <ellipse cx="77" cy="37" rx="12" ry="11" transform="rotate(-29 77 37)" fill="#7589f7"/>
+    <ellipse cx="23" cy="59" rx="13" ry="11" transform="rotate(-26 23 59)" fill="#00bfae"/>
+  </g>
+  <text x="108" y="67" fill="#fff" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="63" font-weight="700" letter-spacing="-1.7" textLength="215" lengthAdjust="spacingAndGlyphs">Canvas</text>
+</svg>
