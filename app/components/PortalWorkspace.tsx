@@ -211,7 +211,7 @@ function AppBody({
   }
 }
 
-const CODEBASE_LOC = 92519;
+const CODEBASE_LOC = 93573;
 const HANDWRITTEN_LOC = 121;
 
 function useCountUp(target: number, duration = 2200): number {
