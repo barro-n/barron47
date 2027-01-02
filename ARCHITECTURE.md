@@ -242,7 +242,7 @@ A persistent floating **chat window** sits in the bottom-right corner of the des
 ### Window Manager, Profiles & Mobile Mode
 
 - **Desktop windows:** Clicking an app in the rail, a desktop icon, or a Showcard CTA opens it as a floating window. Windows can be **dragged** by the title bar, **resized** from the corner, **snapped left/right** to half-screen (with a translucent snap preview and restore bounds), **minimized**, **maximized** (also via double-clicking the title bar), and **closed**.
-- **Stacking & persistence:** Clicking a window brings it to the front. Layout order, positions, sizes, and minimized/maximized states persist in browser `localStorage` (`barron47-workspace-v1`). The focused window syncs its selection into the URL bar (`?app=...&movie=...&item=...`) without spamming browser history.
+- **Stacking & persistence:** Clicking a window brings it to the front. Layout order, positions, sizes, snap side/restore bounds, and minimized/maximized states persist in browser `localStorage` (`barron47-workspace-v1`). The focused window syncs its selection into the URL bar (`?app=...&movie=...&item=...`) without spamming browser history.
 - **Profile popouts (`/u/<username>`):** Clicking any user link anywhere inside the portal opens their public profile (avatar, flag, bio, role badge, join date, last seen, Tetris/TypeSite/HIGHCARD bests) inside a **movable, minimizable floating window** so the desktop stays usable behind it.
 - **Mobile (`<= 780px`):** Open windows automatically go **full-screen (`100dvh`)**, the header stays single-row (`CREATE ACCOUNT` shortens to `SIGN UP`), chat inputs use `16px` text to prevent iOS auto-zoom, and safe-area insets are respected.
 
@@ -1102,7 +1102,7 @@ Recheck vendor limits, terms and dashboard labels at the time of a change.
 
 ### Workspace persistence and admin health
 
-The portal saves window order, geometry, minimized and maximized states to browser-local `barron47-workspace-v1`. Home visits and reloads restore validated layouts, clamped to the viewport. Fresh direct links open the requested app. App contents and playback are not saved by this layout feature.
+The portal saves window order, geometry, snap side/restore bounds, minimized and maximized states to browser-local `barron47-workspace-v1`. Home visits and reloads restore validated layouts, clamped to the viewport. Fresh direct links open the requested app. App contents and playback are not saved by this layout feature.
 
 Admin's Health tab polls `/api/admin/health` once per minute while visible. The endpoint requires an admin role and returns no-store responses with storage file usage and filesystem capacity, latest known chat archive, Ollama availability, process uptime and the latest 30 middleware-observed HTTP 5xx events since restart. Directory scans are bounded to 10,000 entries and skip symbolic links; incomplete scans are labeled. Chat archives are not full-site backups. Host logs, framework exceptions, Caddy, Cloudflare and external uptime are not monitored by this tab.
 

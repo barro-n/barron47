@@ -45,15 +45,6 @@
   font-weight: 700;
 }
 
-.tci-edition-note {
-  color: var(--tci-muted);
-  font-size: 10px;
-  max-height: 18px;
-  opacity: 1;
-  overflow: hidden;
-  transition: max-height 180ms ease, opacity 140ms ease;
-}
-
 .tci-title-col {
   text-align: center;
 }
@@ -174,8 +165,7 @@
   font-size: 20px;
 }
 
-.tci-masthead.collapsed .tci-subheading,
-.tci-masthead.collapsed .tci-edition-note {
+.tci-masthead.collapsed .tci-subheading {
   margin-top: 0;
   max-height: 0;
   opacity: 0;
@@ -675,10 +665,6 @@
 
   .tci-brand-name {
     font-size: 22px;
-  }
-
-  .tci-edition-note {
-    display: none;
   }
 
   .tci-section-link {

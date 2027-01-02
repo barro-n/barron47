@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   adjacentCrosswordClue,
   cellKey,
   firstAvailableCrosswordCell,
-  previousCrosswordCell,
+  crosswordBackspaceAction,
+  stepCrosswordCell,
   type CrosswordDirection,
   type CrosswordVariant,
   type PublicCrosswordClue,
@@ -69,9 +70,14 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const [countdown, setCountdown] = useState("");
   const [busy, setBusy] = useState(false);
   const [autoCheck, setAutoCheck] = useState(true);
+  const [helperOpen, setHelperOpen] = useState(false);
+  const helperRef = useRef<HTMLDivElement | null>(null);
+  const helperId = useId();
+  const [armedErase, setArmedErase] = useState<string | null>(null);
   const [zoom, setZoom] = useState(100);
   const [copied, setCopied] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const activeClueButtonRef = useRef<HTMLButtonElement | null>(null);
   const [reloadKey, setReloadKey] = useState(0);
   const activePuzzleRef = useRef<string | null>(null);
   const editRevisionRef = useRef(0);
@@ -93,6 +99,8 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         setPuzzle(data);
         setError(null);
         setBusy(false);
+        setArmedErase(null);
+        setHelperOpen(false);
         try {
           setAutoCheck(window.localStorage.getItem(AUTO_CHECK_STORAGE_KEY) !== "off");
         } catch {
@@ -135,16 +143,46 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     };
   }, [variant, reloadKey]);
 
-  // The input only exists after the puzzle has rendered. Don't take focus
-  // from another desktop window if the download completed in the background.
+  // The input only exists after the puzzle has rendered. Clicking non-interactive
+  // parts of the desktop window must return keyboard focus without changing
+  // the selected cell. Leave real controls (including the header search) alone.
   useEffect(() => {
     if (!puzzle?.puzzleId) return;
     const input = inputRef.current;
-    const panel = input?.closest(".win-app");
-    if (input && (!panel || panel.classList.contains("focused"))) {
-      input.focus({ preventScroll: true });
-    }
-  }, [puzzle?.puzzleId]);
+    if (!input) return;
+    const panel = input.closest(".win-app");
+    const surface = panel ?? input.closest(".tci-paper") ?? input.closest(".cw-root");
+    if (!panel || panel.classList.contains("focused")) focusInput();
+
+    const refocusOnClick = (event: Event) => {
+      const target = event.target;
+      if (!(target instanceof Element) || target.closest(
+        "input, textarea, select, button, a[href], [role='button'], [contenteditable]:not([contenteditable='false'])",
+      )) return;
+      focusInput();
+    };
+    surface?.addEventListener("click", refocusOnClick);
+    return () => surface?.removeEventListener("click", refocusOnClick);
+  }, [puzzle?.puzzleId, focusInput]);
+
+  useEffect(() => {
+    if (!helperOpen) return;
+    const closeOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !helperRef.current?.contains(event.target)) setHelperOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || !helperRef.current?.contains(document.activeElement)) return;
+      event.preventDefault();
+      setHelperOpen(false);
+      focusInput();
+    };
+    document.addEventListener("pointerdown", closeOutside);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOutside);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [helperOpen, focusInput]);
 
   // Persist each committed move, including completion, before the next paint.
   useLayoutEffect(() => {
@@ -203,6 +241,24 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     return hit ?? list[0] ?? null;
   }, [puzzle, direction, selected]);
 
+  // Keep the selected clue visible in its own scrollable column. Do not
+  // scroll the whole Cartesian window when keyboard navigation changes clues.
+  useLayoutEffect(() => {
+    if (!activeClue) return;
+    const button = activeClueButtonRef.current;
+    const list = button?.closest(".cw-clue-list");
+    if (!button || !list) return;
+    const item = button.getBoundingClientRect();
+    const viewport = list.getBoundingClientRect();
+    const top = viewport.top + list.clientTop;
+    const bottom = top + list.clientHeight;
+    if (item.top < top || item.height > list.clientHeight) {
+      list.scrollTop += item.top - top;
+    } else if (item.bottom > bottom) {
+      list.scrollTop += item.bottom - bottom;
+    }
+  }, [activeClue, zoom]);
+
   const activeWordKeys = useMemo(() => {
     const set = new Set<string>();
     if (!activeClue) return set;
@@ -221,18 +277,10 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   );
 
   const stepCell = useCallback(
-    (deltaRow: number, deltaCol: number) => {
+    (axis: CrosswordDirection, delta: -1 | 1) => {
       if (!puzzle) return;
-      let r = selected.row + deltaRow;
-      let c = selected.col + deltaCol;
-      while (r >= 0 && r < puzzle.rows && c >= 0 && c < puzzle.cols) {
-        if (puzzle.layout[r][c] !== "#") {
-          setSelected({ row: r, col: c });
-          return;
-        }
-        r += deltaRow;
-        c += deltaCol;
-      }
+      const next = stepCrosswordCell(puzzle, selected, axis, delta);
+      if (next) setSelected(next);
     },
     [puzzle, selected],
   );
@@ -240,6 +288,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const handleServerCheck = useCallback(
     async (mode: CheckMode) => {
       focusInput();
+      setArmedErase(null);
       if (!puzzle) return;
       const currentKey = puzzle.date + ":" + puzzle.puzzleId;
       const revision = editRevisionRef.current;
@@ -271,8 +320,8 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     [puzzle, variant, cells, activeClue, focusInput],
   );
 
-  // Check after a short idle period, without disabling typing or issuing a
-  // request for every keystroke. Even with autocheck off, check completion.
+  // Check immediately after an edit; cancel outdated requests without ever
+  // delaying keyboard input. Even with autocheck off, check completion.
   useEffect(() => {
     if (!puzzle || solved || busy || !Object.values(cells).some(Boolean)) return;
     const allFilled = puzzle.layout.every((row, r) =>
@@ -284,7 +333,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
     const controller = new AbortController();
     const isCurrent = () => !controller.signal.aborted &&
       activePuzzleRef.current === currentKey && editRevisionRef.current === revision;
-    const timer = window.setTimeout(async () => {
+    void (async () => {
       try {
         const res = await requestCheck(puzzle, variant, cells, "puzzle", null, controller.signal);
         if (!isCurrent()) return;
@@ -302,11 +351,8 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       } catch {
         // No error for canceled/background checks; manual checks remain available.
       }
-    }, 180);
-    return () => {
-      window.clearTimeout(timer);
-      controller.abort();
-    };
+    })();
+    return () => controller.abort();
   }, [puzzle, variant, cells, autoCheck, busy, solved]);
 
   const setCellLetter = useCallback(
@@ -338,26 +384,28 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement | HTMLDivElement>) => {
       if (!puzzle) return;
+      if (e.key !== "Backspace") setArmedErase(null);
       if (e.key === "ArrowRight") {
         e.preventDefault();
         if (direction !== "across") setDirection("across");
-        else stepCell(0, 1);
+        else stepCell("across", 1);
       } else if (e.key === "ArrowLeft") {
         e.preventDefault();
         if (direction !== "across") setDirection("across");
-        else stepCell(0, -1);
+        else stepCell("across", -1);
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         if (direction !== "down") setDirection("down");
-        else stepCell(1, 0);
+        else stepCell("down", 1);
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         if (direction !== "down") setDirection("down");
-        else stepCell(-1, 0);
+        else stepCell("down", -1);
       } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
         const clue = adjacentCrosswordClue(puzzle, direction, selected, e.shiftKey);
         if (clue) {
           e.preventDefault();
+          setDirection(clue.direction);
           setSelected(firstAvailableCrosswordCell(clue, cells));
         }
       } else if (e.key === " ") {
@@ -365,26 +413,26 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
         setDirection((d) => (d === "across" ? "down" : "across"));
       } else if (e.key === "Backspace") {
         e.preventDefault();
-        const k = cellKey(selected.row, selected.col);
-        if (cells[k]) {
-          setCellLetter(selected.row, selected.col, "");
-        } else {
-          const previous = previousCrosswordCell(puzzle, direction, selected);
-          if (previous) {
-            setSelected(previous);
-            setCellLetter(previous.row, previous.col, "");
-          }
+        if (solved) return;
+        const action = crosswordBackspaceAction(
+          puzzle, direction, selected, cells, checks, autoCheck, armedErase, e.repeat,
+        );
+        if (action) {
+          setSelected(action.selected);
+          setArmedErase(action.armedKey);
+          if (action.erase) setCellLetter(action.selected.row, action.selected.col, "");
         }
       } else if (/^[a-zA-Z]$/.test(e.key)) {
         e.preventDefault();
         setCellLetter(selected.row, selected.col, e.key.toUpperCase());
       }
     },
-    [puzzle, direction, stepCell, selected, cells, setCellLetter],
+    [puzzle, direction, stepCell, selected, cells, checks, autoCheck, armedErase, solved, setCellLetter],
   );
 
   const handleCellClick = (r: number, c: number) => {
     if (!isCellOpen(r, c)) return;
+    setArmedErase(null);
     if (selected.row === r && selected.col === c) {
       setDirection((d) => (d === "across" ? "down" : "across"));
     } else {
@@ -394,17 +442,9 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   };
 
   const handleClueClick = (clue: PublicCrosswordClue) => {
+    setArmedErase(null);
     setDirection(clue.direction);
     setSelected(firstAvailableCrosswordCell(clue, cells));
-    focusInput();
-  };
-
-  const handleClear = () => {
-    editRevisionRef.current++;
-    setCells({});
-    setChecks({});
-    setSolved(false);
-    setElapsedSec(0);
     focusInput();
   };
 
@@ -470,59 +510,69 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
       ) : null}
 
       <div className="cw-toolbar">
-        <button
-          type="button"
-          className="cw-btn primary"
-          disabled={busy || solved}
-          onClick={() => void handleServerCheck("word")}
-        >
-          Check Word
-        </button>
-        <button
-          type="button"
-          className="cw-btn"
-          disabled={busy || solved}
-          onClick={() => void handleServerCheck("puzzle")}
-        >
-          Check Puzzle
-        </button>
-        <button
-          type="button"
-          className="cw-btn"
-          disabled={busy || solved}
-          onClick={() => void handleServerCheck("reveal-word")}
-        >
-          Reveal Word
-        </button>
-        <button
-          type="button"
-          className="cw-btn"
-          disabled={busy || solved}
-          onClick={() => void handleServerCheck("reveal-puzzle")}
-        >
-          Reveal Puzzle
-        </button>
-        <button type="button" className="cw-btn" onClick={handleClear}>
-          Clear
-        </button>
-        <button
-          type="button"
-          className={`cw-btn${autoCheck ? " primary" : ""}`}
-          aria-pressed={autoCheck}
-          onClick={() => {
-            editRevisionRef.current++;
-            const next = !autoCheck;
-            setAutoCheck(next);
-            try {
-              window.localStorage.setItem(AUTO_CHECK_STORAGE_KEY, next ? "on" : "off");
-            } catch {
-              // Keep the setting for this session if storage is unavailable.
-            }
-            focusInput();
-          }}
-        >
-          Auto-check: {autoCheck ? "On" : "Off"}
-        </button>
+        <div className="cw-helper" ref={helperRef}>
+          <button
+            type="button"
+            className={`cw-btn cw-helper-toggle${helperOpen ? " primary" : ""}`}
+            aria-label="Puzzle helpers"
+            aria-expanded={helperOpen}
+            aria-controls={helperId}
+            title="Puzzle helpers"
+            onClick={() => {
+              setHelperOpen(!helperOpen);
+              if (helperOpen) focusInput();
+            }}
+          >
+            <svg className="cw-helper-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <circle cx="12" cy="12" r="9.5" />
+              <circle cx="12" cy="12" r="5.1" />
+              <path d="M10 2.8v4.5m4-4.5v4.5m-4 9.4v4.5m4-4.5v4.5M2.8 10h4.5m-4.5 4h4.5m9.4-4h4.5m-4.5 4h4.5" />
+            </svg>
+          </button>
+          {helperOpen && (
+            <div id={helperId} className="cw-helper-menu" role="group" aria-label="Puzzle helpers">
+              {([
+                ["word", "Check Word"],
+                ["puzzle", "Check Puzzle"],
+                ["reveal-word", "Reveal Word"],
+                ["reveal-puzzle", "Reveal Puzzle"],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  className="cw-helper-item"
+                  disabled={busy || solved}
+                  onClick={() => {
+                    setHelperOpen(false);
+                    void handleServerCheck(mode);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              <button
+                type="button"
+                className="cw-helper-item cw-helper-autocheck"
+                aria-pressed={autoCheck}
+                onClick={() => {
+                  setHelperOpen(false);
+                  setArmedErase(null);
+                  editRevisionRef.current++;
+                  const next = !autoCheck;
+                  setAutoCheck(next);
+                  try {
+                    window.localStorage.setItem(AUTO_CHECK_STORAGE_KEY, next ? "on" : "off");
+                  } catch {
+                    // Keep the setting for this session if storage is unavailable.
+                  }
+                  focusInput();
+                }}
+              >
+                Auto-check <span className={`cw-helper-status${autoCheck ? " is-on" : ""}`}>{autoCheck ? "On" : "Off"}</span>
+              </button>
+            </div>
+          )}
+        </div>
         <div className="cw-zoom-controls" role="group" aria-label="Puzzle size">
           <button type="button" className="cw-btn" aria-label="Decrease puzzle size" disabled={zoom <= 80}
             onClick={() => { setZoom((value) => Math.max(80, value - 10)); focusInput(); }}>
@@ -579,10 +629,12 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                 const isActive = selected.row === r && selected.col === c;
                 const isInWord = activeWordKeys.has(k);
                 const status = checks[k];
+                const eraseArmed = isActive && autoCheck && armedErase === k && status === "correct";
                 const cls = [
                   "cw-cell",
                   isInWord ? "is-in-word" : "",
                   isActive ? "is-active" : "",
+                  eraseArmed ? "is-erase-armed" : "",
                   puzzle.circles?.includes(k) ? "is-circled" : "",
                   status === "correct" ? "is-correct" : "",
                   status === "wrong" ? "is-wrong" : "",
@@ -595,6 +647,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                     key={k}
                     role="gridcell"
                     className={cls}
+                    title={eraseArmed ? "Press Backspace again to delete this correct letter" : undefined}
                     onClick={() => handleCellClick(r, c)}
                   >
                     {num ? <span className="cw-num">{num}</span> : null}
@@ -618,6 +671,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                     <button
                       type="button"
                       className={`cw-clue-item${isActive ? " is-active" : ""}`}
+                      ref={isActive ? activeClueButtonRef : undefined}
                       onClick={() => handleClueClick(cl)}
                     >
                       <b>{cl.number}</b>
@@ -639,6 +693,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
                     <button
                       type="button"
                       className={`cw-clue-item${isActive ? " is-active" : ""}`}
+                      ref={isActive ? activeClueButtonRef : undefined}
                       onClick={() => handleClueClick(cl)}
                     >
                       <b>{cl.number}</b>

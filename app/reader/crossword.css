@@ -66,6 +66,82 @@
   margin-bottom: 12px;
 }
 
+.cw-helper {
+  position: relative;
+  display: flex;
+}
+
+.cw-btn.cw-helper-toggle {
+  display: grid;
+  place-items: center;
+  min-width: 32px;
+  padding: 4px 7px;
+  color: #2465b2;
+}
+
+.cw-btn.cw-helper-toggle.primary {
+  color: #174c8c;
+}
+
+.cw-helper-icon {
+  display: block;
+  width: 22px;
+  height: 22px;
+}
+
+.cw-helper-menu {
+  position: absolute;
+  z-index: 10;
+  top: calc(100% + 5px);
+  left: 0;
+  min-width: 172px;
+  padding: 4px;
+  background: #ffffff;
+  border: 1px solid #d4d4d8;
+  border-radius: 5px;
+  box-shadow: 0 5px 16px rgba(0, 0, 0, 0.12);
+}
+
+.cw-helper-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  border: none;
+  border-radius: 3px;
+  padding: 8px 10px;
+  background: transparent;
+  color: #000000;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+}
+
+.cw-helper-item:hover:not(:disabled),
+.cw-helper-item:focus-visible {
+  background: var(--cw-accent-soft);
+}
+
+.cw-helper-item:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.cw-helper-autocheck {
+  border-top: 1px solid #e8e8ec;
+  border-radius: 0 0 3px 3px;
+}
+
+.cw-helper-status {
+  color: #52525b;
+  font-size: 11px;
+}
+
+.cw-helper-status.is-on {
+  color: var(--cw-accent-ink);
+}
+
 .cw-zoom-controls {
   display: flex;
   gap: 4px;
@@ -177,6 +253,11 @@
 .cw-cell.is-active {
   background: var(--cw-accent);
   color: #000000;
+}
+
+/* A checked letter is selected but not erased until another deliberate press. */
+.cw-cell.is-erase-armed {
+  box-shadow: inset 0 0 0 2px var(--cw-accent-ink);
 }
 
 .cw-cell.is-wrong::after {

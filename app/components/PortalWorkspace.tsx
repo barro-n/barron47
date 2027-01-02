@@ -16,7 +16,7 @@ import { apps, ids, isDevOnlyApp, type AppId } from "@/app/workspace/apps";
 import { Icon } from "@/app/workspace/Icon";
 import type { ShowcardSlide } from "@/app/lib/showcard-store";
 
-import { restoreWindows, WORKSPACE_STORAGE_KEY } from "@/app/workspace/persistence";
+import { restoreWindows, snappedWindowBounds, unsnappedDragHeight, WORKSPACE_STORAGE_KEY, type SnapSide } from "@/app/workspace/persistence";
 import { AppLoadingBar } from "@/app/components/AppLoadingBar";
 import { RAPTOR_VIDEO_RATIO, resizeRaptorPlayer } from "@/app/raptor/player-size";
 
@@ -115,6 +115,7 @@ type WinState = {
   h: number;
   minimized: boolean;
   maximized: boolean;
+  snapSide?: SnapSide;
   restoreBounds?: { x: number; y: number; w: number; h: number };
 };
 
@@ -456,6 +457,12 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       setWindows((prev) => {
         let changed = false;
         const next = prev.map((w) => {
+          if (w.snapSide) {
+            const zone = snappedWindowBounds(w.snapSide, vw, bounds);
+            if (w.x === zone.x && w.y === zone.y && w.w === zone.w && w.h === zone.h) return w;
+            changed = true;
+            return { ...w, ...zone };
+          }
           if (w.maximized) return w;
           const clampedW = Math.min(w.w, maxW);
           const clampedH = Math.min(w.h, maxH);
@@ -654,7 +661,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       const navigation = performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming | undefined;
       if (!targetId || navigation?.type === "reload") {
         try {
-          restored = restoreWindows(window.localStorage.getItem(WORKSPACE_STORAGE_KEY), ids, window.innerWidth, window.innerHeight) as WinState[];
+          restored = restoreWindows(window.localStorage.getItem(WORKSPACE_STORAGE_KEY), ids, window.innerWidth, window.innerHeight, getDesktopSnapBounds()) as WinState[];
         } catch { /* Storage may be unavailable. */ }
       }
       if (targetId) {
@@ -770,7 +777,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     const video = mode === "resize" && win.id === "iptv" ? frame?.querySelector("video") : null;
     const bounds = frame?.getBoundingClientRect();
     const theatreWindow = win.id === "raptor" && Boolean(frame?.querySelector(".raptor-root.is-theatre"));
-    const raptorPlayer = mode === "resize" && win.id === "raptor"
+    const raptorPlayer = win.id === "raptor" && (mode === "resize" || (theatreWindow && win.snapSide))
       ? frame?.querySelector(".raptor-player-wrap")
       : null;
     const player = (video ?? raptorPlayer)?.getBoundingClientRect();
@@ -813,9 +820,22 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
       prev.map((w) => {
         if (w.id !== d.id) return w;
         if (d.mode === "move") {
+          if (w.snapSide && !d.unsnapped && Math.hypot(dx, dy) <= 6) return w;
           if (w.restoreBounds && !d.unsnapped && Math.hypot(dx, dy) > 6) {
-            const restoredW = w.restoreBounds.w;
-            const restoredH = w.restoreBounds.h;
+            let restoredW = w.restoreBounds.w;
+            let restoredH = unsnappedDragHeight(d.origH);
+            if (d.id === "raptor" && d.videoFrame) {
+              // Floating Theatre mode derives its height from the video width.
+              // Choose a matching width so the reduced height survives unsnapping.
+              const { ratio, extraWidth, extraHeight } = d.videoFrame;
+              const size = resizeRaptorPlayer(
+                (restoredH - extraHeight) * ratio + extraWidth,
+                restoredH, extraWidth, extraHeight,
+                window.innerWidth, getDesktopSnapBounds().height,
+              );
+              restoredW = size.w;
+              restoredH = size.h;
+            }
             const nextX = Math.max(
               0,
               Math.min(window.innerWidth - 160, Math.round(e.clientX - restoredW * d.anchorRatio)),
@@ -832,6 +852,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
               w: restoredW,
               h: restoredH,
               restoreBounds: undefined,
+              snapSide: undefined,
             };
           }
           return {
@@ -847,6 +868,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
               ...w,
               ...resizeRaptorPlayer(d.origW + dx, d.origH + dy, extraWidth, extraHeight, window.innerWidth, getDesktopSnapBounds().height),
               restoreBounds: undefined,
+              snapSide: undefined,
             };
           }
           const targetWidth = d.origW + dx - extraWidth;
@@ -862,6 +884,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             w: Math.round(height * ratio + extraWidth),
             h: Math.round(height + extraHeight),
             restoreBounds: undefined,
+            snapSide: undefined,
           };
         }
         return {
@@ -869,6 +892,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           w: Math.max(320, d.origW + dx),
           h: Math.max(240, d.origH + dy),
           restoreBounds: undefined,
+          snapSide: undefined,
         };
       }),
     );
@@ -878,11 +902,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
     const d = dragRef.current;
     const zone = snapZoneRef.current;
     if (d && d.mode === "move" && zone && window.innerWidth > 820) {
-      const vw = window.innerWidth;
-      const halfW = Math.floor(vw / 2);
-      const snapX = zone === "left" ? 0 : halfW;
-      const snapW = zone === "left" ? halfW : vw - halfW;
-      const { top: snapY, height: snapH } = getDesktopSnapBounds();
+      const snapRect = snappedWindowBounds(zone, window.innerWidth, getDesktopSnapBounds());
       setWindows((prev) =>
         prev.map((w) => {
           if (w.id !== d.id) return w;
@@ -894,11 +914,9 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
           };
           return {
             ...w,
-            x: snapX,
-            y: snapY,
-            w: snapW,
-            h: snapH,
+            ...snapRect,
             maximized: false,
+            snapSide: zone,
             restoreBounds,
           };
         }),
@@ -1229,7 +1247,7 @@ export function PortalWorkspace({ initialApp }: { initialApp?: AppId } = {}) {
             key={win.id}
             aria-label={apps[win.id].name}
             data-window-app={win.id}
-            className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}${win.restoreBounds ? " snapped" : ""}`}
+            className={`win-app${isFocused ? " focused" : ""}${win.maximized ? " maximized" : ""}${win.snapSide ? " snapped" : ""}`}
             style={
               win.maximized
                 ? {

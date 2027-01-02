@@ -88,7 +88,7 @@ export function cellKey(row: number, col: number): string {
   return `${row},${col}`;
 }
 
-/** Move through the displayed clue order without switching between Across and Down. */
+/** Move through the clue list, changing orientation only when crossing its boundary. */
 export function adjacentCrosswordClue(
   puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
   direction: CrosswordDirection,
@@ -96,14 +96,17 @@ export function adjacentCrosswordClue(
   backwards = false,
 ): PublicCrosswordClue | null {
   const clues = puzzle[direction];
-  if (!clues.length) return null;
+  const opposite = puzzle[direction === "across" ? "down" : "across"];
+  if (!clues.length) return opposite[backwards ? opposite.length - 1 : 0] ?? null;
   const current = clues.findIndex((clue) =>
     direction === "across"
       ? selected.row === clue.row && selected.col >= clue.col && selected.col < clue.col + clue.length
       : selected.col === clue.col && selected.row >= clue.row && selected.row < clue.row + clue.length,
   );
   if (current < 0) return clues[backwards ? clues.length - 1 : 0];
-  return clues[(current + (backwards ? -1 : 1) + clues.length) % clues.length];
+  const next = current + (backwards ? -1 : 1);
+  if (next >= 0 && next < clues.length) return clues[next];
+  return opposite[backwards ? opposite.length - 1 : 0] ?? clues[backwards ? clues.length - 1 : 0];
 }
 
 /** Prefer an unfinished square when entering a clue, with a safe fallback for filled words. */
@@ -117,6 +120,24 @@ export function firstAvailableCrosswordCell(
     if (!cells[cellKey(row, col)]) return { row, col };
   }
   return { row: clue.row, col: clue.col };
+}
+
+/** Follow the physical grid in row-major (Across) or column-major (Down) order. */
+export function stepCrosswordCell(
+  puzzle: Pick<PublicCrosswordPuzzle, "rows" | "cols" | "layout">,
+  selected: { row: number; col: number },
+  direction: CrosswordDirection,
+  delta: -1 | 1,
+): { row: number; col: number } | null {
+  const across = direction === "across";
+  const span = across ? puzzle.cols : puzzle.rows;
+  const index = across ? selected.row * span + selected.col : selected.col * span + selected.row;
+  for (let i = index + delta; i >= 0 && i < puzzle.rows * puzzle.cols; i += delta) {
+    const row = across ? Math.floor(i / span) : i % span;
+    const col = across ? i % span : Math.floor(i / span);
+    if (puzzle.layout[row][col] !== "#") return { row, col };
+  }
+  return null;
 }
 
 /** Backspace follows clue order, crossing black squares and row/column boundaries. */
@@ -147,6 +168,30 @@ export function previousCrosswordCell(
     row: previous.row + (direction === "down" ? previous.length - 1 : 0),
     col: previous.col + (direction === "across" ? previous.length - 1 : 0),
   };
+}
+
+/** Resolve one Backspace press, protecting confirmed correct letters from accidental removal. */
+export function crosswordBackspaceAction(
+  puzzle: Pick<PublicCrosswordPuzzle, "across" | "down">,
+  direction: CrosswordDirection,
+  selected: { row: number; col: number },
+  cells: Record<string, string>,
+  checks: Record<string, "correct" | "wrong" | "empty">,
+  autoCheck: boolean,
+  armedKey: string | null,
+  repeated = false,
+): { selected: { row: number; col: number }; erase: boolean; armedKey: string | null } | null {
+  const target = cells[cellKey(selected.row, selected.col)]
+    ? selected
+    : previousCrosswordCell(puzzle, direction, selected);
+  if (!target) return null;
+  const key = cellKey(target.row, target.col);
+  if (autoCheck && cells[key] && checks[key] === "correct") {
+    // Key-repeat events must never count as a deliberate second press.
+    if (repeated) return { selected: target, erase: false, armedKey: armedKey === key ? key : null };
+    if (armedKey !== key) return { selected: target, erase: false, armedKey: key };
+  }
+  return { selected: target, erase: true, armedKey: null };
 }
 
 export function computeCellNumbers(grid: string[]): Record<string, number> {

@@ -262,7 +262,6 @@ export default function ReaderApp({
         <div className="tci-masthead-top">
           <div className="tci-date-col">
             <span className="tci-date">{todayLabel || "Today's Edition"}</span>
-            <span className="tci-edition-note">Today&apos;s Paper · {items.length} Selections</span>
           </div>
 
           <div className="tci-title-col">
@@ -513,7 +512,7 @@ export default function ReaderApp({
           </div>
         ) : filter === "games" ? (
           activeGame ? (
-            <div className="tci-game-view">
+            <div className="tci-game-view" data-game={activeGame}>
               <div className="tci-game-back-bar">
                 <button
                   type="button"

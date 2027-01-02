@@ -92,11 +92,34 @@
 }
 
 .tci-game-view {
-  padding: 2px 14px 12px;
+  --tci-game-width: 980px;
+  --tci-game-inset: 18px;
+  padding: 0 14px 12px;
+}
+
+.tci-game-view[data-game="wordle"] {
+  --tci-game-width: 520px;
+  --tci-game-inset: 10px;
+}
+
+.tci-game-view[data-game="spelling-bee"] {
+  --tci-game-width: 760px;
+  --tci-game-inset: 10px;
 }
 
 .tci-game-back-bar {
-  max-width: 760px;
-  margin: 0 auto;
-  padding: 0 10px;
+  display: flex;
+  max-width: var(--tci-game-width);
+  margin: 0 auto 3px;
+  padding: 0 var(--tci-game-inset);
+}
+
+.tci-game-back-bar .tci-back-btn {
+  color: var(--tci-muted);
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.tci-game-view .cw-root {
+  padding-top: 4px;
 }
