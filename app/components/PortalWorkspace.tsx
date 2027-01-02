@@ -29,7 +29,7 @@ const APP_ICON_META: Record<
   { logo?: string; icon: Parameters<typeof Icon>[0]["name"]; bg: string; accent: string; shortLabel?: string }
 > = {
   reader: {
-    logo: "/cartesian-intercept-tci.svg",
+    logo: "/cartesian-intercept-logo.png",
     icon: "reader",
     bg: "#ffffff",
     accent: "#18181b",
