@@ -466,6 +466,9 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
   }
 
   const cellSize = Math.round((variant === "mini" ? 56 : Math.min(40, Math.floor(450 / puzzle.cols))) * zoom / 100);
+  const copyright = puzzle.source === "USA TODAY" && puzzle.copyright?.trim().toLowerCase() === "universal uclick"
+    ? ""
+    : puzzle.copyright;
 
   return (
     <div className="cw-root" style={{ "--cw-zoom": zoom / 100 } as React.CSSProperties}>
@@ -474,7 +477,7 @@ export default function CrosswordGame({ variant }: { variant: CrosswordVariant }
           <h2>{variant === "mini" ? "The Mini" : "Cartesian Crossword"}</h2>
           <div className="cw-meta">
             #{puzzle.puzzleNumber} · {puzzle.title} · {puzzle.date}
-            {puzzle.source && <><br />{puzzle.source}{puzzle.author ? ` · ${puzzle.author}` : ""}{puzzle.copyright ? ` · ${puzzle.copyright}` : ""}</>}
+            {puzzle.source && <><br />{puzzle.source}{puzzle.author ? ` · ${puzzle.author}` : ""}{copyright ? ` · ${copyright}` : ""}</>}
           </div>
         </div>
         <div className="cw-status-group">
